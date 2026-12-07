@@ -11,15 +11,18 @@ python3 harness/site.py            # board.json, the board's pages and a page pe
 python3 -m http.server -d site     # the board reads board.json, so serve it to open it
 ```
 
-A parameterized case (`offset/blind-bored-block-grown`, [SPEC.md](../SPEC.md#a-parameterized-case))
-is run at its public numbers, then at each of its probes, and, where `BREP_BENCH_SEED` is set, at
+A parameterized case (`offset/blind-bored-block-grown`, `chamfer/sector-rim-distance-angle`,
+[SPEC.md](../SPEC.md#a-parameterized-case)) is run at its public numbers, then at each of its probes, and, where `BREP_BENCH_SEED` is set, at
 each instance of its secret set; its implementations read their numbers from `BREP_BENCH_PARAMS`.
 `python3 harness/params.py offset/blind-bored-block-grown` prints its probes, their numbers and
 their expected measures, and `--seed SEED` its secret set too (a reveal). A probe's result is kept
 in its case's row; of the secret set only how many of each outcome, and the seed's SHA-256. To run
 one implementation at chosen numbers by hand:
 `BREP_BENCH_PARAMS='{"fillet": 1, "growth": 2}' kernels/cadrs/target/release/brep-bench-cadrs
-offset/blind-bored-block-grown out.stl`.
+offset/blind-bored-block-grown out.stl`. A Rust or Python implementation reads its numbers through
+its kernel's `params` helper; the runners of the two kernels written in a language of their own
+write them into the source: aetheris's into the Firmament part's `Static <name>` declarations, and
+geomsolver's into the Solvent document's top-level `<name> := …`, each in the unit the source wrote.
 
 A case that names a reference shape (`integration/benchy`) has each result's likeness to it shown
 on its page, computed as the site is built from the triangles the run kept; `python3

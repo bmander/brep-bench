@@ -43,6 +43,17 @@ the concave edge where a ball sits on a post, and the rim of the lens two balls 
 Each distance is a chord, a straight line from the edge in the plane square to it, so on a ball it
 is not the arc along the face, and the bevel is the cone between the two circles the chords reach.
 
+One chamfer case is [parameterized](../SPEC.md#a-parameterized-case):
+[a spherical sector's rim chamfered by a distance and an angle](../cases/chamfer/sector-rim-distance-angle.md),
+stated over the ball's radius, the cone's half angle, and the chamfer's distance down the cone and
+angle to it, with one closed form for all of them. As the numbers move, the chamfer's cone widens
+upward, stands as a cylinder, or narrows upward toward an apex above the solid, and runs from
+nearly the whole rim to nearly the pole. Its public instance is
+[the narrow sector chamfered 2 at 45°](../cases/chamfer/narrow-sector-rim-distance-2-angle-45.md),
+which stays a case of its own, as do its siblings at other numbers; the parameterized case is also
+run at probes on the edges of its space, about the cylinder and where the chamfer stands square to
+the cone, and at a secret set.
+
 Blends with no analytic surface to fall back on. Variable rounds whose radius runs linearly along
 the edge: down to nothing at a cube's corner (a cone with its apex on the vertex), along an inside
 edge, along an obtuse edge of a hexagonal prism, and round a half cylinder's curved rim. Variable

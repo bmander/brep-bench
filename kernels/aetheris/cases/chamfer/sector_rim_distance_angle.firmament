@@ -1,0 +1,28 @@
+// A spherical sector of the ball of radius `radius` about the origin, inside the cone about the z
+// axis of half angle `half_angle`, its rim chamfered `distance` down the cone at `angle` to it,
+// turned toward the axis. The runner gives each Static below of the case's numbers its value from
+// BREP_BENCH_PARAMS, the public instance's (`chamfer/narrow-sector-rim-distance-2-angle-45`) where
+// not given. Built as `narrow_sector_rim_distance_2_angle_45` builds it, from the contact circles
+// in the finished axial section: the chamfer's start on the cone's side, `back` from the apex, and
+// where its line, turned toward the axis, meets the ball (a Static takes no intrinsic of another
+// Static, so the cap's circle is a Function of them, in mm).
+Function Run(b: Float, r: Float, t: Angle) -> Float = Sqrt(b * b * Cos(t) * Cos(t) + r * r - b * b) - b * Cos(t)
+Function CapZ(b: Float, r: Float, a: Angle, t: Angle) -> Float = b * Cos(a) + Run(b, r, t) * Cos(a - t)
+Function CapRadius(b: Float, r: Float, a: Angle, t: Angle) -> Float = b * Sin(a) + Run(b, r, t) * Sin(a - t)
+Model SectorRimDistanceAngle {
+  units: mm
+  // The case's numbers.
+  Static radius: Length = 5mm
+  Static half_angle: Angle = 36.869897645844021deg
+  Static distance: Length = 2mm
+  Static angle: Angle = 45deg
+  Static back: Length = radius - distance
+  Concept Struct Layout {
+    Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+    Sphere Ball { center: [0mm, 0mm, 0mm]; radius: radius }
+    Cone Stock { axis: Z; from: 0mm; to: back * Cos(half_angle); radius: back * Sin(half_angle) }
+    Frustum Transition { axis: Z; from: back * Cos(half_angle); to: CapZ(back / 1mm, radius / 1mm, half_angle, angle) * 1mm; bottomRadius: back * Sin(half_angle); topRadius: CapRadius(back / 1mm, radius / 1mm, half_angle, angle) * 1mm }
+    Plane BallJoin { origin: [0mm, 0mm, CapZ(back / 1mm, radius / 1mm, half_angle, angle) * 1mm]; normal: [0, 0, 1] }
+  }
+  Compose Body { region: AnyOf(Layout.Stock, Layout.Transition, Above(Layout.Ball, Layout.BallJoin)) }
+}

@@ -22,6 +22,11 @@
 // properties are integrated over a display tessellation, and it says so. So the runner answers
 // `"measured": "mesh"` and the harness measures the triangles.
 //
+// A parameterized case's numbers (SPEC.md, "A parameterized case") come in BREP_BENCH_PARAMS, one
+// flat JSON object of numbers by name: the runner gives each the source's `Static <name>: <Type> =`
+// declaration of that name, in its type's unit (mm for a Length, deg for an Angle), as a user of
+// Firmament edits a part's numbers. A number the source declares no Static of is a fault.
+//
 // A case Firmament cannot express is a file of comments only, saying why: the runner answers the
 // paragraph that begins `Refused:` as the refusal, in its own words. A source the compiler declines (an unsupported feature, an unadmitted
 // combination) is refused in Aetheris's own words. A diagnostic that the source itself is wrong (it
@@ -115,10 +120,32 @@ static class Runner
         return string.Join(" ", paragraph)["Refused:".Length..].Trim();
     }
 
+    /// `source` with each Static the harness gives a number for (BREP_BENCH_PARAMS) declared at that
+    /// number instead, in its type's unit.
+    static string WithParams(string source)
+    {
+        var text = Environment.GetEnvironmentVariable("BREP_BENCH_PARAMS");
+        if (string.IsNullOrWhiteSpace(text)) return source;
+        using var given = JsonDocument.Parse(text);
+        foreach (var number in given.RootElement.EnumerateObject())
+        {
+            var declared = new Regex(@"^(\s*Static\s+" + Regex.Escape(number.Name) + @"\s*:\s*(\w+)\s*=\s*)[^\r\n]*$",
+                RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            var match = declared.Match(source);
+            if (!match.Success) throw new Fault($"BREP_BENCH_PARAMS gives {number.Name}, which the source declares no Static of");
+            var unit = match.Groups[2].Value switch { "Length" => "mm", "Angle" => "deg", _ => "" };
+            // a decimal, which Firmament reads: no exponent
+            var value = ((decimal)number.Value.GetDouble()).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            source = declared.Replace(source, m => m.Groups[1].Value + value + unit, 1);
+        }
+        return source;
+    }
+
     static string Build(string path, string output, string? step)
     {
         var source = File.ReadAllText(path);
         if (Code(source).Length == 0) throw new Refused(Refusal(source));
+        source = WithParams(source);
         var assembly = FirmamentLanguageAnalysisService.HasAssemblyRoot(source, path);
         if (assembly && step is null)
             throw new Refused("Assembly output requires STEP to preserve AP242 product structure.");
