@@ -31,6 +31,8 @@ pub struct Face<'a> {
     /// Gauss's nodes and weights over each whole panel between two breaks, once made.
     whole: Vec<Option<(Vec<f64>, Vec<f64>)>>,
     column: Option<Measures>,
+    /// The area of the box the face's loops span in (u, v).
+    span: f64,
     nodes: Vec<f64>,
     weights: Vec<f64>,
     points: Vec<[f64; 6]>,
@@ -250,6 +252,13 @@ impl<'a> Face<'a> {
             })
         });
         let singular = s.singular();
+        // the box the loops span in (u, v)
+        let (mut lo, mut hi) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for q in paths.iter().flatten().flat_map(|p| p.points()) {
+            lo = (pymin(lo.0, q.0), pymin(lo.1, q.1));
+            hi = (pymax(hi.0, q.0), pymax(hi.1, q.1));
+        }
+        let span = if lo.0 <= hi.0 { (hi.0 - lo.0) * (hi.1 - lo.1) } else { 0.0 };
         let mut face = Face {
             index,
             failed,
@@ -264,6 +273,7 @@ impl<'a> Face<'a> {
             cuts: Vec::new(),
             whole: Vec::new(),
             column: None,
+            span,
             nodes: Vec::new(),
             weights: Vec::new(),
             points: Vec::new(),
@@ -283,7 +293,13 @@ impl<'a> Face<'a> {
             // face's must come to (0, |full|]
             let full = self.s.periods()[0].unwrap() * (top - self.vref);
             let a = full.abs();
-            let turns = div(total[0], a)? - 1e-12;
+            // what the loops leave in doubt, nothing or a whole turn, is settled toward the whole
+            // turn by a hair: a face whose loops enclose nothing of the box they span (a seam out
+            // and back, a loop along a pole) is the whole surface, whatever rounding makes their
+            // integral. A face its loops plainly enclose (their integral a good part of their box)
+            // is what they enclose, however small a part of its surface
+            let plain = total[0] > 0.0 && total[0] >= 1e-3 * self.span && total[0] < a / 2.0;
+            let turns = div(total[0], a)? - if plain { 0.0 } else { 1e-12 };
             let k = -integer(turns, turns.floor())? * (if full > 0.0 { 1.0 } else { -1.0 });
             if k > 0.0 && self.seam && by_seam {
                 // the loop runs against the standard: not the rest of the surface (which

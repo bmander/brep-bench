@@ -1229,4 +1229,25 @@ mod tests {
             );
         }
     }
+
+    /// The spherical sector of radius 5 and cos α = 4/5, its rim chamfered 2 down the cone at all
+    /// but the angle that reaches the pole (chamfer/sector-rim-distance-angle's probe "angle at
+    /// high − 1e-06"), as two kernels write it. Above the chamfer a cap of the ball is left, 4.8e-6
+    /// across. cad-kernel's sphere has its pole on the axis, the cap a circle round it, nearer it
+    /// than the hair in which a loop's samples by a pole it ends at are not taken: a circle that
+    /// does not end there keeps them, and bounds the cap. workpiece's has its pole off on x, the
+    /// cap a loop round no pole, a 1e-13 part of its surface in (u, v): a loop that plainly
+    /// encloses its area is what it encloses, however small, and not the whole surface.
+    #[test]
+    fn a_cap_by_a_pole_and_a_cap_by_none() {
+        let (volume, area) = (16.96462387338549, 34.84689147059937);
+        for text in [
+            include_str!("../fixtures/sector-cap-round-a-pole.step"),
+            include_str!("../fixtures/sector-cap-off-the-poles.step"),
+        ] {
+            let (out, _) = answer(text, 1);
+            assert!((number(&out, "\"volume\": ") / volume - 1.0).abs() < 1e-9, "{}", out);
+            assert!((number(&out, "\"area\": ") / area - 1.0).abs() < 1e-9, "{}", out);
+        }
+    }
 }

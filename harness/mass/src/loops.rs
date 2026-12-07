@@ -242,13 +242,21 @@ fn piece(
         at_singular(&sing, curve.point(t1)?, scale),
     ];
     // within a hair of a singular end the angles are rounding's: no samples there (the end itself
-    // is the limit from inside, below)
+    // is the limit from inside, below). A singular point the piece only comes near, not ending at
+    // it, leaves its samples: a circle round a pole, however small, has its own angles, and
+    // without them is a loop of no extent (the face it bounds, nothing, read as all its surface)
+    let (p0, p1) = (curve.point(t0)?, curve.point(t1)?);
+    let at_end: Vec<V3> = sing
+        .iter()
+        .filter(|x| norm(sub(p0, x.p)) < 1e-7 * scale || norm(sub(p1, x.p)) < 1e-7 * scale)
+        .map(|x| x.p)
+        .collect();
     let clear = |t: f64| -> R<bool> {
-        if sing.is_empty() {
+        if at_end.is_empty() {
             return Ok(true);
         }
         let q = curve.point(t)?;
-        Ok(sing.iter().all(|x| norm(sub(q, x.p)) > 1e-6 * scale))
+        Ok(at_end.iter().all(|p| norm(sub(q, *p)) > 1e-6 * scale))
     };
     let mut kept = Vec::with_capacity(ts.len());
     for (k, t) in ts.iter().enumerate() {
