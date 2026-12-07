@@ -19,6 +19,7 @@ import ast
 import hashlib
 import math
 import random
+import re
 
 # what a formula may call or name: arithmetic, comparisons, these functions and constants, and
 # the numbers and quantities named before it (from #62's families, SPEC.md 1.10)
@@ -246,6 +247,22 @@ class Family:
             for b in names[i + 1:]:
                 add(f"{a} ∩ {b}", self.meet(a, b))
         return out
+
+    @staticmethod
+    def placed(name):
+        """Where a probe stands, read back from the name `probes` gives it: ("end", number,
+        said) with `said` as "low", "low + 1e-06" or "high − 0.001"; ("boundary", boundary,
+        side) with `side` -1, 0 or 1 for the nudge below, on it and the nudge above; ("meet",
+        name, 0) where two boundaries meet; None for a name it does not make."""
+        if m := re.fullmatch(r"(\w+) at ((?:low|high)(?: [+−] \S+)?)", name):
+            return ("end", m[1], m[2])
+        if m := re.fullmatch(r"on (.+)", name):
+            return ("boundary", m[1], 0)
+        if m := re.fullmatch(r"(.+), \w+ × \(1 ([−+]) \S+\)", name):
+            return ("boundary", m[1], -1 if m[2] == "−" else 1)
+        if " ∩ " in name:
+            return ("meet", name, 0)
+        return None
 
     def meet(self, a, b):
         """Where boundaries `a` and `b` both hold, found by solving each in turn from `a`'s start;

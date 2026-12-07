@@ -266,3 +266,15 @@ table.probes td.cell { min-width: 2.4em; cursor: pointer; }
 table.probes th.why { font-weight: normal; white-space: nowrap; text-align: left; }
 td.across small { display: block; }
 a.warn { color: var(--m-failed); text-decoration: none; white-space: nowrap; }
+
+/* a kernel's probes on a case page: a number's row from the low end of its range through its
+   public value to its high end, and a boundary's from below it to above; each cell the value its
+   probe set, over the outcome in words */
+table.ladder th { font-weight: normal; color: var(--muted); font-size: 0.85em; }
+table.ladder th[scope=row] { color: var(--fg); font-size: 1em; text-align: left; }
+table.ladder td { min-width: 6.5em; }
+table.ladder td.cell { font-variant-numeric: tabular-nums; }
+table.ladder td.cell small { display: block; font-size: 0.8em; opacity: 0.75; }
+table.ladder td.public { text-align: center; font-size: 0.85em; color: var(--muted);
+                         border-left: 2px solid var(--line); border-right: 2px solid var(--line); }
+table.ladder th.end { text-align: center; border-bottom: 1px solid var(--line); }

@@ -67,9 +67,10 @@ descending, then back to the order drawn, with blank cells last. It has:
   be held against the original. A parameterized case's page also has its numbers, their public
   values and ranges, and the boundaries its author named; two more rows in the table of entries,
   each kernel's probes and secret instances passed, the cell taking the worst outcome among them,
-  and ⚠ by an outcome that is not wrong where some probe or secret instance is; in each entry, a
-  strip a number, each dot a probe that moves it, at its value on a logarithmic axis, coloured by
-  its outcome, and the probes that did not pass and why; a grid of every kernel's outcome at every
+  and ⚠ by an outcome that is not wrong where some probe or secret instance is; in each entry, its
+  probes in two grids, a number a row from the low end of its range through its public value to
+  its high end, and a boundary a row from a millionth below it to a millionth above, each cell the
+  value its probe set and the outcome there, and the probes that did not pass and why; a grid of every kernel's outcome at every
   probe; and each kernel's count of each outcome of the secret set, with the seed's SHA-256.
 - **Faceted solids,** marked ▦: a solid stored as a mesh in B-rep form, a face for every
   triangle or two, where the other kernels bound the same solid by a few curved faces. The board

@@ -16,7 +16,6 @@ harness/draw first for the drawings. Standard library only."""
 import hashlib
 import html
 import json
-import math
 import os
 import re
 import shutil
@@ -32,6 +31,7 @@ from highlight import highlight, loc  # noqa: E402
 import likeness  # noqa: E402
 import markdown  # noqa: E402
 from run import FROM_MESH, STEP_KEPT, STEP_SUFFIX, STL_KEPT, keep_file  # noqa: E402
+import params as parameters  # noqa: E402
 from suite import ROOT, cases as read_cases, kernels as read_kernels, source  # noqa: E402
 SITE = os.path.join(ROOT, "site")
 REPO = "https://github.com/bmander/brep-bench"
@@ -755,52 +755,92 @@ def moved(params, public):
                      if abs(v - public.get(k, v)) > 1e-12 * max(1.0, abs(v)))
 
 
-STRIP_W, STRIP_H, STRIP_PAD = 340, 22, 8
-
-
-def strip(name, probes, public):
-    """One number's strip for one kernel: each probe that moves it a dot at its value, on a
-    logarithmic axis, coloured by the outcome; the public value a tick."""
+def probe_cell(p, text):
+    """A probe's cell: the number it set, over its outcome in words, shaded by the outcome; why
+    on hover."""
     e = html.escape
-    mine = [p for p in probes if abs(p["params"][name] - public[name])
-            > 1e-12 * max(1.0, abs(public[name]))]
-    values = [p["params"][name] for p in mine] + [public[name]]
-    positive = [v for v in values if v > 0]
-    if not mine or not positive:
-        return ""
-    floor = min(positive) / 10
-    lo, hi = math.log10(floor), math.log10(max(positive))
-    span = hi - lo or 1.0
+    title = e(p["name"] + ": " + p["outcome"] + (" — " + p["why"] if p.get("why") else ""))
+    return (f"<td class='cell {p['outcome']}' title='{title}'>{e(text)}"
+            f"<small>{e(p['outcome'])}</small></td>")
 
-    def x(v):
-        return STRIP_PAD + (math.log10(max(v, floor)) - lo) / span * (STRIP_W - 2 * STRIP_PAD)
-    dots = "".join(f"<circle class='{mark(p['outcome'])}' cx='{x(p['params'][name]):.1f}' "
-                   f"cy='{STRIP_H / 2}' r=5><title>{e(p['name'])}: {e(name)} "
-                   f"{p['params'][name]:.6g}, {e(p['outcome'])}</title></circle>" for p in mine)
-    tick = (f"<line class=median x1='{x(public[name]):.1f}' x2='{x(public[name]):.1f}' y1=3 "
-            f"y2='{STRIP_H - 3}'><title>public: {public[name]:g}</title></line>")
-    return (f"<tr><th scope=row><code>{e(name)}</code></th><td class=perf-strip>"
-            f"<svg width={STRIP_W} height={STRIP_H} role=img aria-label='{e(name)}'>"
-            f"<line class=grid x1={STRIP_PAD} x2={STRIP_W - STRIP_PAD} y1='{STRIP_H / 2}' "
-            f"y2='{STRIP_H / 2}'/>{tick}{dots}</svg></td>"
-            f"<td class=muted>{min(values):.3g} … {max(values):.3g}</td></tr>")
+
+def ends_grid(probes, public):
+    """Each number moved alone to each end of its range: a row a number, from its low end through
+    its public value to its high end, a cell a probe.  An end the range leaves open is probed a
+    millionth and a thousandth of the range in from it, a column each; an end it holds, at the end
+    itself, across both."""
+    e = html.escape
+    at = {}
+    for p in probes:
+        where = parameters.Family.placed(p["name"])
+        if where and where[0] == "end":
+            at[(where[1], where[2])] = p
+    if not at:
+        return ""
+    n = len(parameters.ENDS)
+    lows = [f"low + {x:g}" for x in parameters.ENDS]
+    highs = [f"high − {x:g}" for x in reversed(parameters.ENDS)]
+    out = ["<div class=scroll><table class=ladder data-nosort>"
+           f"<tr><th rowspan=2></th><th colspan={n} class=end>low end</th>"
+           f"<th rowspan=2>public</th><th colspan={n} class=end>high end</th></tr><tr>"
+           + "".join(f"<th>{e(c[c.index(' ') + 1:])}</th>" for c in lows + highs)
+           + "</tr>"]
+
+    def end(name, side, nudged):
+        if (name, side) in at:
+            p = at[(name, side)]
+            return probe_cell(p, f"{p['params'][name]:.7g}").replace("<td ", f"<td colspan={n} ", 1)
+        return "".join(probe_cell(at[(name, c)], f"{at[(name, c)]['params'][name]:.7g}")
+                       if (name, c) in at else "<td></td>" for c in nudged)
+    for name in public:
+        out.append(f"<tr><th scope=row><code>{e(name)}</code></th>{end(name, 'low', lows)}"
+                   f"<td class=public>{public[name]:.7g}</td>{end(name, 'high', highs)}</tr>")
+    out.append("</table></div>")
+    return "".join(out)
+
+
+def boundaries_grid(probes, public):
+    """Each boundary, a millionth below it, on it and a millionth above, and where two meet: a
+    row a boundary, each cell the numbers its probe moved."""
+    e = html.escape
+    rows = {}
+    for p in probes:
+        where = parameters.Family.placed(p["name"])
+        if where and where[0] in ("boundary", "meet"):
+            rows.setdefault(where[1], {})[where[2]] = p
+    if not rows:
+        return ""
+    out = ["<div class=scroll><table class=ladder data-nosort><tr><th></th>"
+           "<th>a millionth below</th><th>on it</th><th>a millionth above</th></tr>"]
+    for name, sides in rows.items():
+        cells = "".join(probe_cell(sides[s], moved(sides[s]["params"], public)) if s in sides
+                        else "<td></td>" for s in (-1, 0, 1))
+        out.append(f"<tr><th scope=row>{e(name)}</th>{cells}</tr>")
+    out.append("</table></div>")
+    return "".join(out)
 
 
 def across_entry(en):
-    """An entry's results across the case's numbers: a strip a number, its probes that did not
-    pass with why, and its secret set's counts."""
+    """An entry's results across the case's numbers: its probes in two grids, the ends of the
+    ranges and the boundaries, its probes that did not pass with why, and its secret set's
+    counts."""
     e = html.escape
     row, public = en["row"], en["public"]
     probes = row["probes"]
     out = ["<h3>Across its parameters</h3>"]
-    out.append(f"<p>Its probes: {outcome_words(tallied(en, 'probes') or {})}. A strip a number: "
-               "each dot a probe that moves it, at its value (logarithmic), coloured by its "
-               "outcome; the public value a tick.</p>")
-    strips = "".join(strip(name, probes, public) for name in public)
-    if strips:
-        out.append(f"<div class=scroll><table data-nosort>{strips}</table></div>")
+    out.append(f"<p>Its probes: {outcome_words(tallied(en, 'probes') or {})}. First each number "
+               "on its own, moved to each end of its range: to the end itself where the range "
+               "holds it, or a millionth and a thousandth of the range in from an end it leaves "
+               "open. Each cell is the value the probe gave it, shaded by the outcome there.</p>")
+    out.append(ends_grid(probes, public))
+    grid = boundaries_grid(probes, public)
+    if grid:
+        out.append("<p>Then each boundary the case names: the numbers it moved to stand on it, "
+                   "and a millionth either side.</p>")
+        out.append(grid)
     bad = [p for p in probes if p["outcome"] != "pass"]
     if bad:
+        out.append("<p>The probes that did not pass, and why:</p>")
         out.append("<div class=scroll><table data-nosort><tr><th>probe</th><th>its numbers</th>"
                    "<th>outcome</th><th>why</th></tr>" + "".join(
                        f"<tr><td>{e(p['name'])}</td><td class=muted>"
