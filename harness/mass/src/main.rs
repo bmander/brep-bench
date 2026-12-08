@@ -60,7 +60,8 @@
 //! measured.
 //!
 //! Supported: planes, cylinders, cones, spheres, tori (degenerate too), B-spline surfaces
-//! (rational too), surfaces of revolution and of linear extrusion; lines, circles, ellipses,
+//! (rational too), surfaces of revolution and of linear extrusion, offsets of any of them (their
+//! basis's poles their own where they close on them); lines, circles, ellipses,
 //! B-spline curves (rational too), polylines and trimmed curves; MANIFOLD_SOLID_BREP,
 //! BREP_WITH_VOIDS and FACETED_BREP; lengths in any unit, the one the solids' own representation
 //! context assigns (model.rs, `units`), given in millimetres. Anything else is
@@ -1249,5 +1250,23 @@ mod tests {
             assert!((number(&out, "\"volume\": ") / volume - 1.0).abs() < 1e-9, "{}", out);
             assert!((number(&out, "\"area\": ") / area - 1.0).abs() < 1e-9, "{}", out);
         }
+    }
+
+    /// A ball of radius 5 hollowed to a wall 1 thick as cad-kernel writes a spheroid hollowed
+    /// (shell/prolate-spheroid-hollowed, its spheroid made a ball and its cavity's seam the exact
+    /// circle): the ball a rational B-spline whose rows end in its poles, the cavity an
+    /// OFFSET_SURFACE of it at −1, each face's loop its seam run out and back. The offset closes on
+    /// its basis's poles, which it knows as its own; its normal there is the limit from inside,
+    /// and beside them the basis's rates are read about the point, where read about the origin
+    /// they were a cancellation of the pole's coordinates, the seam's ends at the poles a
+    /// micrometre apart in u; and the loop out and back encloses nothing, whatever rounding makes
+    /// its integral. Unread, the file was "a direction of length zero"; read without the poles,
+    /// the cavity a sliver beside its seam, nothing.
+    #[test]
+    fn a_ball_hollowed_on_its_offset() {
+        let (volume, area) = (4.0 * PI * 61.0 / 3.0, 164.0 * PI);
+        let (out, _) = answer(include_str!("../fixtures/ball-hollowed-on-its-offset.step"), 1);
+        assert!((number(&out, "\"volume\": ") / volume - 1.0).abs() < 1e-9, "{}", out);
+        assert!((number(&out, "\"area\": ") / area - 1.0).abs() < 1e-9, "{}", out);
     }
 }

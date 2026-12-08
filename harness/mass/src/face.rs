@@ -45,6 +45,29 @@ const NOT_CONVERGING: &str =
 /// on a surface they do not close round.
 pub const UNBOUNDED: &str = "a face whose loops bound no region of its surface";
 
+/// Whether a loop runs out and back: each of its edges' runs met by the reverse run of the same
+/// edge at the same place (not a turn apart), straight joins along a pole aside — an edge both ways
+/// along a pole, or round a period where its two runs read as one line. It encloses nothing, and
+/// its integral, exactly nothing were the two runs' places one, is rounding's: an offset's seam,
+/// its ends limits at its poles, read 1e-12 apart, integrates to 2e-9 of a turn of 20 — past the
+/// hair (`settle`) that settles a loop in doubt toward the whole turn, so that the face was read
+/// as the sliver between them.
+fn out_and_back(ps: &[Path]) -> bool {
+    let runs: Vec<&Path> = ps.iter().filter(|p| p.c.is_some()).collect();
+    !runs.is_empty()
+        && runs.iter().all(|p| {
+            runs.iter().any(|q| match (&p.c, &q.c) {
+                (Some(a), Some(b)) => {
+                    let (x, y) = (p.start(), q.end());
+                    Arc::ptr_eq(a, b)
+                        && (p.t0, p.t1) == (q.t1, q.t0)
+                        && (x.0 - y.0).abs() + (x.1 - y.1).abs() <= 1e-7
+                }
+                _ => false,
+            })
+        })
+}
+
 fn bisect_right(a: &[f64], x: f64) -> usize {
     let (mut lo, mut hi) = (0, a.len());
     while lo < hi {
@@ -120,6 +143,9 @@ impl<'a> Face<'a> {
         let singular = face.s.singular();
         let mut total = [0.0; NM];
         for ps in &paths {
+            if out_and_back(ps) {
+                continue;
+            }
             for p in ps {
                 let part = face.green(p)?;
                 for i in 0..NM {

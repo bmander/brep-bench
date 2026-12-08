@@ -252,6 +252,19 @@ impl BSplineSurface {
 
     /// (S, S_u, S_v) at (u, v), as they are given (not brought within a period).
     fn ev_raw(&self, u: f64, v: f64) -> R<(V3, V3, V3)> {
+        self.ev_of(u, v, None)
+    }
+
+    /// `ev_raw` read about `o`: each control point taken less `o` as it is summed, the point given
+    /// back plus `o`. Beside a row of the net collapsed to one point (a pole), S_u is a difference
+    /// of sums of that point's coordinates and cancels to its own size, off by rounding of theirs;
+    /// read about the point itself the collapsed row adds nothing, and each rate is held to
+    /// rounding of its own size.
+    fn ev_about(&self, u: f64, v: f64, o: V3) -> R<(V3, V3, V3)> {
+        self.ev_of(u, v, Some(o))
+    }
+
+    fn ev_of(&self, u: f64, v: f64, o: Option<V3>) -> R<(V3, V3, V3)> {
         let (pu, pv) = (self.pu, self.pv);
         let i = span(self.nu, pu, u, &self.u);
         let j = span(self.nv, pv, v, &self.v);
@@ -277,7 +290,10 @@ impl BSplineSurface {
             let row = (i - pu + a) * cols + (j - pv);
             let (na, da) = (nu_[a], du_[a]);
             for b in 0..=pv {
-                let q = self.pts[row + b];
+                let q = match o {
+                    Some(o) => sub(self.pts[row + b], o),
+                    None => self.pts[row + b],
+                };
                 let w = match &self.w {
                     Some(w) => w[row + b],
                     None => 1.0,
@@ -313,6 +329,10 @@ impl BSplineSurface {
             (sv[1] - sv[3] * p[1]) / w,
             (sv[2] - sv[3] * p[2]) / w,
         ];
+        let p = match o {
+            Some(o) => add(p, o),
+            None => p,
+        };
         Ok((p, du, dv))
     }
 
@@ -626,6 +646,61 @@ impl BSplineSurface {
         }
         Ok(uv)
     }
+}
+
+/// An offset's basis's unit normal at (u, v). Where one of its rates is nothing beside the other
+/// (under a billionth of it) the point is a pole, a row of the basis collapsed to a point, whose
+/// rates' cross product is rounding in any direction: there the normal's limit from inside the
+/// domain, read a hair `h` and two hairs in along the vanishing rate's parameter and carried to
+/// the pole (to O(h²)).
+fn offset_normal(b: &Surface, u: f64, v: f64, h: f64) -> R<V3> {
+    let (_, su, sv) = b.ev_held(u, v)?;
+    let (lu, lv) = (norm(su), norm(sv));
+    if pymin(lu, lv) > 1e-9 * pymax(lu, lv) {
+        return unit(cross(su, sv));
+    }
+    // the parameter whose rate vanished, and the way into the domain along it
+    let k = if lu <= lv { 1 } else { 0 };
+    let (lo, hi) = b.domain[k];
+    let t = if k == 0 { u } else { v };
+    let into = if (t - lo).abs() <= (hi - t).abs() { 1.0 } else { -1.0 };
+    let at = |s: f64| -> R<V3> {
+        let (_, su, sv) = if k == 0 {
+            b.ev_held(u + s, v)?
+        } else {
+            b.ev_held(u, v + s)?
+        };
+        unit(cross(su, sv))
+    };
+    let (a, c) = (at(into * h)?, at(into * 2.0 * h)?);
+    unit(sub(mul(a, 2.0), c))
+}
+
+/// The rate of an offset's basis's unit normal along its `k`th parameter, by central differences
+/// of `offset_normal` a hair `h` either side; one-sided (to second order) where a side stands past
+/// an end of the parameter that is a pole of the basis — past a pole the basis's continuation
+/// turns back over itself, its normal reversed. Past any other end the continuation runs on
+/// smoothly, and is read as it always was.
+fn normal_rate(b: &Surface, u: f64, v: f64, k: usize, h: f64) -> R<V3> {
+    let at = |s: f64| {
+        if k == 0 {
+            offset_normal(b, u + s, v, h)
+        } else {
+            offset_normal(b, u, v + s, h)
+        }
+    };
+    let t = if k == 0 { u } else { v };
+    let (lo, hi) = b.domain[k];
+    let poles = b.singular();
+    let pole = |end: f64| poles.iter().any(|x| x.axis == k && x.val == end);
+    let past = |x: f64| (x < lo && pole(lo)) || (x > hi && pole(hi));
+    if !past(t - h) && !past(t + h) {
+        return Ok(mul(sub(at(h)?, at(-h)?), 1.0 / (2.0 * h)));
+    }
+    // toward the inside: −3 N(t) + 4 N(t ± h) − N(t ± 2h), over ±2h
+    let s = if past(t - h) { 1.0 } else { -1.0 };
+    let (n0, n1, n2) = (at(0.0)?, at(s * h)?, at(s * 2.0 * h)?);
+    Ok(mul(add(add(mul(n0, -3.0), mul(n1, 4.0)), mul(n2, -1.0)), 1.0 / (2.0 * s * h)))
 }
 
 /// The (u, v) of the point of `s` nearest `q`, by Newton's method from (u, v), kept within
@@ -1195,17 +1270,50 @@ impl Surface {
     }
 
     /// A surface moved along its unit normal by d. Its derivatives take the normal's by central
-    /// differences, to about 1e-10.
+    /// differences, to about 1e-10. Its poles are its basis's where the offset closes on a point
+    /// there too, as a ball's does on its axis (a cone's apex is a circle moved, and no pole): the
+    /// offset's line at each, nine points along it, one point to within a billionth of the
+    /// offset's reach from there to its domain's middle. Without them an edge ending at the pole
+    /// is read there at any `u`, and the face its loop bounds is a sliver.
     pub fn offset(basis: Arc<Surface>, d: f64) -> Surface {
-        Surface {
+        let mut s = Surface {
             periods: basis.periods,
             domain: basis.domain,
             singular: RwLock::new(Vec::new()),
             breaks: basis.breaks.clone(),
             angles: basis.angles,
             nodes: [16, 16],
-            kind: Kind::Offset(basis, d),
+            kind: Kind::Offset(basis.clone(), d),
+        };
+        let mut sing = Vec::new();
+        for x in basis.singular() {
+            let (lo, hi) = s.domain[1 - x.axis];
+            if !(lo.is_finite() && hi.is_finite()) {
+                continue;
+            }
+            let ps: Vec<V3> = (0..9)
+                .map(|k| {
+                    let t = lo + (hi - lo) * k as f64 / 8.0;
+                    let (u, v) = if x.axis == 0 { (x.val, t) } else { (t, x.val) };
+                    s.ev(u, v).map(|e| e.0)
+                })
+                .collect::<R<_>>()
+                .unwrap_or_default();
+            let [(u0, u1), (v0, v1)] = s.domain;
+            let size = match s.ev((u0 + u1) / 2.0, (v0 + v1) / 2.0) {
+                Ok((m, _, _)) if ps.len() == 9 => norm(sub(m, ps[0])),
+                _ => continue,
+            };
+            if maximum(ps.iter().map(|q| norm(sub(*q, ps[0])))) < 1e-9 * size {
+                sing.push(Sing {
+                    p: ps[0],
+                    axis: x.axis,
+                    val: x.val,
+                });
+            }
         }
+        s.singular = RwLock::new(sing);
+        s
     }
 
     pub fn singular(&self) -> Vec<Sing> {
@@ -1273,6 +1381,21 @@ impl Surface {
         (y.atan2(x), hypot(x, y), z)
     }
 
+    /// `ev`, its rates held to rounding of their own size: a B-spline's read again about its
+    /// point where a rate is small beside the point's distance from the origin (beside a pole,
+    /// `BSplineSurface::ev_about`); any other surface's as `ev` reads it.
+    pub fn ev_held(&self, u: f64, v: f64) -> R<(V3, V3, V3)> {
+        let e = self.ev(u, v)?;
+        if let Kind::BSpline(b) = &self.kind {
+            let (p, su, sv) = e;
+            if pymin(norm(su), norm(sv)) < 1e-3 * (norm(p) + norm(su) + norm(sv)) {
+                let (u, v) = b.wrap(u, v)?;
+                return b.ev_about(u, v, p);
+            }
+        }
+        Ok(e)
+    }
+
     pub fn ev(&self, u: f64, v: f64) -> R<(V3, V3, V3)> {
         match &self.kind {
             Kind::Plane(f) => Ok((lin3(1.0, f.o, u, f.x, v, f.y), f.x, f.y)),
@@ -1282,15 +1405,12 @@ impl Surface {
             }
             Kind::Swept(s) => s.ev(u, v),
             Kind::Offset(b, d) => {
-                let (p, su, sv) = b.ev(u, v)?;
-                let n = unit(cross(su, sv))?;
-                let nrm = |u: f64, v: f64| -> R<V3> {
-                    let (_, su, sv) = b.ev(u, v)?;
-                    unit(cross(su, sv))
-                };
+                let p = b.ev(u, v)?.0;
                 let h = 1e-5;
-                let nu = mul(sub(nrm(u + h, v)?, nrm(u - h, v)?), 1.0 / (2.0 * h));
-                let nv = mul(sub(nrm(u, v + h)?, nrm(u, v - h)?), 1.0 / (2.0 * h));
+                let n = offset_normal(b, u, v, h)?;
+                let nu = normal_rate(b, u, v, 0, h)?;
+                let nv = normal_rate(b, u, v, 1, h)?;
+                let (_, su, sv) = b.ev_held(u, v)?;
                 Ok((
                     add(p, mul(n, *d)),
                     add(su, mul(nu, *d)),
