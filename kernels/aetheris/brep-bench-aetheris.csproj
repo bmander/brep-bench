@@ -2,7 +2,7 @@
   <!-- The brep-bench runner for Aetheris. build.py fetches Aetheris's source at AetherisCommit
        into upstream/ and builds this against it. -->
   <PropertyGroup>
-    <AetherisCommit>17511f5267f6f656e72811ac3779dc72b90e3cc4</AetherisCommit>
+    <AetherisCommit>32916517d30dcb366b3217a0ec6a9554e636c465</AetherisCommit>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
