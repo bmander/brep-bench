@@ -55,17 +55,16 @@ pub const UNBOUNDED: &str = "a face whose loops bound no region of its surface";
 fn out_and_back(ps: &[Path]) -> bool {
     let runs: Vec<&Path> = ps.iter().filter(|p| p.c.is_some()).collect();
     !runs.is_empty()
-        && runs.iter().all(|p| {
-            runs.iter().any(|q| match (&p.c, &q.c) {
-                (Some(a), Some(b)) => {
-                    let (x, y) = (p.start(), q.end());
-                    Arc::ptr_eq(a, b)
-                        && (p.t0, p.t1) == (q.t1, q.t0)
-                        && (x.0 - y.0).abs() + (x.1 - y.1).abs() <= 1e-7
-                }
-                _ => false,
-            })
-        })
+        && runs.iter().all(|p| runs.iter().any(|q| back(p, q).is_some_and(|g| g <= 1e-7)))
+}
+
+/// Whether `q` runs `p`'s curve back over the same parameters: how far apart in (u, v) `q` ends
+/// from where `p` starts, if so.
+fn back(p: &Path, q: &Path) -> Option<f64> {
+    let (Some(a), Some(b)) = (&p.c, &q.c) else { return None };
+    let (x, y) = (p.start(), q.end());
+    (Arc::ptr_eq(a, b) && (p.t0, p.t1) == (q.t1, q.t0))
+        .then(|| (x.0 - y.0).abs() + (x.1 - y.1).abs())
 }
 
 fn bisect_right(a: &[f64], x: f64) -> usize {
@@ -268,15 +267,7 @@ impl<'a> Face<'a> {
         // a seam: an edge run both ways in one loop, its two runs apart (a turn apart) in (u, v)
         let seam = paths.iter().any(|ps| {
             ps.iter().enumerate().any(|(i, p)| {
-                ps[i + 1..].iter().any(|q| match (&p.c, &q.c) {
-                    (Some(a), Some(b)) => {
-                        let (x, y) = (p.start(), q.end());
-                        Arc::ptr_eq(a, b)
-                            && (p.t0, p.t1) == (q.t1, q.t0)
-                            && (x.0 - y.0).abs() + (x.1 - y.1).abs() > 1e-7
-                    }
-                    _ => false,
-                })
+                ps[i + 1..].iter().any(|q| back(p, q).is_some_and(|g| g > 1e-7))
             })
         });
         let singular = s.singular();

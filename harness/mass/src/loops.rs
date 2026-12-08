@@ -580,7 +580,7 @@ pub fn face_loops(m: &Model, f: &Val, s: &Arc<Surface>, scale: f64) -> R<Vec<Loo
 
 /// Whether nine points along the line of the surface at `fixed` of the other parameter, from
 /// `lo` to `hi` of `axis`, are one point: the point, if so.
-fn one_point(s: &Surface, axis: usize, fixed: f64, lo: f64, hi: f64, scale: f64) -> R<Option<V3>> {
+pub(crate) fn one_point(s: &Surface, axis: usize, fixed: f64, lo: f64, hi: f64, scale: f64) -> R<Option<V3>> {
     let mut ps = Vec::with_capacity(9);
     for k in 0..9 {
         let x = lo + (hi - lo) * k as f64 / 8.0;

@@ -5,6 +5,7 @@
 //! split into panels of no more than a quarter turn.
 use crate::curve::*;
 use crate::geom::*;
+use crate::loops::one_point;
 use crate::py::*;
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock, RwLock};
@@ -648,13 +649,12 @@ impl BSplineSurface {
     }
 }
 
-/// An offset's basis's unit normal at (u, v). Where one of its rates is nothing beside the other
-/// (under a billionth of it) the point is a pole, a row of the basis collapsed to a point, whose
-/// rates' cross product is rounding in any direction: there the normal's limit from inside the
-/// domain, read a hair `h` and two hairs in along the vanishing rate's parameter and carried to
-/// the pole (to O(h²)).
-fn offset_normal(b: &Surface, u: f64, v: f64, h: f64) -> R<V3> {
-    let (_, su, sv) = b.ev_held(u, v)?;
+/// An offset's basis's unit normal at (u, v), its rates there `su` and `sv`. Where one rate is
+/// nothing beside the other (under a billionth of it) the point is a pole, a row of the basis
+/// collapsed to a point, whose rates' cross product is rounding in any direction: there the
+/// normal's limit from inside the domain, read a hair `h` and two hairs in along the vanishing
+/// rate's parameter and carried to the pole (to O(h²)).
+fn offset_normal(b: &Surface, u: f64, v: f64, su: V3, sv: V3, h: f64) -> R<V3> {
     let (lu, lv) = (norm(su), norm(sv));
     if pymin(lu, lv) > 1e-9 * pymax(lu, lv) {
         return unit(cross(su, sv));
@@ -662,45 +662,49 @@ fn offset_normal(b: &Surface, u: f64, v: f64, h: f64) -> R<V3> {
     // the parameter whose rate vanished, and the way into the domain along it
     let k = if lu <= lv { 1 } else { 0 };
     let (lo, hi) = b.domain[k];
-    let t = if k == 0 { u } else { v };
+    let t = [u, v][k];
     let into = if (t - lo).abs() <= (hi - t).abs() { 1.0 } else { -1.0 };
     let at = |s: f64| -> R<V3> {
-        let (_, su, sv) = if k == 0 {
-            b.ev_held(u + s, v)?
-        } else {
-            b.ev_held(u, v + s)?
-        };
+        let (u, v) = stepped(u, v, k, s);
+        let (_, su, sv) = b.ev_held(u, v)?;
         unit(cross(su, sv))
     };
     let (a, c) = (at(into * h)?, at(into * 2.0 * h)?);
     unit(sub(mul(a, 2.0), c))
 }
 
+/// (u, v) with its `k`th parameter stepped by `s`.
+fn stepped(u: f64, v: f64, k: usize, s: f64) -> (f64, f64) {
+    if k == 0 { (u + s, v) } else { (u, v + s) }
+}
+
 /// The rate of an offset's basis's unit normal along its `k`th parameter, by central differences
-/// of `offset_normal` a hair `h` either side; one-sided (to second order) where a side stands past
-/// an end of the parameter that is a pole of the basis — past a pole the basis's continuation
-/// turns back over itself, its normal reversed. Past any other end the continuation runs on
-/// smoothly, and is read as it always was.
-fn normal_rate(b: &Surface, u: f64, v: f64, k: usize, h: f64) -> R<V3> {
-    let at = |s: f64| {
-        if k == 0 {
-            offset_normal(b, u + s, v, h)
-        } else {
-            offset_normal(b, u, v + s, h)
-        }
+/// of `offset_normal` a hair `h` either side, `n` the normal at (u, v); one-sided (to second
+/// order) where a side stands past an end of the parameter that is a pole of the basis — past a
+/// pole the basis's continuation turns back over itself, its normal reversed. Past any other end
+/// the continuation runs on smoothly, and is read as it always was.
+fn normal_rate(b: &Surface, u: f64, v: f64, n: V3, k: usize, h: f64) -> R<V3> {
+    let at = |s: f64| -> R<V3> {
+        let (u, v) = stepped(u, v, k, s);
+        let (_, su, sv) = b.ev_held(u, v)?;
+        offset_normal(b, u, v, su, sv, h)
     };
-    let t = if k == 0 { u } else { v };
+    let t = [u, v][k];
     let (lo, hi) = b.domain[k];
-    let poles = b.singular();
-    let pole = |end: f64| poles.iter().any(|x| x.axis == k && x.val == end);
-    let past = |x: f64| (x < lo && pole(lo)) || (x > hi && pole(hi));
-    if !past(t - h) && !past(t + h) {
+    let past = if t - h < lo || t + h > hi {
+        let poles = b.singular();
+        let pole = |end: f64| poles.iter().any(|x| x.axis == k && x.val == end);
+        [t - h < lo && pole(lo), t + h > hi && pole(hi)]
+    } else {
+        [false, false]
+    };
+    if past == [false, false] {
         return Ok(mul(sub(at(h)?, at(-h)?), 1.0 / (2.0 * h)));
     }
     // toward the inside: −3 N(t) + 4 N(t ± h) − N(t ± 2h), over ±2h
-    let s = if past(t - h) { 1.0 } else { -1.0 };
-    let (n0, n1, n2) = (at(0.0)?, at(s * h)?, at(s * 2.0 * h)?);
-    Ok(mul(add(add(mul(n0, -3.0), mul(n1, 4.0)), mul(n2, -1.0)), 1.0 / (2.0 * s * h)))
+    let s = if past[0] { 1.0 } else { -1.0 };
+    let (n1, n2) = (at(s * h)?, at(s * 2.0 * h)?);
+    Ok(mul(add(add(mul(n, -3.0), mul(n1, 4.0)), mul(n2, -1.0)), 1.0 / (2.0 * s * h)))
 }
 
 /// The (u, v) of the point of `s` nearest `q`, by Newton's method from (u, v), kept within
@@ -1272,8 +1276,8 @@ impl Surface {
     /// A surface moved along its unit normal by d. Its derivatives take the normal's by central
     /// differences, to about 1e-10. Its poles are its basis's where the offset closes on a point
     /// there too, as a ball's does on its axis (a cone's apex is a circle moved, and no pole): the
-    /// offset's line at each, nine points along it, one point to within a billionth of the
-    /// offset's reach from there to its domain's middle. Without them an edge ending at the pole
+    /// offset's line at each one point as the loops find a pole they did not know of (`one_point`),
+    /// to within the basis's pole's reach to the offset's middle. Without them an edge ending at the pole
     /// is read there at any `u`, and the face its loop bounds is a sliver.
     pub fn offset(basis: Arc<Surface>, d: f64) -> Surface {
         let mut s = Surface {
@@ -1285,31 +1289,18 @@ impl Surface {
             nodes: [16, 16],
             kind: Kind::Offset(basis.clone(), d),
         };
+        // a pole of the basis is the offset's where the offset closes on a point there too
+        let [(u0, u1), (v0, v1)] = s.domain;
+        let mid = s.ev((u0 + u1) / 2.0, (v0 + v1) / 2.0).map(|e| e.0);
         let mut sing = Vec::new();
         for x in basis.singular() {
             let (lo, hi) = s.domain[1 - x.axis];
+            let Ok(m) = mid else { break };
             if !(lo.is_finite() && hi.is_finite()) {
                 continue;
             }
-            let ps: Vec<V3> = (0..9)
-                .map(|k| {
-                    let t = lo + (hi - lo) * k as f64 / 8.0;
-                    let (u, v) = if x.axis == 0 { (x.val, t) } else { (t, x.val) };
-                    s.ev(u, v).map(|e| e.0)
-                })
-                .collect::<R<_>>()
-                .unwrap_or_default();
-            let [(u0, u1), (v0, v1)] = s.domain;
-            let size = match s.ev((u0 + u1) / 2.0, (v0 + v1) / 2.0) {
-                Ok((m, _, _)) if ps.len() == 9 => norm(sub(m, ps[0])),
-                _ => continue,
-            };
-            if maximum(ps.iter().map(|q| norm(sub(*q, ps[0])))) < 1e-9 * size {
-                sing.push(Sing {
-                    p: ps[0],
-                    axis: x.axis,
-                    val: x.val,
-                });
+            if let Ok(Some(p)) = one_point(&s, 1 - x.axis, x.val, lo, hi, norm(sub(m, x.p))) {
+                sing.push(Sing { p, axis: x.axis, val: x.val });
             }
         }
         s.singular = RwLock::new(sing);
@@ -1405,12 +1396,11 @@ impl Surface {
             }
             Kind::Swept(s) => s.ev(u, v),
             Kind::Offset(b, d) => {
-                let p = b.ev(u, v)?.0;
+                let (p, su, sv) = b.ev_held(u, v)?;
                 let h = 1e-5;
-                let n = offset_normal(b, u, v, h)?;
-                let nu = normal_rate(b, u, v, 0, h)?;
-                let nv = normal_rate(b, u, v, 1, h)?;
-                let (_, su, sv) = b.ev_held(u, v)?;
+                let n = offset_normal(b, u, v, su, sv, h)?;
+                let nu = normal_rate(b, u, v, n, 0, h)?;
+                let nv = normal_rate(b, u, v, n, 1, h)?;
                 Ok((
                     add(p, mul(n, *d)),
                     add(su, mul(nu, *d)),
