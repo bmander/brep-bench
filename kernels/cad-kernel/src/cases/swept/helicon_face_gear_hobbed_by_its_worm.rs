@@ -5,14 +5,14 @@
 //! The ring is a disc less a disc, each a prism; the thread its axial trapezoid screwed
 //! (`build::screwed`, exact), cut to its ends and placed.
 //!
-//! Refused by the kernel at run time, by name. Its sweep cut from a blank (`sweeps::cut_from`)
-//! takes the worm on its rack's road (`swept::generated`), as it does the worm wheel's: read within
-//! the ring, the worm's end at x = 0 plays no part. But the worm's crest and root touch the gear only
-//! at that end, so the tooth spaces' floors are the crest corners' fans, and within the turns where
-//! a flank reaches the ring it has points that touch at no instant of the roll (their normals square
-//! to the motion's change over it), across which a crest corner's fan lies outside its faces'
-//! instants: the road's chart over the screw's turn cannot hold the flank's sheet, and it says so
-//! (`generated::touching`).
+//! Its sweep cut from a blank (`sweeps::cut_from`) takes the worm on its rack's road
+//! (`swept::generated`), as it does the worm wheel's: read within the ring, the worm's end at x = 0
+//! plays no part. The worm's crest and root touch the gear only at that end, so the tooth spaces'
+//! floors are the crest corners' fans; where the road's chart over the screw's turn cannot hold a
+//! flank's sheet (its points that touch at no instant of the roll), the thread's stations chart it
+//! instead, the rack's contact read station by station and cut where it leaves the ring. A copy's
+//! sheets span 2.65 pitches, so the sector a pitch wide is trimmed with the copies reaching into
+//! it, cut from the ring's sector and patterned round (cad-kernel after 0.34.0).
 use crate::gears::hobbed;
 use cad_kernel::boolean::{combined, Op};
 use cad_kernel::build::{disc, prism};
