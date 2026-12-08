@@ -14,6 +14,7 @@
 "chamfer/capped-frustum-rim-distance-1-angle-60" = "no chamfer by a distance and an angle"
 "chamfer/capped-frustum-rim-distance-2-angle-45" = "no chamfer by a distance and an angle"
 "chamfer/cube-all-edges" = "no flat corner where chamfers meet"
+"chamfer/half-round-groove-knife-edges" = "no chamfer along a solid's knife edge"
 "chamfer/hemisphere-rim-chamfered-to-its-center" = "no chamfer of a meridian's corner that consumes a face"
 "chamfer/hemisphere-rim-distance-1-angle-45" = "no chamfer by a distance and an angle"
 "chamfer/hemisphere-rim-distance-2-angle-45" = "no chamfer by a distance and an angle"
