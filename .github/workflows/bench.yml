@@ -349,6 +349,11 @@ jobs:
           done
           echo "::error::$NAME was still not listed after 10 minutes"
           exit 1
+      # deploy-pages names the Pages deployment after the commit (GITHUB_SHA, no input changes it),
+      # so every attempt of a run, and every scheduled or dispatched run of the same commit, asks
+      # for the same deployment.  Once one stalls and times out, the later ones get no status from
+      # Pages and time out too (run 48620294278, four attempts): re-running cannot clear it, a new
+      # commit on main does.
       - name: Deploy the site
         id: deployment
         uses: actions/deploy-pages@v4
