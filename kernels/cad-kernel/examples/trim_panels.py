@@ -72,7 +72,81 @@ def read_supports(filename):
     times, offsets, rotations, v0, omega = map(np.array, zip(*poses))
     fields = [make_interp_spline(times, a, k=9) for a in (offsets, rotations, v0, omega)]
 
-    def contact(kind, data, params):
+    def implicit(kind, data, params, dense):
+        # On each regular time branch solve g(u,v,t)=0. Keep the
+        # original source knots in the exchange surface. Rigid body
+        # contact separates into a spatial and a temporal 6-vector.
+        from scipy.interpolate import NdBSpline, BSpline
+        if kind=='spline':
+            du,dv,ku,kv,p,w = data
+            p = np.asarray(p)
+            w = np.array(w) if len(w) else np.ones(p.shape[:-1])
+            net = NdBSpline((ku,kv),np.concatenate([p*w[...,None],w[...,None]],axis=-1),(du,dv))
+            def source(x):
+                a = net(x)
+                p = a[:,:3]/a[:,3:]
+                def tangent(dx):
+                    b = net(x,nu=dx)
+                    return b[:,:3]-p*b[:,3:]
+                return p,np.cross(tangent((1,0)),tangent((0,1)))
+        elif kind=='extrusion':
+            z,du,ku,p,w = data
+            kv = []
+            w = np.array(w) if len(w) else np.ones(len(p))
+            c = BSpline(ku,np.c_[p*w[:,None],w],du)
+            def source(x):
+                a,b = c(x[:,0]),c(x[:,0],nu=1)
+                p = a[:,:3]/a[:,3:]
+                return p+np.outer(x[:,1],z), np.cross(b[:,:3]-p*b[:,3:],z)
+        else:
+            (o,z,x),r,angle = data
+            ku,kv = [],[]
+            y = np.cross(z,x)
+            def source(q):
+                u,v = q.T
+                radial = np.outer(np.cos(u),x)+np.outer(np.sin(u),y)
+                d = np.sin(angle)*radial+np.cos(angle)*np.array(z)
+                n = np.cos(angle)*radial-np.sin(angle)*np.array(z)
+                return o+r*radial+v[:,None]*d,n
+
+        def nodes(coords,knots):
+            lo, hi = min(coords),max(coords)
+            if hi <= lo:
+                raise ValueError("singular parameter range")
+            inside = [v for v in np.unique(knots) if lo+1.e-9<v<hi-1.e-9]
+            k = 10 if dense else 7
+            breaks = np.unique([lo,*inside,hi])
+            widths = np.diff(breaks)
+            breaks = np.r_[lo,np.concatenate([np.linspace(a,a+d,int(np.ceil(d*3/(hi-lo)))+1)[1:]
+                               for a,d in zip(breaks,widths)])]
+            knots = np.r_[lo,np.repeat(breaks,k),hi]
+            grid = .5-.5*np.cos(np.arange(1,k+1)*np.pi/k)
+            return np.r_[lo,(breaks[:-1,None]+np.outer(np.diff(breaks),grid)).ravel()],k,knots
+        u,du,ku = nodes(params[:,0],ku)
+        v,dv,kv = nodes(params[:,1],kv)
+        uv = np.stack(np.meshgrid(u,v,indexing='ij'),axis=-1).reshape(-1,2)
+        p,n = source(uv)
+        m = np.cross(p,n)
+        fit = np.linalg.lstsq(np.c_[np.ones(len(params)),params[:,:2]],params[:,2],rcond=None)[0]
+        t = fit[0]+uv@fit[1:]
+        def speed(t,order):
+            return np.sum(n*fields[2](t,nu=order)+m*fields[3](t,nu=order),axis=1)
+        for _ in range(10):
+            delta = speed(t,0)/speed(t,1)
+            t -= np.clip(delta,-.05,.05)
+            if np.max(np.abs(delta))<1.e-13:
+                break
+        if (not np.isfinite(t).all() or min(t)<-.15 or max(t)>1.15 or
+                np.max(np.abs(delta))>1.e-10):
+            return None
+        pts = np.einsum('ij,ijk->ik',p,fields[1](t))+fields[0](t)
+        cu = make_interp_spline(u,pts.reshape(len(u),len(v),3),k=du,t=ku)
+        cv = make_interp_spline(v,cu.c.transpose(1,0,2),k=dv,t=kv)
+        return surface(du,dv,ku,kv,cv.c.transpose(1,0,2),[]),params[:,:2]
+
+    def contact(kind, data, params, dense):
+        if kind in ("spline","extrusion","cone"):
+            return implicit(kind,data,params,dense)
         if kind not in ("plane", "cylinder"):
             return None
         # Write a planar contact as its instantaneous straight line.
@@ -85,7 +159,7 @@ def read_supports(filename):
         def velocity(t):
             return fields[2](t) + np.cross(fields[3](t), o)
         def axis(u):
-            return np.linspace(u.min(), u.max(), 17)
+            return np.linspace(u.min(), u.max(), 49 if dense else (33 if np.ptp(t)>.07 else 17))
         ts = axis(t)
         trans, rot, _, omega = (f(ts) for f in fields)
         if kind == 'plane':
@@ -126,14 +200,14 @@ def read_supports(filename):
         return s, np.column_stack((coord,t))
 
 
-    def support(label, params):
+    def support(label, params, dense=False):
         name, n = label[:-1].split('(')
         key = ('edge' if name == 'Edge' else 'face', int(n))
         if key not in src:
             return None
         kind, *data = src[key]
         if name == 'Face':
-            return contact(kind, data, params)
+            return contact(kind, data, params, dense)
         if name != 'Edge':
             index = 0 if name == 'Start' else -1
             origin, rotation = offsets[index], rotations[index]
@@ -157,15 +231,32 @@ def read_supports(filename):
             return cls(axes, *data[1:])
         # The only time dependence is the same rigid motion at every pole.
         # Interpolation here is for the STEP representation of that motion.
+        coord = params[:,0]
         if kind == 'line':
             (lo, hi), p = data
             degree, u, w = 1, [lo, lo, hi, hi], []
-        elif kind == 'circle':
-            (lo, hi), (o, x, y), r = data
-            a = np.linspace(lo, hi, 49)
-            q = o + r*(np.outer(np.cos(a), x) + np.outer(np.sin(a), y))
-            c = make_interp_spline(a, q, k=9)
-            degree, u, p, w = c.k, c.t, c.c, []
+        elif kind in ('circle', 'ellipse'):
+            _, (o, x, y), *radii = data
+            x, y = radii[0]*np.array(x), radii[-1]*np.array(y)
+            lo, hi = min(coord), max(coord)
+            if hi - lo < .98*np.pi:
+                # tan((u-mid)/2) gives a single rational quadratic
+                # with positive weights over a sub-semicircle.
+                mid = (lo + hi)/2
+                h = np.tan((hi-lo)/4)
+                coord = np.tan((coord-mid)/2)
+                radial = np.cos(mid)*x + np.sin(mid)*y
+                tangent = np.cos(mid)*y - np.sin(mid)*x
+                a, c = o + radial, o - radial
+                w = np.array([1+h*h, 1-h*h, 1+h*h])
+                p = np.array([a-2*h*tangent+h*h*c, a-h*h*c,
+                              a+2*h*tangent+h*h*c])/w[:,None]
+                degree, u = 2, [-h]*3 + [h]*3
+            else:
+                a = np.linspace(lo, hi, 49)
+                q = o + np.outer(np.cos(a), x) + np.outer(np.sin(a), y)
+                c = make_interp_spline(a, q, k=9)
+                degree, u, p, w = c.k, c.t, c.c, []
         else:
             degree, u, p, w = data
         t = params[:,2]
@@ -174,7 +265,7 @@ def read_supports(filename):
         poles = motion.c.transpose((1, 0, 2))
         if len(w):
             w = np.repeat(np.array(w)[:, None], len(motion.c), axis=1)
-        return surface(degree, motion.k, u, motion.t, poles, w)
+        return surface(degree, motion.k, u, motion.t, poles, w), np.c_[coord,t]
     return support
 
 def refine(left, right, target=5.e-7):
@@ -233,7 +324,7 @@ def refine(left, right, target=5.e-7):
     return (a,t,q[:,:2]), (b,t,q[:,2:])
 
 
-def prepare(get,wire,traces):
+def prepare(get,wire,traces,dense=False):
     name = wire[0]['source']
     rows, args = [], []
     for row in wire:
@@ -244,7 +335,7 @@ def prepare(get,wire,traces):
         rows.append(samples)
         args.extend([[float(q[k+side]) for k in 'uvt'] for q in samples])
     params = np.array(args)
-    s = get(name,params)
+    s = get(name,params,dense)
     if s is None:
         raise ValueError('unsupported '+name.split('(')[0])
     if isinstance(s,tuple):
@@ -261,6 +352,8 @@ def prepare(get,wire,traces):
         for p, (a,b) in zip(pts, uv):
             worst = max(worst, s.Value(a,b).Distance(gp_Pnt(*p)))
         if worst > 1.e-6:
+            if name.startswith('Face') and not dense and worst < 1.e-2:
+                return prepare(get,wire,traces,True)
             raise ValueError('surface residual')
         if s.IsUPeriodic():
             uv[:,0] = np.unwrap(uv[:,0], period=s.UPeriod())
@@ -330,12 +423,21 @@ def join(folder, active, curves, builder):
     for i,pairs in owners.items():
         edge = TopoDS_Edge()
         builder.MakeEdge(edge)
+        returning = len(pairs) == 2 and pairs[0][0] == pairs[1][0]
+        branches = {}
         for _,row in pairs:
             s,t,uv = curves[i,int(row['side'])]
             c = make_interp_spline(t,uv,k=min(3,len(t)-1))
             poles = array(TColgp_Array1OfPnt2d,c.c,lambda q:gp_Pnt2d(*q))
             pc = Geom2d_BSplineCurve(poles,*knots(c.t),c.k)
-            builder.UpdateEdge(edge,pc,s,TopLoc_Location(),eps)
+            if returning:
+                branches[row['reversed']=='true'] = pc
+            else:
+                builder.UpdateEdge(edge,pc,s,TopLoc_Location(),eps)
+        if returning:
+            # A single swept edge can return at a different time on
+            # its own sheet. Preserve its two parameter curves.
+            builder.UpdateEdge(edge,branches[False],branches[True],s,TopLoc_Location(),eps)
         builder.Range(edge,t[0],t[-1])
         for k, orientation in enumerate([TopAbs_FORWARD,TopAbs_REVERSED]):
             vertex = vertices[ends[i,bool(k)]]

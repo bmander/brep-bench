@@ -143,6 +143,21 @@ fn main() -> Result<(), String> {
 
 // Follow regular arcs independently for each pair of generators.
 // The end of a trace is a limit of continuation, not a model vertex.
+// A shared label pair can support unrelated intersection curves,
+// including both a tangency and a later transverse return.
+fn same_visit(a: &Seam, b: &Seam) -> bool {
+    a.kind == b.kind
+        && dot(a.tangent, b.tangent).abs() > 0.95
+        && [0, 1].into_iter().any(|swap| {
+            (0..2).all(|k| {
+                let (l, r) = (a.sides[k], b.sides[k ^ swap]);
+                l.generator == r.generator
+                    && (l.args[2] - r.args[2]).abs() < 0.004
+                    && dot(l.normal, r.normal) > 0.94
+            })
+        })
+}
+
 fn follow(env: &Envelope, seeds: &[[Hit; 2]], mut near: Vec<Seam>) -> (Vec<Vec<Seam>>, usize) {
     let mut paths = Vec::new();
     let mut failed = 0;
@@ -174,7 +189,10 @@ fn follow(env: &Envelope, seeds: &[[Hit; 2]], mut near: Vec<Seam>) -> (Vec<Vec<S
             }
             _ => continue,
         };
-        if near.iter().any(|s| norm(sub(s.point, seed.point)) < 0.15) {
+        if near
+            .iter()
+            .any(|s| norm(sub(s.point, seed.point)) < 0.15 && same_visit(s, &seed))
+        {
             continue;
         }
         let mut points = vec![seed];
@@ -185,9 +203,9 @@ fn follow(env: &Envelope, seeds: &[[Hit; 2]], mut near: Vec<Seam>) -> (Vec<Vec<S
                 match env.advance(s, sign * ds) {
                     Ok(Some(q)) => {
                         if norm(sub(q.point, seed.point)) < ds * 0.5
-                            || near
-                                .iter()
-                                .any(|old| norm(sub(old.point, q.point)) < ds * 0.5)
+                            || near.iter().any(|old| {
+                                norm(sub(old.point, q.point)) < ds * 0.5 && same_visit(old, &q)
+                            })
                         {
                             break;
                         }
@@ -425,6 +443,90 @@ fn render(env: &Envelope, file: &str) -> Result<(), String> {
     std::fs::write(file, out).map_err(|e| e.to_string())
 }
 
+// Two branches can share their generators and a terminal point,
+// for example when an edge meets itself at two different times.
+// At a common endpoint compare directed departures as well.
+fn repeats(p: &[Seam], v: &[Seam]) -> bool {
+    if p[0].kind != v[0].kind {
+        return false;
+    }
+    for i in [0, p.len() - 1] {
+        for j in [0, v.len() - 1] {
+            let a = p[i];
+            let b = v[j];
+            let turn = if (i == 0) == (j == 0) { 1. } else { -1. };
+            if norm(sub(a.point, b.point)) >= 0.001 || turn * dot(a.tangent, b.tangent) < 0.8 {
+                continue;
+            }
+            if [0, 1].into_iter().any(|swap| {
+                (0..2).all(|k| {
+                    let l = a.sides[k];
+                    let r = b.sides[k ^ swap];
+                    l.generator == r.generator && (l.args[2] - r.args[2]).abs() < 0.0005
+                })
+            }) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// The reverse continuation may reach a missing corner that the first
+// pass missed. A common start alone doesn't tell which trace to keep.
+// Recompute the incidence graph and require a strict gain, preserving
+// all earlier assignments on every other arc.
+fn resolve_alternatives(
+    env: &Envelope,
+    paths: &mut [Vec<Seam>],
+    mut net: degree::Network,
+    alternatives: Vec<(usize, Vec<Seam>)>,
+    r: f64,
+) -> degree::Network {
+    let mut changed = 0;
+    for (i, mut candidate) in alternatives {
+        let ends = net.ends[i];
+        if ends.iter().all(Option::is_some) {
+            continue;
+        }
+        let tip = |p: &[Seam], k: usize| p[if k == 0 { 0 } else { p.len() - 1 }].point;
+        if !(0..2).any(|j| {
+            // The new endpoint needs an unassigned neighbour.
+            let x = tip(&candidate, j);
+            (0..2).all(|k| norm(sub(x, tip(&paths[i], k))) > 0.001)
+                && paths.iter().enumerate().any(|(l, q)| {
+                    l != i
+                        && (0..2).any(|k| net.ends[l][k].is_none() && norm(sub(x, tip(q, k))) < r)
+                })
+        }) {
+            continue;
+        }
+        std::mem::swap(&mut paths[i], &mut candidate);
+        if let Ok(next) = env.sew_with_returns(paths, r, 8. * r) {
+            let gain = next.ends[i].iter().flatten().count() > ends.iter().flatten().count();
+            if gain
+                && net
+                    .ends
+                    .iter()
+                    .zip(&next.ends)
+                    .enumerate()
+                    .all(|(j, (a, b))| i == j || (0..2).all(|k| a[k].is_none() || b[k].is_some()))
+            {
+                net = next;
+                changed += 1;
+                continue;
+            }
+        }
+        std::mem::swap(&mut paths[i], &mut candidate);
+    }
+    eprintln!(
+        "retained {changed} alternate continuations, {} closed, {} open",
+        net.wires.iter().filter(|w| w.closed).count(),
+        net.wires.iter().filter(|w| !w.closed).count()
+    );
+    net
+}
+
 // Recover branches missed by the longer initial steps. Predictions
 // only seed continuation. Every station is solved and clipped again.
 fn recover(
@@ -442,8 +544,9 @@ fn recover(
     let mut pass = 0;
     let mut cache = BTreeMap::new();
     let mut attempted = BTreeSet::new();
+    let mut alternatives = Vec::new();
     loop {
-        let net = env.sew(paths, r)?;
+        let net = env.sew_with_returns(paths, r, 8. * r)?;
         let closed = net.wires.iter().filter(|w| w.closed).collect::<Vec<_>>();
         eprintln!(
             "r={r} {:?} vertices {}, solved {} of {} ends, {} closed loops ({} uses), {} open",
@@ -456,7 +559,7 @@ fn recover(
             net.wires.len() - closed.len()
         );
         if pass == 5 || net.wires.len() == closed.len() {
-            return Ok(net);
+            return Ok(resolve_alternatives(env, paths, net, alternatives, r));
         }
         let mut starts = env.departures(paths, &net, r);
         if pass < 3 {
@@ -485,14 +588,15 @@ fn recover(
             let collected = tips.iter().map(|(id, _)| cache[id].iter().copied());
             let n_starts = starts.len();
             for s in collected.into_iter().flatten() {
-                if starts
-                    .iter()
-                    .any(|p| key(p) == key(&s) && norm(sub(p.point, s.point)) < 0.04)
-                {
+                if starts.iter().any(|p| {
+                    key(p) == key(&s) && norm(sub(p.point, s.point)) < 0.04 && same_visit(p, &s)
+                }) {
                     continue;
                 }
                 if paths.iter().any(|p| {
-                    key(&p[0]) == key(&s) && p.iter().any(|pt| norm(sub(pt.point, s.point)) < 0.015)
+                    key(&p[0]) == key(&s)
+                        && p.iter()
+                            .any(|pt| norm(sub(pt.point, s.point)) < 0.015 && same_visit(pt, &s))
                 }) {
                     continue;
                 }
@@ -554,14 +658,11 @@ fn recover(
                 continue;
             }
 
-            if paths.iter().any(|p| {
-                key(&p[0]) == key(&v[0])
-                    && [0, p.len() - 1].iter().any(|&i| {
-                        [0, v.len() - 1]
-                            .iter()
-                            .any(|&j| norm(sub(p[i].point, v[j].point)) < 0.001)
-                    })
-            }) {
+            if let Some(i) = paths
+                .iter()
+                .position(|p| key(&p[0]) == key(&v[0]) && repeats(p, &v))
+            {
+                alternatives.push((i, v));
                 continue;
             }
             paths.push(v);
@@ -569,7 +670,7 @@ fn recover(
         }
         eprintln!("{} proposed {added} added pass {pass}", starts.len());
         if added == 0 {
-            return Ok(net);
+            return Ok(resolve_alternatives(env, paths, net, alternatives, r));
         }
         pass += 1;
     }
@@ -688,6 +789,12 @@ fn supports(dir: &str, b: &cad_kernel::topo::Brep, path: &Trajectory) -> std::io
             Curve::Circle(p, r) => writeln!(
                 f,
                 r#"["edge",{i},"circle",{:?},{:?},{r}]"#,
+                e.t,
+                [p.o, p.x, p.y]
+            )?,
+            Curve::Ellipse(p, a, b) => writeln!(
+                f,
+                r#"["edge",{i},"ellipse",{:?},{:?},{a},{b}]"#,
                 e.t,
                 [p.o, p.x, p.y]
             )?,
