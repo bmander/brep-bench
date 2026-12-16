@@ -265,7 +265,15 @@ def read_supports(filename):
             return np.linspace(u.min(), u.max(), 49 if dense else (33 if np.ptp(t)>.07 else 17))
         # Long branches near the minimum radial speed can require
         # more resolution in time even on a narrow axial interval.
-        ts = np.linspace(t.min(), t.max(), 81) if extra_time else axis(t)
+        if extra_time:
+            # A radial branch can rotate sharply near either endpoint.
+            # Cluster the interpolation nodes there while keeping
+            # physical trajectory time as the spline parameter.
+            angles = np.linspace(0., np.pi, 81)
+            ts = t.min() + np.ptp(t) * (0.5 - 0.5*np.cos(angles))
+            ts[0], ts[-1] = t.min(), t.max()
+        else:
+            ts = axis(t)
         trans, rot, _, omega = (f(ts) for f in fields)
         if kind == 'plane':
             ts = np.linspace(max(times[0],ts[0]-1.e-7), min(times[-1],ts[-1]+1.e-7), len(ts))
