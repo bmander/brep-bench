@@ -14,7 +14,8 @@ from OCP.gp import gp_Pnt, gp_Lin, gp_Dir
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.IntCurvesFace import IntCurvesFace_Intersector
-from OCP.IntCurveSurface import IntCurveSurface_Out
+from OCP.IntCurveSurface import IntCurveSurface_Out, IntCurveSurface_In
+from trim_sampling import slabs
 
 
 def explore(shape,kind):
@@ -39,9 +40,7 @@ def solid_structure(shape):
             raise ValueError('empty swept solid')
         for shell in shells:
             check_shell(TopoDS.Shell_s(shell))
-        test = BRepClass3d_SolidClassifier(solid)
-        test.PerformInfinitePoint(1.e-6)
-        if test.State()!=TopAbs_OUT:
+        if infinity(solid,ShellRays(solid)) != TopAbs_OUT:
             raise ValueError('unbounded swept solid')
         counts.append(len(shells))
     if sum(counts)!=sum(1 for _ in explore(shape,TopAbs_SHELL)):
@@ -49,13 +48,25 @@ def solid_structure(shape):
     return sorted(counts)
 
 
-class ShellRays:
-    """Check an interior witness by two transverse exits on an outward shell.
+def infinity(part, rays):
+    state = rays.classify(None)
+    if state is None:
+        test = BRepClass3d_SolidClassifier(part)
+        test.PerformInfinitePoint(1.e-6)
+        state = test.State()
+    return state
 
-    For a regular line through the witness the first positive crossing
-    must leave material iff the origin is inside. Require this in both
-    directions. Missing, tied or grazing hits go to the solid classifier.
+
+class ShellRays:
+    """First crossing from a point, or from both ends of a line at infinity.
+
+    Only accept two agreeing transverse face-interior crossings. A tied
+    hit, a missed line or a singular intersection needs a different line
+    or the full classifier. See SweepTrim.firstCrossing.
     """
+    directions = [gp_Dir(*xyz) for xyz in (
+        (1.,.123,.345),(.345,1.,.123),(.123,.345,1.),
+        (.345,1.,-.123),(.123,-.345,1.),(1.,-.123,.345))]
 
     def __init__(self, shell):
         self.faces = [TopoDS.Face_s(f) for f in explore(shell, TopAbs_FACE)]
@@ -69,47 +80,71 @@ class ShellRays:
                 return
             box.Enlarge(1.e-6)
             boxes.append(box.Get())
-        self.bounds = np.asarray(boxes).reshape(-1, 2, 3).transpose(1, 0, 2)
+        if not boxes or not np.isfinite(boxes).all():
+            self.bounds = None
+            return
+        self.bounds = np.asarray(boxes).reshape(-1, 2, 3)
+        self.center = (self.bounds[:,0].min(0)+self.bounds[:,1].max(0))*.5
 
     def inside(self, point):
-        if self.bounds is None:
-            return False
-        # Rank lines by how many face boxes they intersect. Nonzero
-        # components keep the slab calculation well defined.
-        directions = np.array([[1.,.123,.345],[.345,1.,.123],[.123,.345,1.],
-                               [.345,1.,-.123],[.123,-.345,1.],[1.,-.123,.345]])
-        directions /= np.linalg.norm(directions, axis=1)[:,None]
-        a, b = ((bound-point)/directions[:,None] for bound in self.bounds)
-        lo = np.minimum(a,b).max(2)
-        hi = np.maximum(a,b).min(2)
-        j = (lo<=hi).sum(1).argmin()
-        return (self.exits(point, directions[j], lo[j], hi[j]) and
-                self.exits(point, -directions[j], -hi[j], -lo[j]))
+        return self.classify(point)==TopAbs_IN
 
-    def exits(self, point, direction, lo, hi):
+    def classify(self, point, reverse=False):
+        if self.bounds is None:
+            return None
+        exterior = point is None
+        if exterior:
+            point = self.center
+        elif (np.any(point < self.bounds[:,0].min(0)) or
+              np.any(point > self.bounds[:,1].max(0))):
+            return TopAbs_OUT
+        intervals = slabs(point, [d.Coord() for d in self.directions], self.bounds)
+        if intervals is None:
+            return None
+        lo, hi = intervals.transpose(2,0,1)
+        counts = (lo<=hi).sum(1)
+        for j in counts.argsort():
+            if not counts[j]:
+                continue
+            d = self.directions[j]
+            left = self.first(point, d, lo[j], hi[j], exterior)
+            if left is None:
+                continue
+            right = self.first(point, d.Reversed(), -hi[j], -lo[j], exterior)
+            if left == right:
+                return TopAbs_IN if left != reverse else TopAbs_OUT
+            if right is not None:
+                return None
+        return None
+
+    def first(self, point, direction, lo, hi, exterior):
         tol = 1.e-6
-        ray = gp_Lin(gp_Pnt(*point), gp_Dir(*direction))
-        ids = np.flatnonzero((lo<=hi) & (hi>=-tol))
+        ray = gp_Lin(gp_Pnt(*point), direction)
+        ids = np.flatnonzero(lo<=hi) if exterior else np.flatnonzero((lo<=hi) & (hi>=-tol))
         best = np.inf
-        exits = False
+        leaving = None
         for i in ids[np.argsort(lo[ids])]:
             if lo[i] > best+tol:
                 break
             if i not in self.cache:
                 self.cache[i] = IntCurvesFace_Intersector(self.faces[i],tol)
             face = self.cache[i]
-            face.Perform(ray, -tol, min(hi[i],best)+tol)
+            # Start before the first possible hit, even for negative
+            # line parameters when approaching from infinity.
+            face.Perform(ray, lo[i]-tol if exterior else -tol, min(hi[i],best)+tol)
             if not face.IsDone() or face.IsParallel():
-                return False
+                return None
             for k in range(1,face.NbPnt()+1):
                 t = face.WParameter(k)
-                if not np.isfinite(t) or t<=tol or abs(t-best)<=tol:
-                    return False
+                if not np.isfinite(t) or (not exterior and t<=tol) or abs(t-best)<=tol:
+                    return None
                 if t<best:
+                    hit = face.Transition(k)
+                    if face.State(k)!=TopAbs_IN or hit not in (IntCurveSurface_In,IntCurveSurface_Out):
+                        return None
                     best = t
-                    exits = (face.Transition(k)==IntCurveSurface_Out
-                             and face.State(k)==TopAbs_IN)
-        return exits
+                    leaving = hit==IntCurveSurface_Out
+        return leaving
 
 
 def assemble(shape):
@@ -127,47 +162,38 @@ def assemble(shape):
 
     # Orient each shell as the boundary of a bounded region, then
     # identify its containers independently of its input orientation.
-    witnesses,oriented,tests = [],[],[]
+    witnesses,oriented,indices = [],[],[]
     for shell in shells:
         check_shell(shell)
         shell.Closed(True)
-        part = solid([shell])
-        # Constructing the classifier builds an index over the surfaces.
-        # Reuse it for nesting if the shell is already outward. Rebuild
-        # after reversing since box rejection assumes a bounded solid.
-        test = BRepClass3d_SolidClassifier(part)
-        test.PerformInfinitePoint(1.e-6)
-        outside = test.State()
+        rays = ShellRays(shell)
+        outside = infinity(solid([shell]),rays)
         if outside not in (TopAbs_IN,TopAbs_OUT):
             raise ValueError('inconsistent shell orientation')
-        if outside==TopAbs_IN:
-            shell = shell.Reversed()
-            test = BRepClass3d_SolidClassifier(solid([shell]))
-        oriented.append(shell)
-        tests.append(test)
+        flip = outside==TopAbs_IN
+        oriented.append(shell.Reversed() if flip else shell)
+        indices.append((rays,flip))
         vertices = explore(shell,TopAbs_VERTEX)
         p = np.array([BRep_Tool.Pnt_s(TopoDS.Vertex_s(v)).Coord() for v in vertices])
         if not len(p):
             raise ValueError('no vertex for shell classification')
         witnesses.append(p[np.unique(np.r_[p.argmin(0),p.argmax(0)])])
 
-    rays = {}
+    tests = {}
     parents = [set() for _ in shells]
     for i,pts in enumerate(witnesses):
-        for j,test in enumerate(tests):
+        for j,(rays,flip) in enumerate(indices):
             if i==j:
                 continue
             states = set()
-            # Keep one independent full classification per pair. Only
-            # accelerate the corroborating witnesses for a nested shell.
             for pt in pts:
-                if states=={TopAbs_IN}:
-                    if j not in rays:
-                        rays[j] = ShellRays(oriented[j])
-                    if rays[j].inside(pt):
-                        continue
-                test.Perform(gp_Pnt(*pt),1.e-6)
-                states.add(test.State())
+                state = rays.classify(pt,flip)
+                if state is None:
+                    if j not in tests:
+                        tests[j] = BRepClass3d_SolidClassifier(solid([oriented[j]]))
+                    tests[j].Perform(gp_Pnt(*pt),1.e-6)
+                    state = tests[j].State()
+                states.add(state)
             if states=={TopAbs_IN}:
                 parents[i].add(j)
             elif states!={TopAbs_OUT}:

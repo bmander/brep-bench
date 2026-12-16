@@ -3,10 +3,11 @@
 This development example uses the integration boat from the cad-kernel runner. Run it from the runner's `kernels/cad-kernel` directory with the matching geomsolver checkout and a Python environment with NumPy, SciPy and cadquery-ocp.
 
 ```sh
+cargo build --release --example trim_kernel
 cargo run --release --example analytical_benchy -- 192 - topology 5e-7 align-insets > traces.csv
 python3 examples/audit_topology.py topology traces.csv
 python3 examples/trim_panels.py topology traces.csv swept.step
-(cd examples && python3 -m unittest test_contact_chart test_sweep_solid test_compact_chart)
+(cd examples && python3 -m unittest test_contact_chart test_sweep_solid test_compact_chart test_trim_sampling)
 ```
 
 The source incidence allowance is in millimetres. The current boat fails its own source check. The final argument lets the example align parallel inset planes on a working copy within the allowance. It prints the affected faces and displacement. Omit that argument to test unchanged input. The integration boat construction stays unchanged.
@@ -41,7 +42,31 @@ For repeatable comparisons set `OPENBLAS_NUM_THREADS=1` before running the Pytho
 
 For a complete network the exporter builds the shared 3D lifts once and validates the assembled solid. A tentative cut at a self-contact still requires local face validation before it can be accepted. The exporter rejects a cut early when a sign change along a trim brackets an intersection and every active spline pole projects strictly between the cut endpoints. Nonnegative B-spline basis functions then place the whole bracket between those endpoints. This can change which artificial cut divides a contact sheet. The source trims remain fixed.
 
-Each shell pair uses a full OpenCascade classification for the first witness. For additional interior witnesses the exporter tests the nearest face along opposite rays, visiting conservative face boxes nearest first. Both crossings must be transverse exits through face interiors. Ambiguous queries fall back to the solid classifier. This check still assumes that the trim arrangement has resolved all shell intersections.
+### Trim and shell acceleration
+
+The Rust example builds a local dynamic library in
+`target/release/examples`. The Python exporter loads it automatically
+from that directory. With a custom Cargo target directory, place the
+library there before running Python. Without the library the exporter
+uses OCCT evaluators and NumPy slab intervals. To test the native code,
+run `cargo test --release --example trim_kernel` and the Python tests above.
+
+The exporter samples each spline using only the active tensor stencil.
+Only immutable, unsegmented nets are registered. Out-of-domain probes,
+invalid weights and unregistered surfaces use OCCT. Near the refinement
+threshold and at competing maxima, OCCT resolves small numerical
+differences. In the ordinary panel pass each coedge keeps the actual
+pcurve used for the probes. Sewing attaches it by arc and side. Reversal
+changes traversal, including after the face orientation pass.
+
+For orientation the exporter approaches the solid from both ends of a
+line. For shell nesting it uses the same vertex witnesses as before,
+starting a pair of opposite rays at each witness. It visits conservative
+face boxes in order of possible intersection and stops beyond the nearest
+hit plus tolerance. Two agreeing face-interior transverse crossings are
+required. It uses the full OCCT solid classifier when a query remains
+ambiguous. As before, this assumes that the trim arrangement has resolved
+all shell intersections. See `lean/SweepTrim.md` in cad-kernel.
 
 ## Compact exchange splines
 

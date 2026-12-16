@@ -16,6 +16,7 @@ from time import perf_counter
 
 import numpy as np
 from compact_chart import compact
+from trim_sampling import TrimSampler
 from rotating_chart import rotate, RotatingMap
 from scipy.interpolate import make_interp_spline
 from OCP.BRep import BRep_Builder, BRep_Tool
@@ -117,7 +118,13 @@ def trim_net(data,coord,period):
         p=p[:,:3]/w[:,None]
     return degree,u,p,w
 
-def read_supports(filename):
+def read_supports(filename, sampler=None):
+    def registered_surface(*args):
+        sheet = surface(*args)
+        if sampler is not None:
+            sampler.register(sheet, *args)
+        return sheet
+
     poses, src = [], {}
     with open(filename) as f:
         for kind, i, *data in map(json.loads, f):
@@ -140,7 +147,7 @@ def read_supports(filename):
         count = poles.shape[0]*poles.shape[1]
         if count > 10000 and not len(weights):
             u, v, poles = compact(du, dv, u, v, poles)
-        result = surface(du, dv, u, v, poles, weights)
+        result = registered_surface(du, dv, u, v, poles, weights)
         if count != poles.shape[0]*poles.shape[1]:
             support.original_sizes[result] = count
         return result
@@ -351,7 +358,7 @@ def read_supports(filename):
         world = np.einsum('utj,tjk->utk',pts,rot) + trans
         cu = make_interp_spline(u,world,k=degree)
         ct = make_interp_spline(ts,cu.c.transpose(1,0,2),k=9)
-        s = surface(cu.k,ct.k,cu.t,ct.t,ct.c.transpose(1,0,2),[])
+        s = registered_surface(cu.k,ct.k,cu.t,ct.t,ct.c.transpose(1,0,2),[])
         return s, np.column_stack((coord,t)), True
 
 
@@ -394,10 +401,10 @@ def read_supports(filename):
                 poles = (np.asarray(p)[:,None,:]+np.outer(v,z)) @ rotation + origin
                 if len(w):
                     w = np.repeat(np.array(w)[:,None], 2, axis=1)
-                return surface(degree,1,knots,np.repeat(v,2),poles,w)
+                return registered_surface(degree,1,knots,np.repeat(v,2),poles,w)
             if kind == 'spline':
                 du, dv, u, v, p, w = data
-                return surface(du, dv, u, v, p @ rotation + origin, w)
+                return registered_surface(du, dv, u, v, p @ rotation + origin, w)
             o, z, x = data[0]
             axes = gp_Ax3(gp_Pnt(*(o @ rotation + origin)), gp_Dir(*(z @ rotation)),
                           gp_Dir(*(x @ rotation)))
@@ -447,7 +454,7 @@ def read_supports(filename):
         poles = motion.c.transpose((1, 0, 2))
         if len(w):
             w = np.repeat(np.array(w)[:, None], len(motion.c), axis=1)
-        return surface(degree, motion.k, u, motion.t*time_scale, poles, w), np.c_[coord,t*time_scale]
+        return registered_surface(degree, motion.k, u, motion.t*time_scale, poles, w), np.c_[coord,t*time_scale]
     support.original_sizes = {}
     support.mappings = {}
     support.spline_contacts = {f'Face({i})' for (category,i),data in src.items()
@@ -525,7 +532,7 @@ def material_stations(left,right,arc,mappings):
     return times,np.c_[x,y],crossing,False
 
 
-def refine(left, right, target=5.e-7, material=None):
+def refine(left, right, target=5.e-7, material=None, *, sampler):
     # Common chord parameter, in increasing trace order. Correct each
     # new station simultaneously on both supports. Only take the
     # minimum displacement normal to the local branch.
@@ -579,8 +586,18 @@ def refine(left, right, target=5.e-7, material=None):
         c = make_interp_spline(t, q, k=min(3,len(t)-1))
         u = t[:-1,None]+np.diff(t)[:,None]*np.array([.25,.5,.75])
         loc = c(u.ravel())
-        dist = np.array([a.Value(*x[:2]).Distance(b.Value(*x[2:])) for x in loc]).reshape(-1,3)
+        delta = sampler.evaluate(a,loc[:,:2]) - sampler.evaluate(b,loc[:,2:])
+        dist = np.linalg.norm(delta,axis=1).reshape(-1,3)
+        # A few ulps can break ties between two refinement iterations
+        # on a stationary branch. Keep the original OCCT ordering for
+        # competing maxima and points very close to the split threshold.
         maximum = float(dist.max())
+        if maximum >= target-1.e-10:
+            near = (dist >= maximum-1.e-10) | (abs(dist-target)<=1.e-10)
+            for j in np.flatnonzero(near):
+                x = loc[j]
+                dist.flat[j] = a.Value(*x[:2]).Distance(b.Value(*x[2:]))
+            maximum = float(dist.max())
         # A cubic projection can run outside a tiny source knot span.
         # Stop a divergent refinement and allow the chart retry.
         if not np.isfinite(maximum) or maximum > max(.01,1000*best[0]):
@@ -693,7 +710,13 @@ def prepare(get,wire,traces,dense=False,profile=False):
         curves[int(row["arc"]),int(row["side"])] = (s,t,uv)
     return curves,worst
 
-def panel(wire,curves,lift_tol=1.e-7,*,check_face=True):
+def pcurve(t, uv):
+    c = make_interp_spline(t, uv, k=min(3,len(t)-1))
+    poles = array(TColgp_Array1OfPnt2d, c.c, lambda q: gp_Pnt2d(*q))
+    return c, Geom2d_BSplineCurve(poles, *knots(c.t), c.k)
+
+
+def panel(wire,curves,lift_tol=1.e-7,*,check_face=True,sampler=None,cache=None):
     # Check connectivity and paired samples even when full geometric
     # validation is deferred to the solid with shared spatial edges.
     builder = BRepBuilderAPI_MakeWire()
@@ -701,24 +724,26 @@ def panel(wire,curves,lift_tol=1.e-7,*,check_face=True):
     for row in wire:
         key = int(row["arc"]),int(row["side"])
         s,t,uv = curves[key]
-        if row["reversed"] == "true":
-            t,uv = t[-1]-t[::-1], uv[::-1]
-        chord = np.diff(t)
-        c = make_interp_spline(t, uv, k=min(3,len(t)-1))
-        poles = array(TColgp_Array1OfPnt2d, c.c, lambda q: gp_Pnt2d(*q))
-        pc = Geom2d_BSplineCurve(poles, *knots(c.t), c.k)
-        # Compare paired uses in the common chord parameter, not
-        # only at the samples that were used for interpolation.
-        probes = (t[:-1,None] + chord[:,None]*np.arange(1,8)/8).ravel()
-        xyz = np.array([s.Value(a,b).Coord() for a,b in c(probes)])
+        # Parameter increases in solver order on both faces. Reverse
+        # traversal only, so the probes and the final lift use the same
+        # clamped pcurve even if shell orientation changes later.
+        c, pc = pcurve(t,uv)
+        probes = (t[:-1,None] + np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
+        xy = c(probes)
+        xyz = (sampler.evaluate(s,xy) if sampler is not None else
+               np.array([s.Value(a,b).Coord() for a,b in xy]))
         if not np.isfinite(xyz).all():
             raise ValueError('nonfinite trim sample')
-        edge_checks[int(row["arc"]),int(row["side"])] = (
-            xyz[::-1] if row["reversed"] == "true" else xyz)
+        edge_checks[key] = xyz
+        if cache is not None:
+            cache[key] = pc
         edge = BRepBuilderAPI_MakeEdge(pc, s)
         if not edge.IsDone():
             raise ValueError('edge construction')
-        builder.Add(edge.Edge())
+        use = edge.Edge()
+        if row["reversed"] == "true":
+            use.Reverse()
+        builder.Add(use)
         if not builder.IsDone():
             raise ValueError('wire connectivity')
     w = builder.Wire()
@@ -953,7 +978,7 @@ def split_pinch(wire, curves, index):
     return rings,checks,added
 
 
-def join(folder, active, curves, builder, holes, cuts):
+def join(folder, active, curves, builder, holes, cuts, cache):
     # Share topological vertices and edges strictly by solver ID.
     # eps is the exchange tolerance in mm, never a weld radius.
     vertices = {}
@@ -1015,9 +1040,9 @@ def join(folder, active, curves, builder, holes, cuts):
         branches = {}
         for _,row in pairs:
             s,t,uv = curves[i,int(row['side'])]
-            c = make_interp_spline(t,uv,k=min(3,len(t)-1))
-            poles = array(TColgp_Array1OfPnt2d,c.c,lambda q:gp_Pnt2d(*q))
-            pc = Geom2d_BSplineCurve(poles,*knots(c.t),c.k)
+            pc = cache.get((i,int(row['side'])))
+            if pc is None:
+                _, pc = pcurve(t,uv)
             if returning:
                 branches[row['reversed']=='true'] = pc
             else:
@@ -1127,7 +1152,8 @@ def hole_counts(part):
 
 def main(folder, csv_path, dest):
     start = perf_counter()
-    get = read_supports(folder / 'supports.jsonl')
+    sampler = TrimSampler()
+    get = read_supports(folder / 'supports.jsonl', sampler)
     wires, traces = defaultdict(list), defaultdict(list)
     complete = True
     with open(folder / 'wires.csv') as f:
@@ -1198,7 +1224,7 @@ def main(folder, csv_path, dest):
                     t = length-np.sqrt(length*(length-t))
                 left = s,t,uv
             material = material_stations(left,right,arc,get.mappings)
-            curves[i,0],curves[i,1] = refine(left,right,material=material)
+            curves[i,0],curves[i,1] = refine(left,right,material=material,sampler=sampler)
     for i,side in curves:
         if not side:
             pair(i)
@@ -1212,7 +1238,8 @@ def main(folder, csv_path, dest):
         b,_,other = curves[i,1]
         probe = (t[:-1,None]+np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
         x,y = make_interp_spline(t,np.c_[uv,other],k=min(3,len(t)-1))(probe).reshape(-1,2,2).transpose(1,0,2)
-        if any(s.Value(*u).Distance(b.Value(*v))>1.e-6 for u,v in zip(x,y)):
+        delta = sampler.evaluate(s,x) - sampler.evaluate(b,y)
+        if not np.all(np.linalg.norm(delta,axis=1)<=1.e-6):
             retry.update([(i,0),(i,1)])
             if traces[i][0]['kind']=='Smooth':
                 smooth.add(i)
@@ -1243,9 +1270,13 @@ def main(folder, csv_path, dest):
     # during the recursive search because that decides which cuts to use.
     check_faces = (not complete or any(rejected.values())
                    or len(curves) != 2*len(traces))
+    cache = {}
+    def check_panel(wire):
+        return panel(wire,curves,check_face=check_faces,sampler=sampler,cache=cache)
+
     for rings,error in grouped:
         try:
-            paired = {k:v for ring in rings for k,v in panel(ring,curves,check_face=check_faces).items()}
+            paired = {k:v for ring in rings for k,v in check_panel(ring).items()}
         except ValueError as exc:
             rejected[str(exc)] += len(rings)
             continue
@@ -1269,7 +1300,7 @@ def main(folder, csv_path, dest):
     for wire,error in sorted(prepared,key=complexity,reverse=True):
         name = wire[0]['source']
         try:
-            paired = panel(wire,curves,check_face=check_faces)
+            paired = check_panel(wire)
             rings = [wire]
         except ValueError as exc:
             split = split_pinch(wire,curves,next_id) if str(exc)=='open wire' else None
@@ -1293,7 +1324,7 @@ def main(folder, csv_path, dest):
     if not active or max(gaps.values(),default=0.)>1.e-6:
         raise ValueError("no panels or unresolved shared trim")
     trims_done = perf_counter()
-    part = join(folder,active,curves,builder,holes,cuts)
+    part = join(folder,active,curves,builder,holes,cuts,cache)
     expected_wires = Counter(len(holes.get(i,[]))+1 for i in holes)
     expected_wires[1] += sum(ok.values())-len(holes)
     if hole_counts(part) != expected_wires:
