@@ -75,33 +75,53 @@ def equations(c, u, kv, fields, size):
     return evaluate
 
 
-def project(data, params, fields, dense, addition, shear):
-    c = profile(data, params)
-    if c is None:
+def strip(u,s):
+    # An enclosing rectangle with straight sides can include a fold
+    # outside the panel. Bound the projected trim by two cubic splines.
+    # Maximizing the sum of the lower control values (and minimizing
+    # the upper ones) keeps the padding small. Only their role as a
+    # coordinate change matters. No 3D geometry is fitted here.
+    from scipy.optimize import linprog
+
+    knots = np.r_[np.zeros(3),np.linspace(0,1,5),np.ones(3)]
+    basis = BSpline(knots,np.eye(7),3)
+    mat = basis(u)
+    def bound(sign):
+        y = sign*s
+        result = linprog(-np.ones(7),mat,y-.0005,
+                         bounds=(y.min()-.001,y.max()-.0005))
+        return sign*result.x if result.success else None
+    lower,upper = bound(1),bound(-1)
+    if lower is None or upper is None:
         return None
-    kv = data[3]
-    origin = params.min(0)
-    size = np.ptp(params, axis=0)
-    if size.min()<=0:
+    # Check positivity on the complete interval, including the
+    # extrema of each cubic, before dividing by the strip width.
+    from scipy.interpolate import PPoly
+    width = BSpline(knots,upper-lower,3)
+    roots = PPoly.from_spline(width).derivative().roots(extrapolate=False)
+    if width(np.r_[knots,roots[np.isfinite(roots)]]).min()<=0:
         return None
-    # Center the profile/time gradients in an open half circle.
-    # obliqueContact in ContactDegree.lean identifies the projection
-    # pivot. Check the sign again at every interpolation node.
-    gradient = equations(c, params[:,0], kv, fields, size)
-    _,_,gv,gt = gradient(params[:,1:2],params[:,2:])
-    phi = np.sort(np.arctan2(gv,gt).ravel())
-    gap = np.diff(np.r_[phi,phi[0]+2*np.pi])
-    if gap.max()<=np.pi:
-        return None
-    angle = phi[gap.argmax()]+gap.max()/2+np.pi
-    angle += addition*(gap.max()-np.pi)
+    return BSpline(knots,lower,3),width
+
+
+def project(c, params, fields, dense, kv, origin, size, angle, shear, curved):
     a,b = np.sin(angle),np.cos(angle)
     x = (params-origin)/size
     s = b*x[:,1]-a*x[:,2]
-    slope=shear*np.linalg.lstsq(np.c_[np.ones(len(s)),x[:,0]],s,rcond=None)[0][1]
-    s-=slope*x[:,0]
+    if curved:
+        band = strip(x[:,0],s)
+        if band is None:
+            return None
+        lower,width = band
+        s = (s-lower(x[:,0]))/width(x[:,0])
+    else:
+        slope = shear*np.linalg.lstsq(np.c_[np.ones(len(s)),x[:,0]],s,rcond=None)[0][1]
+        s -= slope*x[:,0]
     d = a*x[:,1]+b*x[:,2]
     k,ns = (10,8) if dense else (8,5)
+
+    if curved:
+        k,ns = (10,14) if dense else (9,10)
 
     def nodes(lo,hi,interior):
         br = np.unique([lo,*[v for v in interior if lo+1.e-9<v<hi-1.e-9],hi])
@@ -123,40 +143,86 @@ def project(data, params, fields, dense, addition, shear):
         breaks = np.unique([lo,*[v for v in ui if lo+1.e-8<v<hi-1.e-8],hi])
         ui = np.concatenate([np.linspace(l,r,int(np.ceil(8*(r-l)/(hi-lo)))+1)
                              for l,r in zip(breaks,breaks[1:])])
+    if curved:
+        extra = origin[0]+size[0]*lower.t[4:-4]
+        ui = np.r_[ui,[q for q in extra if np.all(abs(ui-q)>1.e-8)]]
     u,us = nodes(min(params[:,0])-pad,max(params[:,0])+pad,ui)
     lo,hi = min(s)-pad,max(s)+pad
-    z,zs = nodes(lo,hi,np.linspace(lo,hi,ns+1))
-    evaluate = equations(c,u,kv,fields,size)
-    fit = np.linalg.lstsq(np.c_[np.ones(len(s)),x[:,0],s],d,rcond=None)[0]
-    r = fit[0]+fit[1]*(u[:,None]-origin[0])/size[0]+fit[2]*z
-    z0 = z
-    z = z+slope*(u[:,None]-origin[0])/size[0]
-    for _ in range(18):
-        v = origin[1]+(b*z+a*r)*size[1]
-        t = origin[2]+(-a*z+b*r)*size[2]
-        p,g,gv,gt = evaluate(v,t)
-        pivot = a*gv+b*gt
-        if np.any(pivot==0):
+    interior = np.linspace(lo,hi,ns+1)
+    if curved:
+        interior = lo+(hi-lo)*(.5-.5*np.cos(np.linspace(0,np.pi,ns+1)))
+    z0,zs = nodes(lo,hi,interior)
+    uu = (u[:,None]-origin[0])/size[0]
+    if curved:
+        from scipy.spatial import cKDTree
+        if width(uu).min()<=0:
             return None
-        step = g/pivot
-        if abs(step).max()<1.e-10:
-            break
-        r -= np.clip(step,-.3,.3)
+        z = lower(uu)+width(uu)*z0
+        # Use the closest known visit solely as a Newton start.
+        stations = np.stack(np.broadcast_arrays(uu,z0),axis=-1)
+        r = d[cKDTree(np.c_[x[:,0],s]).query(stations)[1]]
     else:
+        z = z0+slope*uu
+        fit = np.linalg.lstsq(np.c_[np.ones(len(s)),x[:,0],s],d,rcond=None)[0]
+        r = fit[0]+fit[1]*uu+fit[2]*z0
+    def solve(u,z,r):
+        evaluate = equations(c,u,kv,fields,size)
+        for _ in range(18):
+            v = origin[1]+(b*z+a*r)*size[1]
+            t = origin[2]+(-a*z+b*r)*size[2]
+            p,g,gv,gt = evaluate(v,t)
+            pivot = a*gv+b*gt
+            if np.any(pivot==0):
+                return None
+            step = g/pivot
+            if abs(step).max()<1.e-10:
+                if np.all(pivot>0) and np.isfinite(p).all():
+                    return p,t
+                return None
+            r = r-np.clip(step,-.3,.3)
         return None
-    if np.any(pivot<=0) or not np.isfinite(p).all():
+
+    # Every break point must pass the same root and sign checks.
+    # Reject a failed projection before solving all interior nodes.
+    if solve(u[::k],z[::k,::k],r[::k,::k]) is None:
         return None
+    solution = solve(u,z,r)
+    if solution is None:
+        return None
+    p,t = solution
     world = np.einsum('uvj,uvjk->uvk',p,fields[1](t))+fields[0](t)
     cu = make_interp_spline(u,world,k=k,t=us)
     cz = make_interp_spline(z0,cu.c.transpose(1,0,2),k=k,t=zs)
     return (k,k,us,zs,cz.c.transpose(1,0,2),[]),np.c_[params[:,0],s]
 
+
 def oblique(data, params, fields, dense):
+    c = profile(data, params)
+    if c is None:
+        return None
+    kv = data[3]
+    origin = params.min(0)
+    size = np.ptp(params, axis=0)
+    if size.min()<=0:
+        return None
+    # Center the profile/time gradients in an open half circle.
+    # obliqueContact in ContactDegree.lean identifies the projection
+    # pivot. Check the sign again at every interpolation node.
+    gradient = equations(c, params[:,0], kv, fields, size)
+    _,_,gv,gt = gradient(params[:,1:2],params[:,2:])
+    phi = np.sort(np.arctan2(gv,gt).ravel())
+    gap = np.diff(np.r_[phi,phi[0]+2*np.pi])
+    if gap.max()<=np.pi:
+        return None
+    angle = phi[gap.argmax()]+gap.max()/2+np.pi
     # A shear in the longitudinal coordinate can remove corners of
     # the enclosing rectangle that cross a fold outside the trim.
     # If necessary rotate within the admissible angular interval.
-    for angle,shear in [(0,1.),(-.2,0.),(.2,0.),(0,0.)]:
-        chart = project(data,params,fields,dense,angle,shear)
+    directions = [(0,1.,False),(-.2,0.,False),(.2,0.,False),(0,0.,False),
+                  (.2,0.,True),(0.,0.,True),(-.2,0.,True)]
+    for addition,shear,curved in directions:
+        direction = angle+addition*(gap.max()-np.pi)
+        chart = project(c,params,fields,dense,kv,origin,size,direction,shear,curved)
         if chart is not None:
             return chart
     return None

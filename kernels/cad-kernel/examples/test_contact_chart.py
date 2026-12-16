@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from scipy.interpolate import make_interp_spline, NdBSpline
 
-from contact_chart import equations, oblique, profile
+from contact_chart import equations, oblique, profile, strip
 
 
 class ContactChart(unittest.TestCase):
@@ -29,6 +29,15 @@ class ContactChart(unittest.TestCase):
             weights = np.array([[.2,.3,.1,.4],[.05,.1,.8,.05]])
             a,b,_ = (weights@self.samples).T
             np.testing.assert_allclose(chart(weights@uv),np.c_[a,2*b,2*b*b],atol=1.e-10,rtol=0.)
+
+    def test_strip_encloses_both_branches(self):
+        u = np.linspace(0.,1.,81)
+        base = .45*(u-.4)**2
+        top = base+.1+.15*u
+        lower,width = strip(np.r_[u,u],np.r_[base,top])
+        self.assertTrue(np.all(lower(u)<base))
+        self.assertTrue(np.all(lower(u)+width(u)>top))
+        self.assertTrue(np.all(width(np.linspace(0.,1.,1001))>0))
 
     def test_rational_profile_derivatives(self):
         self.data[-1] = [[1.,.75,1.],[1.,.9,1.]]
