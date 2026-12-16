@@ -577,6 +577,9 @@ fn recover(
             return Ok(resolve_alternatives(env, paths, net, alternatives, r));
         }
         let mut starts = env.departures(paths, &net, r);
+        if pass == 0 {
+            starts.extend(env.cap_seeds(paths));
+        }
         if pass < 3 {
             let tips = paths
                 .iter()
