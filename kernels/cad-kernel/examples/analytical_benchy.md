@@ -26,7 +26,7 @@ incomplete networks.
 cargo run --release --example analytical_benchy -- 192 - topology 5e-7 align-insets > traces.csv
 python3 examples/audit_topology.py topology traces.csv
 python3 examples/trim_panels.py topology traces.csv diagnostic.step
-(cd examples && python3 -m unittest test_contact_chart test_sweep_solid test_compact_chart test_trim_sampling)
+(cd examples && python3 -m unittest test_contact_chart test_sweep_solid test_compact_chart test_trim_sampling test_step_readback)
 ```
 
 The source incidence allowance is in millimetres. The current boat fails its own source check. The final argument lets the example align parallel inset planes on a working copy within the allowance. It prints the affected faces and displacement. Omit that argument to test unchanged input. The integration boat construction stays unchanged.
@@ -55,9 +55,31 @@ The exporter also supports incomplete diagnostic inputs. A written file alone do
 
 The gap checks measure consistency of the two surface traces at sampled positions. They do not bound the global Hausdorff error of the solid. Seed coverage, numerical continuation, source tolerance and STEP interpolation affect the result. Inspect the trace error counts and run independent geometry checks before relying on the model.
 
+## STEP readback and solid validation
+
+The complete sweep uses an independent OpenCascade writer process.
+As soon as shell orientation and cavity assignment are final, the
+exporter writes an OCCT binary B-rep snapshot beside the temporary
+STEP file. The worker reads the snapshot and writes STEP while the
+parent validates each original solid. This avoids concurrent access
+to mutable OCCT geometry. Allow room for the snapshot (about 51 MB
+on the integration boat) in addition to the STEP and trace files.
+
+The parent waits for both checks on the original assembly and a
+successful writer exit. It then reads the finished file with
+`STEPControl_Reader.ReadFile`, transfers its roots and performs the
+same face, wire, edge, validity and shell checks as the diagnostic
+command. Only the complete sweep overlaps the work. The individual
+diagnostic stages keep the original in-process writer.
+
+The binary round trip may renormalize analytic directions at rounding
+precision, so the STEP text can differ from the direct exporter. No
+meshing, changes to the trim curves or relaxation of the solver or
+validation tolerances are involved.
+
 ## Construction performance
 
-For repeatable comparisons set `OPENBLAS_NUM_THREADS=1` before running the Python example. Spline contact charts run on up to four workers. Their results are consumed in wire order to preserve the choice of the first surface used to construct a shared spatial curve. The exporter reports separate times for preparation, trim refinement and cutting, sewing and validation, STEP writing, and STEP readback. The Rust trace and separate topology audit are outside these times.
+For repeatable comparisons set `OPENBLAS_NUM_THREADS=1` before running the Python example. Spline contact charts run on up to four workers. Their results are consumed in wire order to preserve the choice of the first surface used to construct a shared spatial curve. The exporter reports preparation, trim refinement, sewing through write completion, STEP parsing, reconstruction and validation. Writer time overlaps solid validation and is included in the sewing-through-write time. The Rust trace and separate topology audit are outside these times.
 
 For a complete network the exporter builds the shared 3D lifts once and validates the assembled solid. A tentative cut at a self-contact still requires local face validation before it can be accepted. The exporter rejects a cut early when a sign change along a trim brackets an intersection and every active spline pole projects strictly between the cut endpoints. Nonnegative B-spline basis functions then place the whole bracket between those endpoints. This can change which artificial cut divides a contact sheet. The source trims remain fixed.
 

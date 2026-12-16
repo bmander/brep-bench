@@ -147,7 +147,7 @@ class ShellRays:
         return leaving
 
 
-def assemble(shape):
+def assemble(shape, *, before_validation=None):
     shells = [TopoDS.Shell_s(q) for q in explore(shape,TopAbs_SHELL)]
     if not shells:
         raise ValueError('empty shell set')
@@ -211,8 +211,12 @@ def assemble(shape):
         if len(parents[i])%2:
             continue
         inner = [s.Reversed() for j,s in enumerate(oriented) if parents[j]==parents[i]|{i}]
-        part = solid([outer,*inner])
+        builder.Add(result, solid([outer,*inner]))
+    # A private export can start once the topology is final. Every
+    # original solid must still pass OCCT validation before we return.
+    if before_validation is not None:
+        before_validation(result)
+    for part in explore(result, TopAbs_SOLID):
         if not BRepCheck_Analyzer(part, theIsParallel=True).IsValid():
             raise ValueError('invalid swept solid')
-        builder.Add(result,part)
     return result

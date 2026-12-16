@@ -16,6 +16,7 @@ from time import perf_counter
 
 import numpy as np
 from compact_chart import compact
+from step_readback import export_solid, hole_counts, validate, write_step
 from trim_sampling import TrimSampler
 from chart_sampling import Motion
 from rotating_chart import rotate, RotatingMap
@@ -29,11 +30,8 @@ from OCP.Geom import (Geom_BSplineCurve, Geom_BSplineSurface, Geom_Plane, Geom_C
                       Geom_ConicalSurface, Geom_SphericalSurface, Geom_ToroidalSurface)
 from OCP.Geom2d import Geom2d_BSplineCurve
 from OCP.gp import gp_Vec, gp_Ax3, gp_Dir, gp_Pnt, gp_Pnt2d
-from OCP.IFSelect import IFSelect_RetDone
-from OCP.STEPControl import STEPControl_Reader, STEPControl_Writer, STEPControl_AsIs
 from OCP.TColgp import TColgp_Array1OfPnt2d, TColgp_Array2OfPnt
 from OCP.TColStd import TColStd_Array1OfReal, TColStd_Array1OfInteger, TColStd_Array2OfReal
-from OCP.TopAbs import TopAbs_FACE, TopAbs_WIRE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS_Compound
 
@@ -41,7 +39,6 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Edge, TopoDS_Wire, TopoDS_Vertex, TopoDS_Shell
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_REVERSED, TopAbs_FORWARD
 
-from OCP.TopTools import TopTools_IndexedMapOfShape
 
 def array(cls, vals, convert):
     a = cls(1, len(vals))
@@ -1149,19 +1146,6 @@ def join(folder, active, curves, builder, holes, cuts, cache):
           flush=True)
     return shape
 
-def hole_counts(part):
-    exp = TopExp_Explorer(part,TopAbs_FACE)
-    loops = Counter()
-    while exp.More():
-        inner = TopExp_Explorer(exp.Current(),TopAbs_WIRE)
-        n = 0
-        while inner.More():
-            n += 1
-            inner.Next()
-        loops[n] += 1
-        exp.Next()
-    return loops
-
 def main(folder, csv_path, dest, *, require_solid=False):
     start = perf_counter()
     sampler = TrimSampler()
@@ -1356,51 +1340,25 @@ def main(folder, csv_path, dest, *, require_solid=False):
     if complete and not sum(rejected.values()) and set(gaps)==set(traces)|set(cuts):
         if expected!=Counter({2:len(gaps)}):
             raise ValueError('nonmanifold swept shell')
-        from sweep_solid import assemble, solid_structure
-        part = assemble(part)
-        structure = solid_structure(part)
+        if require_solid:
+            structure = export_solid(part, dest)
+        else:
+            from sweep_solid import assemble, solid_structure
+            part = assemble(part)
+            structure = solid_structure(part)
         print('shells per solid',structure,flush=True)
     elif require_solid:
         raise ValueError("incomplete sweep cannot be exported as a solid")
     elif not BRepCheck_Analyzer(part, theIsParallel=True).IsValid():
         raise ValueError("invalid assembly of shared panels")
-    built = perf_counter()
-    print(f'Construction {built-start:.3f}s '
-          f'(supports {supports_done-start:.3f}s, trims {trims_done-supports_done:.3f}s, '
-          f'sewing and validation {built-trims_done:.3f}s)', flush=True)
-    writer = STEPControl_Writer()
-    if (writer.Transfer(part,STEPControl_AsIs)!=IFSelect_RetDone or
-            writer.Write(dest)!=IFSelect_RetDone):
-        raise ValueError("STEP transfer failed")
+    if not require_solid:
+        write_step(part, dest)
     written = perf_counter()
-    reader = STEPControl_Reader()
-    if reader.ReadFile(dest)!=IFSelect_RetDone or not reader.TransferRoots():
-        raise ValueError("STEP import failed")
-    result = reader.OneShape()
-    exp = TopExp_Explorer(result,TopAbs_FACE)
-    count = 0
-    while exp.More():
-        count += 1
-        exp.Next()
-    if hole_counts(result) != expected_wires:
-        raise ValueError("STEP readback changed the wire count per face")
-    print("wires per face", expected_wires)
-    valid = BRepCheck_Analyzer(result, theIsParallel=True).IsValid()
-    print('faces after STEP import',count,'valid',valid)
-    exp = TopExp_Explorer(result,TopAbs_EDGE)
-    ids = TopTools_IndexedMapOfShape()
-    counts = Counter()
-    while exp.More():
-        counts[ids.Add(exp.Current())]+=1
-        exp.Next()
-    print("edge uses",Counter(counts.values()))
-    if structure is not None and solid_structure(result)!=structure:
-        raise ValueError("STEP readback changed solid or cavity count")
-    if count!=sum(ok.values()) or not valid or Counter(counts.values())!=expected:
-        raise ValueError("STEP readback changed panel count, validity or incidence")
-    done = perf_counter()
-    print(f'STEP write {written-built:.3f}s, read and validate {done-written:.3f}s, '
-          f'total with construction {done-start:.3f}s')
+    print(f'Construction and export {written-start:.3f}s '
+          f'(supports {supports_done-start:.3f}s, trims {trims_done-supports_done:.3f}s, '
+          f'sewing, validation and write {written-trims_done:.3f}s)', flush=True)
+    validate(dest, sum(ok.values()), expected_wires, expected, structure)
+    print(f'Total with construction {perf_counter()-start:.3f}s')
 
 
 if __name__=='__main__':
