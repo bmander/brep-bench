@@ -1,8 +1,9 @@
-//! cargo run --release --example analytical_benchy -- [search_intervals] [view.ppm|-] [topology_dir] [source_uncertainty_mm]
+//! cargo run --release --example analytical_benchy -- [search_intervals] [view.ppm|-] [topology_dir] [source_uncertainty_mm] [align-insets]
 //! Use "sections" instead of the view filename for interactive queries.
 //! Read x y z dx dy dz, one line per query, on standard input.
 //! Analytical sweep probe. Uses the integration boat without modifying
-//! its construction. The optional view is ray cast from the charts.
+//! its construction. Pass align-insets to align parallel inset planes on a copy.
+//! The optional view is ray cast from the charts.
 #[path = "../src/cases/integration/benchy.rs"]
 mod benchy;
 #[allow(dead_code)]
@@ -32,6 +33,15 @@ fn main() -> Result<(), String> {
         b.edges().len(),
         b.check(tolerance(b.size()))
     );
+    let allowance = std::env::args()
+        .nth(4)
+        .map_or(Ok(0.), |s| s.parse::<f64>())
+        .map_err(|e| e.to_string())?;
+    let b = match std::env::args().nth(5).as_deref() {
+        None => b,
+        Some("align-insets") => align_insets(b, allowance)?,
+        Some(_) => return Err("expected align-insets".into()),
+    };
     let path = Trajectory::bezier_tumble(
         [0., 0., 15.],
         [
@@ -47,10 +57,6 @@ fn main() -> Result<(), String> {
     }
     let n = std::env::args().nth(1).map_or(192, |x| x.parse().unwrap());
     let start = Instant::now();
-    let allowance = std::env::args()
-        .nth(4)
-        .map_or(Ok(0.), |s| s.parse::<f64>())
-        .map_err(|e| e.to_string())?;
     let env = Envelope::new(&b, &path, [0., 1.], n)?.with_source_uncertainty(allowance)?;
     eprintln!("Source uncertainty allowance {allowance:e} mm");
     eprintln!(
@@ -882,4 +888,74 @@ fn spline_for_step(
     }
     knots.push(b);
     Some((knots, poles))
+}
+
+// Diagnostic copy only. A plane surrounded by a single other plane
+// may have inherited the latter's hole edges on a parallel support.
+// Require identical orientation, an exact loop pairing and the caller's
+// source tolerance on every affected coedge, including inner loops.
+fn align_insets(b: cad_kernel::topo::Brep, limit: f64) -> Result<cad_kernel::topo::Brep, String> {
+    use cad_kernel::geom::Surface;
+    if !(limit > 0. && limit.is_finite()) {
+        return Err("align-insets requires a positive source allowance".into());
+    }
+    let mut faces = b.faces().to_vec();
+    for (i, f) in faces.iter_mut().enumerate() {
+        let Surface::Plane(mut frame) = f.surface else {
+            continue;
+        };
+        let Some(outer) = f.loops.first() else {
+            continue;
+        };
+        let Some(first) = outer.first() else { continue };
+        let Some(side) = b.edge_uses(first.edge).iter().find(|s| s.face.index() != i) else {
+            continue;
+        };
+        let j = side.face.index();
+        let surrounding = &b.faces()[j];
+        let Surface::Plane(other) = surrounding.surface else {
+            continue;
+        };
+        if side.lp == 0
+            || surrounding.loops[side.lp].len() != outer.len()
+            || !outer.iter().all(|c| {
+                b.edge_uses(c.edge)
+                    .iter()
+                    .any(|s| s.face.index() == j && s.lp == side.lp)
+            })
+            || norm(cross(other.z, frame.z)) > 1e-13
+            || (dot(other.z, frame.z) > 0.) != (f.reversed == surrounding.reversed)
+        {
+            continue;
+        }
+        let shift = dot(other.z, sub(other.o, frame.o));
+        if shift.abs() < tolerance(b.size()) || shift.abs() > limit {
+            continue;
+        }
+        frame.o = add(frame.o, scale(other.z, shift));
+        let support = Surface::Plane(frame);
+        let mut worst: f64 = 0.;
+        for c in f.loops.iter().flatten() {
+            let edge = b.edge(c.edge);
+            for k in 0..=128 {
+                let t = edge.t[0] + (edge.t[1] - edge.t[0]) * k as f64 / 128.;
+                let uv = c.pcurve.at(t, edge, &support, b.vertices());
+                let gap = norm(sub(support.point(uv), edge.point(t, b.vertices())));
+                if !gap.is_finite() {
+                    return Err("nonfinite inset gap".into());
+                }
+                worst = worst.max(gap);
+            }
+        }
+        if worst > limit {
+            continue;
+        }
+        eprintln!("Aligned inset {i} to {j} by {shift:e} mm, max sampled coedge gap {worst:e} mm");
+        f.surface = support;
+    }
+    let mut edit = b.edit();
+    edit.replace_faces(faces);
+    let result = edit.finish();
+    result.check(limit)?;
+    Ok(result)
 }
