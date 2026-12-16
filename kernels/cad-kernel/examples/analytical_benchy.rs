@@ -441,6 +441,7 @@ fn recover(
     let r = 0.01;
     let mut pass = 0;
     let mut cache = BTreeMap::new();
+    let mut attempted = BTreeSet::new();
     loop {
         let net = env.sew(paths, r)?;
         let closed = net.wires.iter().filter(|w| w.closed).collect::<Vec<_>>();
@@ -499,6 +500,22 @@ fn recover(
             }
             eprintln!("extra proposed {}", starts.len() - n_starts);
         }
+        // The path list only grows. An identical start can only repeat
+        // a previously traced or already rejected branch.
+        starts.retain(|s| {
+            attempted.insert((
+                s.sides.map(|h| {
+                    (
+                        h.generator,
+                        h.args.map(f64::to_bits),
+                        h.normal.map(f64::to_bits),
+                    )
+                }),
+                s.point.map(f64::to_bits),
+                s.tangent.map(f64::to_bits),
+                s.kind as u8,
+            ))
+        });
         let batch = util::par::indices(starts.len(), |i| {
             let mut errors = 0;
             let seed = starts[i];
