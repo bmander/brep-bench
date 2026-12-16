@@ -4,6 +4,7 @@ import unittest
 import numpy as np
 from scipy.interpolate import make_interp_spline, NdBSpline
 
+from rotating_chart import contact, rotate
 from contact_chart import cap_chart, inverse_chart, equations, oblique, profile, project, strip
 
 
@@ -92,6 +93,40 @@ class ContactChart(unittest.TestCase):
         np.testing.assert_allclose(chart(uv),np.c_[u+t,v,u*u-u*v+t*t],atol=1.e-10,rtol=0.)
         samples = chart([[0.,.34],[1.,.34]])
         np.testing.assert_allclose(samples[:,1],[.32,.7],atol=1.e-10,rtol=0.)
+
+    def test_rotating_chart_gradient(self):
+        data,fields = self.moving_knot()
+        # A genuinely rational net exercises the weight derivatives.
+        data[-1] = [[1.,.8,.9,1.],[.92,.95,.91,1.],
+                    [.8,.7,.85,.96],[.9,.85,.75,.7]]
+        times = np.linspace(0.,1.,17)
+        fields[3] = make_interp_spline(times,np.c_[times,times**2,-times])
+        evaluate = contact(data,self.samples,fields)
+        q = np.array([[.15,.12,.25],[.35,.38,.28],[.75,.79,.42]])
+        gradient = evaluate(q)[2]
+        for j,h in enumerate(np.eye(3)*1.e-6):
+            diff = (evaluate(q+h)[1]-evaluate(q-h)[1])/2.e-6
+            np.testing.assert_allclose(gradient[:,j],diff,atol=1.e-8,rtol=0.)
+
+    def test_turning_section_and_pinch_anchor(self):
+        data,fields = self.moving_knot()
+        v = np.array([.2,.8,.8,.2,.2])
+        t = np.array([.2,.2,.45,.45,.2])
+        u = t+v/2
+        params = np.c_[u,v,t]
+        result = rotate(data,params,fields,pinches=[2])
+        self.assertIsNotNone(result)
+        (k,l,ys,vs,p,_),uv,mapping = result
+        self.assertIn(uv[2,0],ys)
+        self.assertIn(uv[2,1],vs)
+        np.testing.assert_allclose(mapping.transform(params),uv)
+        shifted = params.copy()
+        shifted[:,0] += .001
+        corrected = mapping.cap(shifted)
+        np.testing.assert_allclose(corrected[:,2],t)
+        np.testing.assert_allclose(2*corrected[:,0]-corrected[:,1],2*t,atol=1.e-10)
+        sheet = NdBSpline((ys,vs),p,(k,l))
+        np.testing.assert_allclose(sheet(uv),np.c_[u+t,v,u*u-u*v+t*t],atol=1.e-9,rtol=0.)
 
     def test_multispan_cubic_profile(self):
         # Elevate the original polynomial to degree three and insert

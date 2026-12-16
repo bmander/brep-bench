@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
+from rotating_chart import rotate, RotatingMap
 from scipy.interpolate import make_interp_spline
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
@@ -339,7 +340,7 @@ def read_supports(filename):
         return s, np.column_stack((coord,t)), True
 
 
-    def support(label, params, dense=False, profile=False):
+    def support(label, params, dense=False, profile=False, pinches=()):
         name, n = label[:-1].split('(')
         key = ('edge' if name == 'Edge' else 'face', int(n))
         if key not in src:
@@ -354,6 +355,8 @@ def read_supports(filename):
                 chart = oblique(data,params,fields,dense)
             if chart is None:
                 chart = cap_chart(data,params,fields,dense)
+            if chart is None:
+                chart = rotate(data,params,fields,dense,pinches)
             if chart is None:
                 return None
             net,uv,*mapping = chart
@@ -433,6 +436,41 @@ def read_supports(filename):
     support.mappings = {}
     return support
 
+def rotating_stations(left,right,arc,mappings,cap):
+    """Resolve large parameter excursions even on short spatial edges."""
+    (a,t,u),(b,_,v) = left,right
+    raw = [np.array([[float(p[k+j]) for k in 'uvt'] for p in arc]) for j in '12']
+    steps = np.ones(len(t)-1)
+    for (sheet,_,q),material in zip((left,right),raw):
+        if isinstance(mappings.get(sheet),RotatingMap):
+            steps = np.maximum(steps,np.ceil(abs(np.diff(q,axis=0)).max(1)*175))
+            steps = np.maximum(steps,np.ceil(abs(np.diff(material,axis=0)).max(1)*120))
+    times = np.r_[t[0],np.concatenate([np.linspace(l,r,int(n)+1)[1:]
+                                      for l,r,n in zip(t,t[1:],steps)])]
+    kind = arc[0]['kind']
+    # Sparse crossings can backtrack under cubic extrapolation from
+    # the endpoint spans. Seed them linearly and correct on both faces.
+    degree = 1 if kind=='Crossing' and len(t)<8 else min(3,len(t)-1)
+
+    def point(sheet,j,q):
+        if sheet not in mappings:
+            return make_interp_spline(t,q,k=degree)(times)
+        transform = mappings[sheet][0]
+        return transform(make_interp_spline(t,raw[j],k=degree)(times))
+
+    if cap:
+        transform,solve = mappings[b][:2]
+        station = solve(make_interp_spline(t,raw[1],k=degree)(times))
+        if station is None:
+            return None
+        x,y = station[:,:2],transform(station)
+    else:
+        x,y = point(a,0,u),point(b,1,v)
+    ids = np.searchsorted(times,t)
+    x[ids],y[ids] = u,v
+    return times,np.c_[x,y],True,kind=='Smooth'
+
+
 def material_stations(left,right,arc,mappings):
     # Contact projection can vary rapidly even when a trim is short
     # in 3D. Subdivide in the material parameter, then map both uses
@@ -443,6 +481,8 @@ def material_stations(left,right,arc,mappings):
            info['source1'].startswith(('Start','End')) and
            info['source2']=='Face('+info['source1'].split('(')[1])
     crossing = info['kind']=='Crossing' and a==b and b in mappings
+    if any(isinstance(mappings.get(sheet),RotatingMap) for sheet in (a,b)):
+        return rotating_stations(left,right,arc,mappings,cap)
     if not (cap or crossing):
         return None
     transform,solve,spacing = mappings[b]
@@ -464,7 +504,7 @@ def material_stations(left,right,arc,mappings):
     else:
         x,y = (transform(interpolate(side)) for side in '12')
     x[[0,-1]],y[[0,-1]] = u[[0,-1]],v[[0,-1]]
-    return times,np.c_[x,y],crossing
+    return times,np.c_[x,y],crossing,False
 
 
 def refine(left, right, target=5.e-7, material=None):
@@ -479,7 +519,10 @@ def refine(left, right, target=5.e-7, material=None):
         s.D1(*x, p, u, v)
         return np.array(p.Coord()), np.array([u.Coord(), v.Coord()]).T
 
+    smooth = material is not None and material[3]
+
     def correct(x,reach):
+        nearest,best = x,np.inf
         start = x.copy()
         for k in range(10):
             p, l = diff(a,x[:2])
@@ -493,20 +536,22 @@ def refine(left, right, target=5.e-7, material=None):
                 origin = 0.5*(p+z)
             if np.linalg.norm(0.5*(p+z)-origin)>limit:
                 return start
+            if d<best:
+                nearest,best = x,d
             if d<target/16:
                 break
             jac = np.column_stack((l,-r))
             lengths = np.maximum(np.linalg.norm(jac,axis=0),1.e-15)
             if not np.isfinite(lengths).all():
                 return start
-            step = np.linalg.lstsq(jac/lengths, err, rcond=1.e-5)[0]
+            step = np.linalg.lstsq(jac/lengths, err, rcond=.001 if smooth else 1.e-5)[0]
             if np.linalg.norm(step)>limit*2:
                 step = np.linalg.lstsq(jac/lengths, err, rcond=.1)[0]
             x = x-step/lengths
-        return x if k<9 else start
+        return nearest if smooth else (x if k<9 else start)
 
     if material is not None:
-        t,q,crossing = material
+        t,q,crossing,_ = material
         if crossing:
             # The interpolants above are Newton seeds only.
             for j in range(1,len(t)-1):
@@ -548,7 +593,9 @@ def prepare(get,wire,traces,dense=False,profile=False):
         rows.append(samples)
         args.extend([[float(q[k+side]) for k in 'uvt'] for q in samples])
     params = np.array(args)
-    s = get(name,params,dense,profile)
+    pinches = [int(sum(map(len,rows[:j]))) for j,r in enumerate(wire)
+               if len(wire)>1 and r["arc"]==wire[j-1]["arc"]]
+    s = get(name,params,dense,profile,pinches)
     if s is None:
         if name.startswith('Face') and profile!='oblique':
             if not profile:
@@ -628,7 +675,7 @@ def prepare(get,wire,traces,dense=False,profile=False):
         curves[int(row["arc"]),int(row["side"])] = (s,t,uv)
     return curves,worst
 
-def panel(wire,curves):
+def panel(wire,curves,lift_tol=1.e-7):
     # Check each bounded face independently before using it in a shell.
     builder = BRepBuilderAPI_MakeWire()
     edge_checks = {}
@@ -659,9 +706,13 @@ def panel(wire,curves):
     if not w.Closed():
         raise ValueError('open wire')
     face = BRepBuilderAPI_MakeFace(s,w,True).Face()
-    if not BRepLib.BuildCurves3d_s(face, 1.e-7):
+    if not BRepLib.BuildCurves3d_s(face, lift_tol):
         raise ValueError('3D lift')
     if not BRepCheck_Analyzer(face).IsValid():
+        # At a pinch the standard spatial lift can fail the
+        # same-parameter check. Rebuild before rejecting the chart.
+        if lift_tol>1.e-8:
+            return panel(wire,curves,1.e-8)
         raise ValueError('invalid panel')
     return edge_checks
 
@@ -896,7 +947,7 @@ def join(folder, active, curves, builder, holes, cuts):
         for k, orientation in enumerate([TopAbs_FORWARD,TopAbs_REVERSED]):
             vertex = vertices[ends[i,bool(k)]]
             builder.Add(edge,vertex.Oriented(orientation))
-        if not BRepLib.BuildCurves3d_s(edge,1.e-7):
+        if not BRepLib.BuildCurves3d_s(edge,1.e-8 if i in cuts else 1.e-7):
             raise ValueError('failed to lift shared edge')
         # A STEP reader can trim a lift back to the nearest point to
         # its vertex, then insert a degenerate edge to cover the gap.
