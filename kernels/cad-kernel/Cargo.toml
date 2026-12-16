@@ -7,8 +7,8 @@ description = "The brep-bench runner for cad-kernel: one cad-kernel program per 
 publish = false
 
 [dependencies]
-# a release, exactly: the scoreboard says which, and moving to another is a change made here
-cad-kernel = "=0.42.2"
+# Build the analytical sweep example against the matching geomsolver checkout.
+cad-kernel = { path = "../../../geomsolver/rust/cad-kernel" }
 
 [features]
 # what needs the kernel's next release (built against it by a path dependency until it is out)
