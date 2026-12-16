@@ -1,4 +1,4 @@
-//! cargo run --release --example analytical_benchy -- [search_intervals] [view.ppm]
+//! cargo run --release --example analytical_benchy -- [search_intervals] [view.ppm|-] [topology_dir]
 //! Use "sections" instead of the view filename for interactive queries.
 //! Read x y z dx dy dz, one line per query, on standard input.
 //! Analytical sweep probe. Uses the integration boat without modifying
@@ -42,6 +42,9 @@ fn main() -> Result<(), String> {
         ],
         [TAU, PI, FRAC_PI_2],
     )?;
+    if let Some(dir) = std::env::args().nth(3) {
+        supports(&dir, &b, &path).map_err(|e| e.to_string())?;
+    }
     let n = std::env::args().nth(1).map_or(192, |x| x.parse().unwrap());
     let start = Instant::now();
     let env = Envelope::new(&b, &path, [0., 1.], n)?;
@@ -132,7 +135,7 @@ fn main() -> Result<(), String> {
     );
     trace(&env, &seeds)?;
     eprintln!("Elapsed including boat and diagnostics {:?}", now.elapsed());
-    if let Some(file) = std::env::args().nth(2) {
+    if let Some(file) = std::env::args().nth(2).filter(|s| s != "-") {
         render(&env, &file)?;
     }
     Ok(())
@@ -151,13 +154,16 @@ fn follow(env: &Envelope, seeds: &[[Hit; 2]], mut near: Vec<Seam>) -> (Vec<Vec<S
         let candidate = match (a.generator, b.generator) {
             (Start(i) | End(i), Face(j)) if i == j => env.cap_contact(a, p),
             (Face(i), Start(j) | End(j)) if i == j => env.cap_contact(b, p),
+            (Face(i), Face(j)) if i != j && (a.args[2] - b.args[2]).abs() < 0.04 => {
+                env.smooth([a, b], p)
+            }
             (Edge(_), Face(_)) => env.join(a, b, p),
             (Face(_), Edge(_)) => env.join(b, a, p),
             _ if (a.args[2] - b.args[2]).abs() < 0.05 => env.boundary([a, b], p),
             _ => Ok(None),
         };
         let candidate = match candidate {
-            Ok(None) if dot(a.normal, b.normal) < 0.998 => env.intersect([a, b], p),
+            Ok(None) if dot(a.normal, b.normal) < 0.999999995 => env.intersect([a, b], p),
             other => other,
         };
         let seed = match candidate {
@@ -289,30 +295,40 @@ fn trace(env: &Envelope, seeds: &[[Hit; 2]]) -> Result<(), String> {
             }
         }
     }
-    let mut arcs = 0;
+    let mut failed = traces.iter().map(|(_, n)| n).sum::<usize>();
+    let mut paths: Vec<_> = traces
+        .into_iter()
+        .flat_map(|(paths, _)| paths)
+        .filter(|p| p.len() > 1)
+        .collect();
+    let net = recover(env, &mut paths, &mut failed)?;
+    if let Some(dir) = std::env::args().nth(3) {
+        export_topology(&net, &dir).map_err(|e| e.to_string())?;
+    }
+    let paths = net.clipped(&paths)?;
+    let arcs = paths.len();
     let mut count = 0;
     let mut gap: f64 = 0.;
-    let mut failed = 0;
     let mut file = std::io::BufWriter::new(std::io::stdout());
-    writeln!(file, "arc,kind,x,y,z,source1,t1,source2,t2,gap").unwrap();
-    for (paths, errors) in traces {
-        failed += errors;
-        for points in paths {
-            for &s in &points {
-                let [a, b] = s.sides;
-                let [x, y, z] = s.point;
-                let d = norm(sub(a.point, b.point));
-                gap = gap.max(d);
-                writeln!(
+    writeln!(
+        file,
+        "arc,kind,x,y,z,source1,t1,source2,t2,gap,u1,v1,u2,v2,nx1,ny1,nz1,nx2,ny2,nz2,tx,ty,tz"
+    )
+    .map_err(|e| e.to_string())?;
+    for (arcs, points) in paths.iter().enumerate() {
+        for &s in points {
+            let [a, b] = s.sides;
+            let [x, y, z] = s.point;
+            let d = norm(sub(a.point, b.point));
+            gap = gap.max(d);
+            writeln!(
                     file,
-                    "{arcs},{:?},{x},{y},{z},\"{:?}\",{},\"{:?}\",{},{d}",
-                    s.kind, a.generator, a.args[2], b.generator, b.args[2]
+                    "{arcs},{:?},{x},{y},{z},\"{:?}\",{},\"{:?}\",{},{d},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                    s.kind, a.generator, a.args[2], b.generator, b.args[2],a.args[0],a.args[1],b.args[0],b.args[1],a.normal[0],a.normal[1],a.normal[2],b.normal[0],b.normal[1],b.normal[2],s.tangent[0],s.tangent[1],s.tangent[2]
                 )
-                .unwrap();
-            }
-            count += points.len();
-            arcs += 1;
+                .map_err(|e|e.to_string())?;
         }
+        count += points.len();
     }
     eprintln!("{arcs} traces, {count} points, largest gap {gap} mm, {failed} trace errors and {junction_errors} junction probe errors");
     Ok(())
@@ -407,4 +423,315 @@ fn render(env: &Envelope, file: &str) -> Result<(), String> {
         eprintln!("{g:?} {c}")
     }
     std::fs::write(file, out).map_err(|e| e.to_string())
+}
+
+// Recover branches missed by the longer initial steps. Predictions
+// only seed continuation. Every station is solved and clipped again.
+fn recover(
+    env: &Envelope,
+    paths: &mut Vec<Vec<Seam>>,
+    failed: &mut usize,
+) -> Result<degree::Network, String> {
+    let now = Instant::now();
+    let key = |s: &Seam| {
+        let mut k = s.sides.map(|h| h.generator);
+        k.sort();
+        k
+    };
+    let r = 0.01;
+    let mut pass = 0;
+    let mut cache = BTreeMap::new();
+    loop {
+        let net = env.sew(paths, r)?;
+        let closed = net.wires.iter().filter(|w| w.closed).collect::<Vec<_>>();
+        eprintln!(
+            "r={r} {:?} vertices {}, solved {} of {} ends, {} closed loops ({} uses), {} open",
+            now.elapsed(),
+            net.vertices.len(),
+            net.ends.iter().flatten().filter(|v| v.is_some()).count(),
+            net.ends.len() * 2,
+            closed.len(),
+            closed.iter().map(|w| w.uses.len()).sum::<usize>(),
+            net.wires.len() - closed.len()
+        );
+        if pass == 5 || net.wires.len() == closed.len() {
+            return Ok(net);
+        }
+        let mut starts = env.departures(paths, &net, r);
+        if pass < 3 {
+            let tips = paths
+                .iter()
+                .enumerate()
+                .flat_map(|(i, p)| {
+                    [p[0], *p.last().unwrap()]
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(k, _)| net.ends[i][*k].is_none())
+                        .map(|(k, s)| ((i, k), s))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            // Proposals depend only on a fixed arc end. Retest them
+            // against the changing network without repeating the search.
+            let fresh = tips
+                .iter()
+                .filter(|(id, _)| !cache.contains_key(id))
+                .collect::<Vec<_>>();
+            let proposals = util::par::indices(fresh.len(), |i| env.reveal(fresh[i].1, r));
+            for ((id, _), v) in fresh.into_iter().zip(proposals) {
+                cache.insert(*id, v);
+            }
+            let collected = tips.iter().map(|(id, _)| cache[id].iter().copied());
+            let n_starts = starts.len();
+            for s in collected.into_iter().flatten() {
+                if starts
+                    .iter()
+                    .any(|p| key(p) == key(&s) && norm(sub(p.point, s.point)) < 0.04)
+                {
+                    continue;
+                }
+                if paths.iter().any(|p| {
+                    key(&p[0]) == key(&s) && p.iter().any(|pt| norm(sub(pt.point, s.point)) < 0.015)
+                }) {
+                    continue;
+                }
+                starts.push(s);
+            }
+            eprintln!("extra proposed {}", starts.len() - n_starts);
+        }
+        let batch = util::par::indices(starts.len(), |i| {
+            let mut errors = 0;
+            let seed = starts[i];
+            let mut v = vec![seed];
+            for dir in [-1., 1.] {
+                let mut s = seed;
+                let mut ds = 0.01;
+                for _ in 0..1200 {
+                    match env.advance(s, dir * ds) {
+                        Ok(Some(q)) => {
+                            if norm(sub(q.point, seed.point)) < 0.4 * ds {
+                                break;
+                            }
+                            s = q;
+                            v.push(q);
+                            ds = (1.5 * ds).min(0.26);
+                        }
+                        _ if ds > 0.0004 => ds *= 0.5,
+                        Err(_) => {
+                            errors += 1;
+                            break;
+                        }
+                        Ok(None) => break,
+                    }
+                }
+                if dir < 0. {
+                    v.reverse()
+                }
+            }
+            (v, errors)
+        });
+        let mut added = 0;
+        for (v, errors) in batch {
+            *failed += errors;
+            if v.len() <= 1 {
+                continue;
+            }
+
+            if paths.iter().any(|p| {
+                key(&p[0]) == key(&v[0])
+                    && [0, p.len() - 1].iter().any(|&i| {
+                        [0, v.len() - 1]
+                            .iter()
+                            .any(|&j| norm(sub(p[i].point, v[j].point)) < 0.001)
+                    })
+            }) {
+                continue;
+            }
+            paths.push(v);
+            added += 1
+        }
+        eprintln!("{} proposed {added} added pass {pass}", starts.len());
+        if added == 0 {
+            return Ok(net);
+        }
+        pass += 1;
+    }
+}
+
+fn export_topology(net: &degree::Network, dir: &str) -> std::io::Result<()> {
+    use std::io::BufWriter;
+    let dir = std::path::Path::new(dir);
+    std::fs::create_dir_all(dir)?;
+    let create = |name: &str| std::fs::File::create(dir.join(name)).map(BufWriter::new);
+    let mut f = create("vertices.csv")?;
+    writeln!(f, "vertex,x,y,z,gap,arc,last,side,source,u,v,time")?;
+    for (i, (j, uses)) in net.vertices.iter().enumerate() {
+        let [x, y, z] = j.point;
+        for (u, h) in uses.iter().zip(&j.sectors) {
+            let [a, b, t] = h.args;
+            writeln!(
+                f,
+                "{i},{x},{y},{z},{},{},{},{},{:?},{a},{b},{t}",
+                j.gap, u.arc, u.last, u.side, h.generator
+            )?;
+        }
+    }
+    f.flush()?;
+    let mut f = create("wires.csv")?;
+    writeln!(f, "wire,source,closed,arc,side,reversed")?;
+    for (i, w) in net.wires.iter().enumerate() {
+        for u in &w.uses {
+            writeln!(
+                f,
+                "{i},{:?},{},{},{},{}",
+                w.generator, w.closed, u.arc, u.side, u.last
+            )?;
+        }
+    }
+    f.flush()
+}
+
+// Geometry for the independent STEP audit. Keep endpoint planes,
+// quadrics and control nets in their original parameterization.
+// For swept edges supply the source once and the common rigid motion
+// separately. These poses are for STEP conversion only.
+fn supports(dir: &str, b: &cad_kernel::topo::Brep, path: &Trajectory) -> std::io::Result<()> {
+    use cad_kernel::{
+        geom::{Curve, Surface},
+        topo::EdgeCurve,
+    };
+    std::fs::create_dir_all(dir)?;
+    let mut f = std::io::BufWriter::new(std::fs::File::create(
+        std::path::Path::new(dir).join("supports.jsonl"),
+    )?);
+    for k in 0..=64 {
+        let t = k as f64 / 64.;
+        let m = path
+            .at(t)
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|v| m.vector(v));
+        let twist = cad_kernel::trajectory::Twist::body(m);
+        writeln!(
+            f,
+            r#"["motion",{t},{:?},{axes:?},{:?},{:?}]"#,
+            m.point([0.; 3]),
+            twist.v0,
+            twist.omega
+        )?;
+    }
+    for (i, h) in b.faces().iter().enumerate() {
+        let s = &h.surface;
+        let frame = s.frame();
+        let axes = [frame.o, frame.z, frame.x];
+        match s {
+            Surface::BSpline(_, net) => writeln!(
+                f,
+                r#"["face",{i},"spline",{},{},{:?},{:?},{:?},{:?}]"#,
+                net.du,
+                net.dv,
+                net.uknots,
+                net.vknots,
+                net.poles,
+                net.weights.as_deref().unwrap_or_default()
+            )?,
+            Surface::Extrusion(_, c) => {
+                if let Curve::BSpline(s) = c.as_ref() {
+                    writeln!(
+                        f,
+                        r#"["face",{i},"extrusion",{:?},{},{:?},{:?},{:?}]"#,
+                        frame.z,
+                        s.degree,
+                        s.knots,
+                        s.poles,
+                        s.weights.as_deref().unwrap_or_default()
+                    )?;
+                }
+            }
+            Surface::Plane(_) => writeln!(f, r#"["face",{i},"plane",{axes:?}]"#)?,
+            Surface::Sphere(_, r) | Surface::Cylinder(_, r) => {
+                writeln!(f, r#"["face",{i},"{}",{axes:?},{r}]"#, s.kind())?
+            }
+            Surface::Cone(_, r, a) | Surface::Torus(_, r, a) => {
+                writeln!(f, r#"["face",{i},"{}",{axes:?},{r},{a}]"#, s.kind())?
+            }
+            _ => {}
+        }
+    }
+    for (i, e) in b.edges().iter().enumerate() {
+        let EdgeCurve::Curve(c) = &e.curve else {
+            continue;
+        };
+        match c {
+            Curve::Line { .. } => writeln!(
+                f,
+                r#"["edge",{i},"line",{:?},{:?}]"#,
+                e.t,
+                e.t.map(|u| c.point(u))
+            )?,
+            Curve::Circle(p, r) => writeln!(
+                f,
+                r#"["edge",{i},"circle",{:?},{:?},{r}]"#,
+                e.t,
+                [p.o, p.x, p.y]
+            )?,
+            Curve::BSpline(s) => writeln!(
+                f,
+                r#"["edge",{i},"spline",{},{:?},{:?},{:?}]"#,
+                s.degree,
+                s.knots,
+                s.poles,
+                s.weights.as_deref().unwrap_or_default()
+            )?,
+            Curve::Traced(_) => {
+                if let Some((knots, poles)) = spline_for_step(c, e.t) {
+                    writeln!(f, r#"["edge",{i},"spline",3,{knots:?},{poles:?},[]]"#)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    f.flush()
+}
+
+// Only the exchange representation needs splines for the intersections
+// carried by the source. Check the cubic against the original curve
+// between interpolation nodes. This is a sampled error check.
+fn spline_for_step(
+    c: &cad_kernel::geom::Curve,
+    [a, b]: [f64; 2],
+) -> Option<(Vec<f64>, Vec<[f64; 3]>)> {
+    let mut knots = vec![a; 4];
+    let mut poles = vec![c.point(a)];
+    let mut stack = vec![(a, b, 0)];
+    while let Some((l, r, depth)) = stack.pop() {
+        let (p, dp) = c.d1(l);
+        let (q, dq) = c.d1(r);
+        let h = (r - l) / 3.;
+        let u = add(p, scale(dp, h));
+        let v = sub(q, scale(dq, h));
+        let fits = (1..8).all(|i| {
+            let x = i as f64 / 8.;
+            let y = 1. - x;
+            let loc = add(
+                add(scale(p, y * y * y), scale(q, x * x * x)),
+                add(scale(u, 3. * x * y * y), scale(v, 3. * x * x * y)),
+            );
+            norm(sub(loc, c.point(l + (r - l) * x))) < 3e-8
+        });
+        if fits {
+            poles.extend([u, v, q]);
+            knots.extend([r; 3]);
+            if poles.len() > 1537 {
+                return None;
+            }
+        } else {
+            if depth >= 22 {
+                return None;
+            }
+            let m = 0.5 * (l + r);
+            stack.extend([(m, r, depth + 1), (l, m, depth + 1)]);
+        }
+    }
+    knots.push(b);
+    Some((knots, poles))
 }
