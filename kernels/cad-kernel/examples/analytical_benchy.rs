@@ -332,6 +332,8 @@ fn trace(env: &Envelope, seeds: &[[Hit; 2]]) -> Result<(), String> {
     }
     let net = recover(env, &mut paths, &mut failed)?;
     let net = env.split_circuits(&mut paths, net)?;
+    let net = env.bridge_short_trims(&mut paths, net, 0.01)?;
+    let net = env.split_contacts(&mut paths, net)?;
     if let Some(dir) = std::env::args().nth(3) {
         export_topology(&net, &dir).map_err(|e| e.to_string())?;
     }

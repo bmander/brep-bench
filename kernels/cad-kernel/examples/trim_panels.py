@@ -1,6 +1,7 @@
 """Audit closed trim loops as analytical panels sewn into open STEP shells.
 This diagnostic exports partial results and reports missing panels.
-It handles complete source rings. General nesting is unresolved.
+It checks containment on a common source chart. Winding edge
+panels and incomplete trim circuits can still require additional cuts.
 Usage: python trim_panels.py topology_dir traces.csv panels.step
 Requires cadquery-ocp, numpy and scipy.
 """
@@ -120,6 +121,12 @@ def read_supports(filename):
             else:
                 src[kind, i] = data
     times, offsets, rotations, v0, omega = map(np.array, zip(*poses))
+    # Keep the sweep parameter comparable with distances in the model.
+    # STEP readers can collapse a short coedge when its UV extent falls
+    # below their parametric precision. An affine knot transformation
+    # and the same change to the pcurves leave every 3D point invariant.
+    travel = np.linalg.norm(np.diff(offsets, axis=0), axis=1).sum()
+    time_scale = 2.**np.round(np.log2(max(1., travel / np.ptp(times))))
     fields = [make_interp_spline(times, a, k=9) for a in (offsets, rotations, v0, omega)]
 
     def implicit(kind, data, params, dense, profile=False):
@@ -149,16 +156,7 @@ def read_supports(filename):
                 p = a[:,:3]/a[:,3:]
                 return p+np.outer(x[:,1],z), np.cross(b[:,:3]-p*b[:,3:],z)
         else:
-            (o,z,x),r,angle = data
-            ku,kv = [],[]
-            y = np.cross(z,x)
-            def source(q):
-                u,v = q.T
-                radial = np.outer(np.cos(u),x)+np.outer(np.sin(u),y)
-                d = np.sin(angle)*radial+np.cos(angle)*np.array(z)
-                n = np.cos(angle)*radial-np.sin(angle)*np.array(z)
-                return o+r*radial+v[:,None]*d,n
-
+            return None
         def nodes(coords,knots):
             lo, hi = min(coords),max(coords)
             if hi <= lo:
@@ -250,14 +248,14 @@ def read_supports(filename):
         return surface(du,dv,ku,kv,cv.c.transpose(1,0,2),[]),params[:,:2]
 
     def contact(kind, data, params, dense):
-        if kind in ("spline","extrusion","cone"):
+        if kind in ("spline","extrusion"):
             return implicit(kind,data,params,dense)
-        if kind not in ("plane", "cylinder"):
+        if kind not in ("plane", "cylinder","cone"):
             return None
         # Write a planar contact as its instantaneous straight line.
-        # On a cylinder the angular velocity crossed with the radius
-        # has no radial component. For each height, the contact radius
-        # is perpendicular to the velocity of the axis point.
+        # At a given generatrix distance and time, coneContact in
+        # ContactDegree.lean reduces cone contact to q.radial = d.
+        # radialRoots gives both unit solutions, including cylinders.
         o, z, x = np.asarray(data[0])
         y = np.cross(z, x)
         uv, t = params[:,:2], params[:,2]
@@ -268,6 +266,8 @@ def read_supports(filename):
         ts = axis(t)
         trans, rot, _, omega = (f(ts) for f in fields)
         if kind == 'plane':
+            ts = np.linspace(max(times[0],ts[0]-1.e-7), min(times[-1],ts[-1]+1.e-7), len(ts))
+            trans,rot = fields[0](ts),fields[1](ts)
             def line(t):
                 w = fields[3](t)
                 ab = np.cross(z, w) @ np.array([x, y]).T
@@ -278,21 +278,33 @@ def read_supports(filename):
             direction, origin = line(t)
             coord = np.sum(uv * direction, axis=1)
             direction, origin = line(ts)
-            u = np.array([min(coord), max(coord)])
+            u = np.array([min(coord)-4.e-5, max(coord)+4.e-5])
             q = origin + u[:,None,None] * direction
             pts = o + q @ np.array([x, y])
             degree = 1
-        elif kind == 'cylinder':
+        elif kind in ('cylinder','cone'):
             coord = uv[:,1]
             u = axis(coord)
+            angle = data[2] if kind=='cone' else 0.
+            sn, cs = np.sin(angle), np.cos(angle)
             def radial(t, v):
-                r = np.cross(z, velocity(t) + v[...,None]*np.cross(fields[3](t),z))
-                return r / np.linalg.norm(r,axis=-1,keepdims=True)
+                w = velocity(t)
+                q = cs*w + (v[...,None]+sn*data[1])*np.cross(fields[3](t),z)
+                q = q - (q@z)[...,None]*z
+                length = np.linalg.norm(q,axis=-1,keepdims=True)
+                length = np.where(length>0.,length,np.nan)
+                q = q/length
+                a = sn*(w@z)[...,None]/length
+                return q*a,np.cross(z,q)*np.sqrt(np.maximum(0.,1-a*a)),a
             known = np.outer(np.cos(uv[:,0]), x) + np.outer(np.sin(uv[:,0]), y)
-            sign = np.sign(np.sum(radial(t,coord)*known, axis=-1))
-            if not np.all(sign==sign[0]):
+            _, direction,_ = radial(t,coord)
+            sign = np.sign(np.sum(direction*known, axis=-1))
+            if sign[0]==0 or not np.all(sign==sign[0]):
                 return None
-            pts = o + u[:,None,None]*z + data[1]*sign[0]*radial(ts,u[:,None])
+            q,d,a = radial(ts,u[:,None])
+            if np.max(abs(a))>=1:
+                return None
+            pts = o + u[:,None,None]*cs*z + (data[1]+sn*u[:,None,None])*(q+sign[0]*d)
             degree = 9
         else:
             return None
@@ -377,7 +389,7 @@ def read_supports(filename):
         poles = motion.c.transpose((1, 0, 2))
         if len(w):
             w = np.repeat(np.array(w)[:, None], len(motion.c), axis=1)
-        return surface(degree, motion.k, u, motion.t, poles, w), np.c_[coord,t]
+        return surface(degree, motion.k, u, motion.t*time_scale, poles, w), np.c_[coord,t*time_scale]
     return support
 
 def refine(left, right, target=5.e-7):
@@ -456,6 +468,11 @@ def prepare(get,wire,traces,dense=False,profile=False):
         s, coords = s
     else:
         coords = params[:,[0,2] if name.startswith('Edge') else [0,1]]
+    # Unwrap the ordered circuit before restoring individual coedge
+    # directions. Each coedge needs the winding inherited from its
+    # predecessor, including when the cut occurs exactly at a vertex.
+    if s.IsUPeriodic():
+        coords[:,0] = np.unwrap(coords[:,0], period=s.UPeriod())
     start = 0
     curves = {}
     worst = 0.
@@ -463,16 +480,27 @@ def prepare(get,wire,traces,dense=False,profile=False):
         pts = np.array([[float(q[k]) for k in 'xyz'] for q in samples])
         uv = coords[start:start+len(samples)]
         start += len(samples)
-        for p, (a,b) in zip(pts, uv):
-            worst = max(worst, s.Value(a,b).Distance(gp_Pnt(*p)))
+        for i,(p,(a,b)) in enumerate(zip(pts,uv)):
+            error = s.Value(a,b).Distance(gp_Pnt(*p))
+            if name.startswith("Face") and 1.e-6 < error < 1.e-5 and s.UDegree()==1:
+                # A shared smooth join carries the contact time of one
+                # side. Recover local parameters on the other ruling.
+                # Keep the same target point and verify the new lift.
+                origin,du,dv = gp_Pnt(),gp_Vec(),gp_Vec()
+                s.D1(a,b,origin,du,dv)
+                jac = np.array([du.Coord(),dv.Coord()]).T
+                step = np.linalg.lstsq(jac,p-origin.Coord(),rcond=1.e-9)[0]
+                if (np.linalg.norm(jac*step) < 4*error and abs(step[0]) < 4.e-5
+                        and abs(step[1]) < 1.e-7 and 0. <= b+step[1] <= 1.):
+                    uv[i] += step
+                    error = s.Value(*uv[i]).Distance(gp_Pnt(*p))
+            worst = max(worst,error)
         if worst > 1.e-6:
             if name.startswith('Face') and not dense and worst < 1.e-2:
                 return prepare(get,wire,traces,True,profile)
             if name.startswith('Face') and not profile:
                 return prepare(get,wire,traces,dense,True)
             raise ValueError('surface residual')
-        if s.IsUPeriodic():
-            uv[:,0] = np.unwrap(uv[:,0], period=s.UPeriod())
         chord = np.linalg.norm(np.diff(pts, axis=0),axis=1)
         if min(chord) < 1.e-9:
             raise ValueError('coincident stations')
@@ -517,42 +545,83 @@ def panel(wire,curves):
         raise ValueError('invalid panel')
     return edge_checks
 
-def source_cycles(folder, wires, traces):
-    # A complete contact around a closed source edge has a winding
-    # on the edge sweep. It cannot bound a disk on that sheet.
-    # On the face, keep the original outer/inner ordering, and only
-    # treat the region as one panel if every source loop is present.
-    loops = {i: row[0] for kind,i,*row in map(json.loads,
-             (folder/'supports.jsonl').read_text().splitlines()) if kind=='loops'}
-    circular = defaultdict(dict)
+def source_cycles(wires,traces):
+    # Classify nested loops on the same source chart before constructing
+    # faces. A hole may touch many generators around its perimeter.
+    # A complete turn on an edge sheet cannot bound a disk by itself.
+    by_source = defaultdict(dict)
     pending = set()
     for i,wire in wires.items():
-        row = wire[0]
-        p = traces[int(row['arc'])][0]
-        if any(q['kind']!='Tangent' or q['source1']!=p['source1'] or
-               q['source2']!=p['source2'] for q in
+        source = wire[0]['source']
+        p = traces[int(wire[0]['arc'])][0]
+        if all(q['kind']=='Tangent' and q['source1']==p['source1'] and
+               q['source2']==p['source2'] for q in
                (traces[int(r['arc'])][0] for r in wire)):
+            pending.add(i)
+        if source.startswith('Edge'):
             continue
-        pending.add(i)
-        if p['source1'].startswith('Edge') and row['source']==p['source2']:
-            f = int(p['source2'][5:-1])
-            edge = int(p['source1'][5:-1])
-            circular[f].setdefault(edge,[]).append(i)
+        uv = np.array([[float(q[k+str(1+int(r['side']))]) for k in 'uvt']
+                       for r in wire for q in traces[int(r['arc'])][
+                           ::-1 if r['reversed']=='true' else 1]])
+        by_source[source][i] = uv
     groups = []
-    for f,edges in circular.items():
-        source = loops.get(f,[])
-        if source and all(len(l)==1 and len(edges.get(l[0],[]))==1 for l in source):
-            group = [edges[l[0]][0] for l in source]
-            groups.append(group)
+    for source,loops in by_source.items():
+        if len(loops)<2:
+            continue
+        bounds = {i:(p.min(0),p.max(0)) for i,p in loops.items()}
+        containers = defaultdict(list)
+        for i,p in loops.items():
+            a,b = bounds[i]
+            for j,q in loops.items():
+                c,d = bounds[j]
+                if i==j or np.any(a<c) or np.any(b>d) or (np.array_equal(a,c) and np.array_equal(b,d)):
+                    continue
+                if encloses(q[:,:2],p[:,:2]):
+                    containers[i].append(j)
+        # Alternate outer and inner loops in order of containment. Look
+        # for exactly one immediate parent. source_panel will also
+        # require a single regular contact chart on every grouped ring.
+        parents = defaultdict(list)
+        for i,candidates in list(containers.items()):
+            depth = len(candidates)
+            if depth%2:
+                outer = [j for j in candidates if len(containers.get(j,()))==depth-1]
+                if len(outer)==1:
+                    parents[outer[0]].append(i)
+        groups.extend([i,*holes] for i,holes in parents.items())
     return groups,pending
 
+
+def encloses(outer,inner):
+    # A half-open ray counts a vertex exactly once. Check every
+    # station. OCCT independently checks the actual spline boundaries
+    # on the assembled face, including intersections between wires.
+    a,b = outer[:-1],outer[1:]
+    if not np.array_equal(outer[0],outer[-1]):
+        return False
+    for x,y in inner[:-1]:
+        side = (a[:,1]>y)!=(b[:,1]>y)
+        left = (b[:,0]-a[:,0])*(y-a[:,1])-(b[:,1]-a[:,1])*(x-a[:,0])
+        if np.count_nonzero(side & ((left>0)==(b[:,1]>a[:,1])))%2==0:
+            return False
+    return True
+
+
+def ring_coordinates(wire,curves):
+    return np.concatenate([curves[int(r['arc']),int(r['side'])][2][
+        ::-1 if r['reversed']=='true' else 1] for r in wire])
+
+
 def source_panel(get,group,traces):
-    # All loops share a single time chart. The existing residual
-    # test rejects boundaries arriving on distinct contact branches.
+    # Verify nesting again in the actual exchange chart. The support
+    # residual check rejects incompatible time branches.
     curves,error = prepare(get,[r for w in group for r in w],traces)
     for i,wire in enumerate(group):
-        uv = np.concatenate([curves[int(r['arc']),int(r['side'])][2][
-                ::-1 if r['reversed']=='true' else 1] for r in wire])
+        uv = ring_coordinates(wire,curves)
+        if i==0:
+            outer = uv
+        elif not encloses(outer,uv):
+            raise ValueError('contact rings on different branches')
         x,y = uv.T
         area = np.sum(x[:-1]*y[1:]-x[1:]*y[:-1])
         if area==0 or not np.array_equal(uv[0],uv[-1]):
@@ -665,9 +734,17 @@ def join(folder, active, curves, builder, holes):
         row = wire[-1]
         n = int(row['arc'])
         s,_,_ = curves[n,int(row['side'])]
-        maker = BRepBuilderAPI_MakeFace(s,make_wire(wire),True)
+        # MakeFace normalizes the outer wire before holes are
+        # added. Construct all rings in the common UV orientation,
+        # then apply the shell orientation to the complete face.
+        def ring(index):
+            w = make_wire(active[index])
+            if i in holes and flips[i]:
+                w.Reverse()
+            return w
+        maker = BRepBuilderAPI_MakeFace(s,ring(i),True)
         for h in holes.get(i,[]):
-            maker.Add(make_wire(active[h]))
+            maker.Add(ring(h))
         face = maker.Face()
         e = TopExp_Explorer(face,TopAbs_EDGE)
         while e.More():
@@ -729,7 +806,7 @@ def main(folder, csv_path, dest):
     checks = {}
     gap = 0.
     curves, prepared = {}, []
-    groups,pending = source_cycles(folder,wires,traces)
+    groups,pending = source_cycles(wires,traces)
     holes = {}
     grouped = []
     for group in groups:
@@ -812,7 +889,7 @@ def main(folder, csv_path, dest):
             continue
         gap = max(gap,error)
         checks.update(paired)
-        ok['Face'] += 1
+        ok[rings[0][0]['source'].split('(')[0]] += 1
         holes[len(active)] = list(range(len(active)+1,len(active)+len(rings)))
         active.extend(rings)
     print('source panels', len(holes),'holes',sum(map(len,holes.values())),flush=True)
