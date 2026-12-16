@@ -3,12 +3,16 @@
 The trim arrangement must already have resolved intersections. Classifying
 witnesses can detect inconsistent nesting but cannot prove disjointness.
 """
+from collections import Counter
+
 import numpy as np
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepCheck import BRepCheck_Analyzer, BRepCheck_Shell, BRepCheck_NoError
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.TopAbs import TopAbs_FACE, TopAbs_SOLID, TopAbs_VERTEX, TopAbs_SHELL, TopAbs_OUT, TopAbs_IN
+from OCP.TopAbs import TopAbs_WIRE, TopAbs_EDGE
 from OCP.TopExp import TopExp_Explorer
+from OCP.TopTools import TopTools_IndexedMapOfShape
 from OCP.TopoDS import TopoDS, TopoDS_Solid, TopoDS_Compound
 from OCP.gp import gp_Pnt, gp_Lin, gp_Dir
 from OCP.Bnd import Bnd_Box
@@ -23,6 +27,15 @@ def explore(shape,kind):
     while exp.More():
         yield exp.Current()
         exp.Next()
+
+
+def topology_counts(shape):
+    """Count wires per face and uses per edge, ignoring edge orientation."""
+    wires = Counter(sum(1 for _ in explore(face, TopAbs_WIRE))
+                    for face in explore(shape, TopAbs_FACE))
+    ids = TopTools_IndexedMapOfShape()
+    uses = Counter(ids.Add(edge) for edge in explore(shape, TopAbs_EDGE))
+    return wires, Counter(uses.values())
 
 
 def check_shell(shell):

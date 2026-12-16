@@ -2,21 +2,38 @@
 
 This development example uses the integration boat from the cad-kernel runner. Run it from the runner's `kernels/cad-kernel` directory with the matching geomsolver checkout and a Python environment with NumPy, SciPy and cadquery-ocp.
 
-Build both examples, then run the complete sweep with STEP readback.
+Build both release examples, then time the native sweep from the command line.
 
 ```sh
 cargo build --release --example analytical_benchy --example trim_kernel
-OPENBLAS_NUM_THREADS=1 python3 examples/sweep_benchy.py swept.step
+export OPENBLAS_NUM_THREADS=1
+time python3 examples/sweep_benchy.py
 ```
 
-This command uses the same 192 intervals and 5e-7 mm inset alignment
-as the diagnostic commands below. It starts the tracer before importing
-the Python CAD libraries and waits for a successful exit before reading
-any trace data. Temporary files live beside the destination. A hard
-link makes the final file available only after solid validation and
-STEP readback. Choose a new filename on a filesystem supporting hard
-links. Set `CARGO_TARGET_DIR` for both commands if using a custom build
-directory.
+The default run constructs the integration boat, traces the exposure
+network, builds and sews the trimmed surfaces and validates the resulting
+OpenCascade B-rep in memory. It uses 192 intervals and the 5e-7 mm inset
+allowance described below. Python loads the CAD libraries while the tracer
+runs and consumes the temporary files only after a successful exit.
+The Python function `sweep_benchy.sweep()` returns the validated shape.
+The command reports the time through validation and temporary file
+cleanup. Shell `time` also includes Python startup and shutdown.
+
+For optional STEP export, supply a new filename. For the separate STEP
+round-trip regression, run the second command. It builds a fresh sweep
+and deletes its temporary STEP file after checking it.
+
+```sh
+python3 examples/sweep_benchy.py swept.step
+(cd examples && python3 -m unittest test_benchy_step)
+```
+
+The export command writes temporary files beside the destination and
+publishes the STEP file with a hard link only after successful native
+validation and export. Use a filesystem supporting hard links. Set
+`CARGO_TARGET_DIR` to the same absolute directory for builds and runs
+if using a custom target. The full regression needs the release tracer
+and skips when it is absent.
 
 To retain intermediate files and run the separate topology audit, use
 the individual stages instead. The diagnostic exporter also accepts
@@ -43,43 +60,45 @@ g(u,v,t) = N · (velocity(t) + angular_velocity(t) × P) = 0.
 
 The other supports are the endpoint faces and swept source edges. Rust continues contact, source-boundary and intersection curves, clips buried portions, and assigns junction and coedge identities. The network records both material visits along each shared curve. The topology audit checks the cycles at vertices, opposing coedges, holes and Euler characteristics before exchange.
 
-For STEP, the exporter evaluates the contact equations in regular parameter charts and interpolates exchange splines. Straight, oblique and turning projections handle different folds. At a self-contact pinch the two visits may require different faces. Additional cuts share vertex and edge identities. No surface mesh, voxel field or spatial welding supplies the boundary.
+To build the native B-rep, the sweep evaluates the contact equations in regular parameter charts and interpolates spline surfaces. The same surfaces feed optional STEP export. Straight, oblique and turning projections handle different folds. At a self-contact pinch the two visits may require different faces. Additional cuts share vertex and edge identities. No surface mesh, voxel field or spatial welding supplies the boundary.
 
 ## Interpreting the result
 
-The exporter also supports incomplete diagnostic inputs. A written file alone does not imply a solid. For a complete exchange, check all of the following.
+The exporter also supports incomplete diagnostic inputs. A written file alone does not imply a solid. The complete sweep enforces the following checks.
 
 * There are no skipped panels. Every paired trim passes the sampled 0.000001 mm test.
 * The exporter prints a nonempty list of shells per solid. It checks closed oriented shells and uses containment to identify cavities.
-* After STEP readback the face and wire counts, paired edge incidence and shell counts agree. OpenCascade validates the result.
+* OpenCascade validates each native solid. The face counts, wires per face and edge incidence of the sewn shape agree with the trim network.
 
 The gap checks measure consistency of the two surface traces at sampled positions. They do not bound the global Hausdorff error of the solid. Seed coverage, numerical continuation, source tolerance and STEP interpolation affect the result. Inspect the trace error counts and run independent geometry checks before relying on the model.
 
-## STEP readback and solid validation
+## STEP export and regression tests
 
-The complete sweep uses an independent OpenCascade writer process.
-As soon as shell orientation and cavity assignment are final, the
-exporter writes an OCCT binary B-rep snapshot beside the temporary
-STEP file. The worker reads the snapshot and writes STEP while the
-parent validates each original solid. This avoids concurrent access
-to mutable OCCT geometry. Allow room for the snapshot (about 51 MB
-on the integration boat) in addition to the STEP and trace files.
+The default sweep avoids the STEP writer, binary snapshot and reader.
+With a destination, an independent OpenCascade writer receives a private
+binary B-rep snapshot as soon as shell orientation and cavity assignment
+are final. It writes STEP while the parent validates the original solids.
+Allow about 51 MB for this snapshot in addition to the STEP and trace
+files for the integration boat. The diagnostic command uses an in-process
+writer. Neither command reopens the STEP file.
 
-The parent waits for both checks on the original assembly and a
-successful writer exit. It then reads the finished file with
-`STEPControl_Reader.ReadFile`, transfers its roots and performs the
-same face, wire, edge, validity and shell checks as the diagnostic
-command. Only the complete sweep overlaps the work. The individual
-diagnostic stages keep the original in-process writer.
-
-The binary round trip may renormalize analytic directions at rounding
-precision, so the STEP text can differ from the direct exporter. No
-meshing, changes to the trim curves or relaxation of the solver or
-validation tolerances are involved.
+Only the regression tests run `STEPControl_Reader.ReadFile` and transfer
+the roots. They check the imported shape with OpenCascade and compare
+face count, wires per face, edge incidence and shells per solid against
+the native result. The binary snapshot can renormalize analytic directions
+at rounding precision, so the STEP text can differ from direct export.
 
 ## Construction performance
 
-For repeatable comparisons set `OPENBLAS_NUM_THREADS=1` before running the Python example. Spline contact charts run on up to four workers. Their results are consumed in wire order to preserve the choice of the first surface used to construct a shared spatial curve. The exporter reports preparation, trim refinement, sewing through write completion, STEP parsing, reconstruction and validation. Writer time overlaps solid validation and is included in the sewing-through-write time. The Rust trace and separate topology audit are outside these times.
+For repeatable comparisons use the no-argument command with
+`OPENBLAS_NUM_THREADS=1` and the release trim library. Spline contact
+charts run on up to four workers. Their results are consumed in wire
+order to preserve the choice of the first surface used to construct each
+shared spatial curve. The construction timer covers support preparation,
+trim refinement, sewing and validation. When exporting it includes the
+overlapping writer time. The overall sweep timer also includes tracing.
+Compilation, the separate topology audit and STEP regression are outside
+the native benchmark.
 
 For a complete network the exporter builds the shared 3D lifts once and validates the assembled solid. A tentative cut at a self-contact still requires local face validation before it can be accepted. The exporter rejects a cut early when a sign change along a trim brackets an intersection and every active spline pole projects strictly between the cut endpoints. Nonnegative B-spline basis functions then place the whole bracket between those endpoints. This can change which artificial cut divides a contact sheet. The source trims remain fixed.
 
@@ -129,8 +148,8 @@ The additional displacement budget is 0.02 nm relative to the existing
 exchange chart on its parameter rectangle. See the contact chart section
 of geomsolver's `rust/cad-kernel/lean/SplineBudget.md`. The numerical check
 uses binary64 with a roundoff allowance. The analytical surface, derivative
-error and the rounding of the STEP text are outside that bound. Keep the
-shared-curve and readback checks enabled.
+error and the rounding of the STEP text are outside that bound. Run the
+STEP regression when changing these charts.
 
 ## Turning sections
 

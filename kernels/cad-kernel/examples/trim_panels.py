@@ -1,4 +1,4 @@
-"""Compile analytical trim loops into STEP shells or closed solids.
+"""Compile analytical trim loops into native shells or closed solids.
 This diagnostic exports partial results as open shells and reports missing panels.
 It checks containment on a common source chart. Winding edge
 panels and incomplete trim circuits can still require additional cuts.
@@ -16,7 +16,7 @@ from time import perf_counter
 
 import numpy as np
 from compact_chart import compact
-from step_readback import export_solid, hole_counts, validate, write_step
+from sweep_solid import assemble, solid_structure, topology_counts
 from trim_sampling import TrimSampler
 from chart_sampling import Motion
 from rotating_chart import rotate, RotatingMap
@@ -1146,7 +1146,7 @@ def join(folder, active, curves, builder, holes, cuts, cache):
           flush=True)
     return shape
 
-def main(folder, csv_path, dest, *, require_solid=False):
+def main(folder, csv_path, dest=None, *, require_solid=False):
     start = perf_counter()
     sampler = TrimSampler()
     get = read_supports(folder / 'supports.jsonl', sampler)
@@ -1333,33 +1333,48 @@ def main(folder, csv_path, dest, *, require_solid=False):
     part = join(folder,active,curves,builder,holes,cuts,cache)
     expected_wires = Counter(len(holes.get(i,[]))+1 for i in holes)
     expected_wires[1] += sum(ok.values())-len(holes)
-    if hole_counts(part) != expected_wires:
-        raise ValueError("missing inner or outer wire")
     expected = Counter(Counter(int(r["arc"]) for w in active for r in w).values())
-    structure = None
-    if complete and not sum(rejected.values()) and set(gaps)==set(traces)|set(cuts):
-        if expected!=Counter({2:len(gaps)}):
-            raise ValueError('nonmanifold swept shell')
-        if require_solid:
-            structure = export_solid(part, dest)
+    complete = complete and not any(rejected.values()) and set(gaps)==set(traces)|set(cuts)
+    if complete and expected != Counter({2:len(gaps)}):
+        raise ValueError('nonmanifold swept shell')
+    part = finish(part, expected_wires, expected, complete=complete,
+                  require_solid=require_solid, dest=dest)
+    done = perf_counter()
+    extra = ' and export' if dest is not None else ''
+    print(f'Construction{extra} {done-start:.3f}s '
+          f'(supports {supports_done-start:.3f}s, trims {trims_done-supports_done:.3f}s, '
+          f'sewing, validation{extra} {done-trims_done:.3f}s)', flush=True)
+    return part
+
+
+def finish(part, expected_wires, expected_uses, *, complete, require_solid, dest):
+    """Validate the sewn topology. Only diagnostic calls may keep open shells."""
+    if complete:
+        if require_solid and dest is not None:
+            from step_export import export_solid
+            part = export_solid(part, dest)
         else:
-            from sweep_solid import assemble, solid_structure
             part = assemble(part)
-            structure = solid_structure(part)
-        print('shells per solid',structure,flush=True)
+        print('shells per solid', solid_structure(part), flush=True)
     elif require_solid:
-        raise ValueError("incomplete sweep cannot be exported as a solid")
+        raise ValueError("incomplete sweep cannot form a solid")
     elif not BRepCheck_Analyzer(part, theIsParallel=True).IsValid():
         raise ValueError("invalid assembly of shared panels")
-    if not require_solid:
+
+    # Check the actual sewn B-rep against the trim network even when
+    # there is no exchange file. OCCT indexes reversed edges together.
+    actual_wires, actual_uses = topology_counts(part)
+    if actual_wires != expected_wires:
+        raise ValueError("sewn face or wire count differs from trim network")
+    if actual_uses != expected_uses:
+        raise ValueError("sewn edge incidence differs from trim network")
+    print('native faces', sum(actual_wires.values()), 'wires per face', actual_wires,
+          'edge uses', actual_uses, flush=True)
+    if not require_solid and dest is not None:
+        from step_export import write_step
         write_step(part, dest)
-    written = perf_counter()
-    print(f'Construction and export {written-start:.3f}s '
-          f'(supports {supports_done-start:.3f}s, trims {trims_done-supports_done:.3f}s, '
-          f'sewing, validation and write {written-trims_done:.3f}s)', flush=True)
-    validate(dest, sum(ok.values()), expected_wires, expected, structure)
-    print(f'Total with construction {perf_counter()-start:.3f}s')
+    return part
 
 
 if __name__=='__main__':
-    main(Path(sys.argv[1]),*sys.argv[2:])
+    main(Path(sys.argv[1]), *sys.argv[2:])
