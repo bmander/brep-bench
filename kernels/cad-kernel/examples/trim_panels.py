@@ -61,6 +61,56 @@ def surface(du, dv, u, v, poles, weights):
         args.append(matrix(TColStd_Array2OfReal, weights, float))
     return Geom_BSplineSurface(*args, ku, kv, mu, mv, du, dv)
 
+def edge_period(kind, data):
+    if kind in ('circle','ellipse'):
+        a,b = data[0]
+        if abs(b-a-2*np.pi)<1.e-12:
+            return b-a
+    if kind=='spline':
+        degree, knots, p, w = data
+        if (np.array_equal(p[0],p[-1]) and (not len(w) or w[0]==w[-1])
+                and knots[0]==knots[degree] and knots[-1]==knots[-1-degree]):
+            return knots[-1]-knots[0]
+    return None
+
+def trim_net(data,coord,period):
+    # Lift a closed curve to consecutive periods, then restrict
+    # the control net by knot insertion before applying the motion.
+    from scipy.interpolate import BSpline
+    degree,u,p,w=data
+    if len(w):
+        w=np.array(w)
+        p=np.c_[p*w[:,None],w]
+    p=np.asarray(p)
+    u=np.array(u)
+    low,high=min(coord),max(coord)
+    if period:
+        start=np.floor((low-u[0])/period)
+        count=int(np.ceil((high-u[-1])/period)-start)+1
+        if count>4:
+            raise ValueError("excessive winding")
+        if start!=0 or count>1:
+            p=np.concatenate([p]+[p[1:]]*(count-1))
+            u=np.concatenate(
+                [u[:degree+1]+start*period]+
+                [u[degree+1:-1]+(start+i)*period for i in range(count-1)]+
+                [u[degree+1:]+(start+count-1)*period])
+    if len(p)>20:
+        # Cut only at existing span boundaries to avoid sliver spans.
+        a=max(u[0],u[max(0,np.searchsorted(u,low)-1)])
+        b=min(u[-1],u[min(len(u)-1,np.searchsorted(u,high,side='right'))])
+        c=BSpline(u,p,degree)
+        for val in (a,b):
+            m=degree+1-np.count_nonzero(c.t==val)
+            if m>0:
+                c=c.insert_knot(val,int(m))
+        i,j=np.searchsorted(c.t,a),np.searchsorted(c.t,b,side='right')
+        u,p=c.t[i:j],c.c[i:j-degree-1]
+    if len(w):
+        w=p[:,-1]
+        p=p[:,:3]/w[:,None]
+    return degree,u,p,w
+
 def read_supports(filename):
     poses, src = [], {}
     with open(filename) as f:
@@ -72,7 +122,7 @@ def read_supports(filename):
     times, offsets, rotations, v0, omega = map(np.array, zip(*poses))
     fields = [make_interp_spline(times, a, k=9) for a in (offsets, rotations, v0, omega)]
 
-    def implicit(kind, data, params, dense):
+    def implicit(kind, data, params, dense, profile=False):
         # On each regular time branch solve g(u,v,t)=0. Keep the
         # original source knots in the exchange surface. Rigid body
         # contact separates into a spatial and a temporal 6-vector.
@@ -122,6 +172,61 @@ def read_supports(filename):
             knots = np.r_[lo,np.repeat(breaks,k),hi]
             grid = .5-.5*np.cos(np.arange(1,k+1)*np.pi/k)
             return np.r_[lo,(breaks[:-1,None]+np.outer(np.diff(breaks),grid)).ravel()],k,knots
+        if profile:
+            # If g_t changes sign, a regular contact can still be a
+            # graph in (u,t). A quadratic rational profile gives a
+            # cheap exact derivative in its remaining parameter v.
+            if kind!='spline' or dv!=2 or len(kv)!=6:
+                return None
+            lo,hi=kv[2:4]
+            c = BSpline(ku,net.c,du)
+            u,k,us = nodes(params[:,0],ku)
+            times = params[:,2]
+            n = max(3,int(np.ceil(np.ptp(times)/(.019 if dense else .042))))
+            t,l,ts = nodes(times,np.linspace(times.min(),times.max(),n+1))
+            h0,h1,h2 = c(u).transpose(1,0,2)[:,:,None,:]
+            a0,a1,a2 = c(u,nu=1).transpose(1,0,2)[:,:,None,:]
+            speed,omega = fields[2](t), fields[3](t)
+            fit = np.linalg.lstsq(np.c_[np.ones(len(params)),params[:,[0,2]]],
+                                  (params[:,1]-lo)/(hi-lo),rcond=None)[0]
+            v = (fit[0]+fit[1]*u[:,None]+fit[2]*t)[...,None]
+            def evaluate(v):
+                def quad(a,b,c):
+                    return (1-v)**2*a+2*v*(1-v)*b+v**2*c
+                def diff(a,b,c):
+                    return 2*((1-v)*(b-a)+v*(c-b))
+                h = quad(h0,h1,h2)
+                p = h[...,:3]/h[...,3:]
+                def project(a):
+                    return a[...,:3]-p*a[...,3:]
+                hu = quad(a0,a1,a2)
+                hv = diff(h0,h1,h2)
+                a,b = project(hu),project(hv)
+                dv = b/h[...,3:]
+                normal = np.cross(a,b)
+                dn = np.cross(project(diff(a0,a1,a2)),b) + np.cross(a,
+                     project(2*(h0-2*h1+h2))-dv*hv[...,3:])
+                w = speed+np.cross(omega,p)
+                def dot(x,y):
+                    return np.sum(x*y,axis=-1,keepdims=True)
+                d = dot(dn,w)+dot(normal,np.cross(omega,dv))
+                g = dot(normal,w)
+                return p,g/d,d
+            with np.errstate(invalid='ignore',divide='ignore'):
+                for _ in range(12):
+                    p,delta,d = evaluate(v)
+                    if np.max(abs(delta))<1.e-11:
+                        break
+                    v -= np.clip(delta,-.25,.25)
+                else:
+                    return None
+            if (not np.isfinite(p).all() or d.min()*d.max()<=0
+                    or v.min() < -1 or v.max()>2):
+                return None
+            world = np.einsum('utj,tjk->utk',p,fields[1](t))+fields[0](t)
+            cu = make_interp_spline(u,world,k=k,t=us)
+            ct = make_interp_spline(t,cu.c.transpose(1,0,2),k=l,t=ts)
+            return surface(k,l,us,ts,ct.c.transpose(1,0,2),[]),params[:,[0,2]]
         u,du,ku = nodes(params[:,0],ku)
         v,dv,kv = nodes(params[:,1],kv)
         uv = np.stack(np.meshgrid(u,v,indexing='ij'),axis=-1).reshape(-1,2)
@@ -200,12 +305,14 @@ def read_supports(filename):
         return s, np.column_stack((coord,t))
 
 
-    def support(label, params, dense=False):
+    def support(label, params, dense=False, profile=False):
         name, n = label[:-1].split('(')
         key = ('edge' if name == 'Edge' else 'face', int(n))
         if key not in src:
             return None
         kind, *data = src[key]
+        if profile:
+            return implicit(kind,data,params,dense,True) if name=='Face' and kind=='spline' else None
         if name == 'Face':
             return contact(kind, data, params, dense)
         if name != 'Edge':
@@ -231,7 +338,12 @@ def read_supports(filename):
             return cls(axes, *data[1:])
         # The only time dependence is the same rigid motion at every pole.
         # Interpolation here is for the STEP representation of that motion.
+        period = edge_period(kind,data)
         coord = params[:,0]
+        if period:
+            coord=np.unwrap(coord,period=period)
+            if abs(coord[-1]-coord[0])>period*.5:
+                raise ValueError("unpaired winding")
         if kind == 'line':
             (lo, hi), p = data
             degree, u, w = 1, [lo, lo, hi, hi], []
@@ -258,7 +370,7 @@ def read_supports(filename):
                 c = make_interp_spline(a, q, k=9)
                 degree, u, p, w = c.k, c.t, c.c, []
         else:
-            degree, u, p, w = data
+            degree, u, p, w = trim_net(data,coord,period)
         t = params[:,2]
         ts = np.linspace(min(t),max(t),17 if np.ptp(t)<0.35 else 41)
         motion = make_interp_spline(ts, p @ fields[1](ts) + fields[0](ts)[:,None,:], k=9)
@@ -324,7 +436,7 @@ def refine(left, right, target=5.e-7):
     return (a,t,q[:,:2]), (b,t,q[:,2:])
 
 
-def prepare(get,wire,traces,dense=False):
+def prepare(get,wire,traces,dense=False,profile=False):
     name = wire[0]['source']
     rows, args = [], []
     for row in wire:
@@ -335,8 +447,10 @@ def prepare(get,wire,traces,dense=False):
         rows.append(samples)
         args.extend([[float(q[k+side]) for k in 'uvt'] for q in samples])
     params = np.array(args)
-    s = get(name,params,dense)
+    s = get(name,params,dense,profile)
     if s is None:
+        if name.startswith('Face') and not profile:
+            return prepare(get,wire,traces,dense,True)
         raise ValueError('unsupported '+name.split('(')[0])
     if isinstance(s,tuple):
         s, coords = s
@@ -353,7 +467,9 @@ def prepare(get,wire,traces,dense=False):
             worst = max(worst, s.Value(a,b).Distance(gp_Pnt(*p)))
         if worst > 1.e-6:
             if name.startswith('Face') and not dense and worst < 1.e-2:
-                return prepare(get,wire,traces,True)
+                return prepare(get,wire,traces,True,profile)
+            if name.startswith('Face') and not profile:
+                return prepare(get,wire,traces,dense,True)
             raise ValueError('surface residual')
         if s.IsUPeriodic():
             uv[:,0] = np.unwrap(uv[:,0], period=s.UPeriod())
@@ -411,11 +527,11 @@ def source_cycles(folder, wires, traces):
     circular = defaultdict(dict)
     pending = set()
     for i,wire in wires.items():
-        if len(wire)!=1:
-            continue
         row = wire[0]
         p = traces[int(row['arc'])][0]
-        if p['kind']!='Tangent':
+        if any(q['kind']!='Tangent' or q['source1']!=p['source1'] or
+               q['source2']!=p['source2'] for q in
+               (traces[int(r['arc'])][0] for r in wire)):
             continue
         pending.add(i)
         if p['source1'].startswith('Edge') and row['source']==p['source2']:
@@ -433,19 +549,19 @@ def source_cycles(folder, wires, traces):
 def source_panel(get,group,traces):
     # All loops share a single time chart. The existing residual
     # test rejects boundaries arriving on distinct contact branches.
-    rows = [w[0] for w in group]
-    curves,error = prepare(get,rows,traces)
-    checks = {}
-    for i,row in enumerate(rows):
-        key = int(row["arc"]),int(row["side"])
-        _,_,uv = curves[key]
+    curves,error = prepare(get,[r for w in group for r in w],traces)
+    for i,wire in enumerate(group):
+        uv = np.concatenate([curves[int(r['arc']),int(r['side'])][2][
+                ::-1 if r['reversed']=='true' else 1] for r in wire])
         x,y = uv.T
         area = np.sum(x[:-1]*y[1:]-x[1:]*y[:-1])
         if area==0 or not np.array_equal(uv[0],uv[-1]):
             raise ValueError("irregular source circuit")
-        row['reversed'] = str((area>0)==(i>0)).lower()
-        checks.update(panel([row],curves))
-    return curves,error,checks
+        if (area>0)==(i>0):
+            wire.reverse()
+            for row in wire:
+                row['reversed'] = str(row['reversed']!='true').lower()
+    return curves,error
 
 def join(folder, active, curves, builder, holes):
     # Share topological vertices and edges strictly by solver ID.
@@ -465,6 +581,39 @@ def join(folder, active, curves, builder, holes):
     for index,wire in enumerate(active):
         for row in wire:
             owners[int(row['arc'])].append((index,row))
+    # Propagate a change in ring orientation to its neighbours.
+    # Outer and inner wires of a common face flip together.
+    adjacency = defaultdict(list)
+    for i,inner in holes.items():
+        for j in inner:
+            adjacency[i].append((j,False))
+            adjacency[j].append((i,False))
+    for pairs in owners.values():
+        if len(pairs)==2:
+            (i,r),(j,t)=pairs
+            same = r['reversed']==t['reversed']
+            adjacency[i].append((j,same))
+            adjacency[j].append((i,same))
+    flips = {}
+    for i in range(len(active)):
+        if i in flips:
+            continue
+        flips[i]=False
+        stack=[i]
+        while stack:
+            k=stack.pop()
+            for j,same in adjacency[k]:
+                flip = flips[k]^same
+                if j not in flips:
+                    flips[j]=flip
+                    stack.append(j)
+                elif flip!=flips[j]:
+                    raise ValueError('inconsistent edge orientation')
+    for i,flip in flips.items():
+        if flip:
+            active[i].reverse()
+            for r in active[i]:
+                r['reversed'] = str(r['reversed']!='true').lower()
     edges = {}
     for i,pairs in owners.items():
         edge = TopoDS_Edge()
@@ -492,9 +641,11 @@ def join(folder, active, curves, builder, holes):
             raise ValueError('failed to lift shared edge')
         edges[i] = edge
     nb = defaultdict(list)
+    parent = {j:i for i,inner in holes.items() for j in inner}
     for pairs in owners.values():
         if len(pairs)==2:
             (i,_),(j,_)=pairs
+            i,j=parent.get(i,i),parent.get(j,j)
             nb[i].append(j)
             nb[j].append(i)
     faces = {}
@@ -580,22 +731,18 @@ def main(folder, csv_path, dest):
     curves, prepared = {}, []
     groups,pending = source_cycles(folder,wires,traces)
     holes = {}
+    grouped = []
     for group in groups:
         rings = [wires[i] for i in group]
         try:
-            sub,error,paired = source_panel(get,rings,traces)
+            sub,error = source_panel(get,rings,traces)
         except ValueError as exc:
             rejected[str(exc)] += len(group)
         else:
-            gap = max(gap,error)
             curves.update(sub)
-            checks.update(paired)
-            ok['Face'] += 1
-            holes[len(active)] = list(range(len(active)+1,len(active)+len(group)))
-            active.extend(rings)
+            grouped.append((rings,error))
         pending.difference_update(group)
     rejected['unpaired cycles'] += len(pending)
-    print('source panels', len(holes),'holes',sum(map(len,holes.values())),flush=True)
     for i,wire in wires.items():
         if i in pending or any(i in g for g in groups):
             continue
@@ -606,10 +753,70 @@ def main(folder, csv_path, dest):
             curves.update(sub)
         except ValueError as exc:
             rejected[str(exc)] += 1
+    original = curves.copy()
+    def pair(i):
+        if (i,0) in curves and (i,1) in curves:
+            left, right = original[i,0],original[i,1]
+            arc = traces[i]
+            first = arc[0]
+            if (first['kind']=='Crossing' and first['source1'].startswith('Edge')
+                    and first['source1']==first['source2']
+                    and all(p['t1']==p['t2'] and p['u1']==p['u2']
+                            for p in (first,arc[-1]))):
+                # Chord distance is quadratic in either source parameter
+                # at an ordinary pinch. Use a common square-root parameter
+                # at both ends to keep the two inverse branches regular.
+                s,t,uv = left
+                left = s, np.arccos(np.clip(1-2*t/t[-1],-1,1))*t[-1]/np.pi, uv
+            curves[i,0],curves[i,1] = refine(left,right)
     for i,side in curves:
-        if not side and (i,1) in curves:
-            curves[i,0],curves[i,1] = refine(curves[i,0],curves[i,1])
-    for wire,error in prepared:
+        if not side:
+            pair(i)
+    # Smooth joins can agree at the supplied stations while the
+    # time interpolation between them still needs refinement.
+    retry = set()
+    for (i,k),(s,t,uv) in curves.items():
+        if k or (i,1) not in curves or traces[i][0]['kind']!='Smooth':
+            continue
+        b,_,other = curves[i,1]
+        probe = (t[:-1,None]+np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
+        x,y = make_interp_spline(t,np.c_[uv,other],k=min(3,len(t)-1))(probe).reshape(-1,2,2).transpose(1,0,2)
+        if any(s.Value(*u).Distance(b.Value(*v))>1.e-6 for u,v in zip(x,y)):
+            retry.update([(i,0),(i,1)])
+    changed = set()
+    for j,(wire,_) in enumerate(prepared):
+        if not any((int(r['arc']),int(r['side'])) in retry for r in wire):
+            continue
+        try:
+            sub,error = prepare(get,wire,traces,True)
+        except ValueError:
+            continue
+        prepared[j] = (wire,error)
+        original.update(sub)
+        curves.update(sub)
+        changed.update(i for i,_ in sub)
+    for i in changed:
+        pair(i)
+    for rings,error in grouped:
+        try:
+            paired = {k:v for ring in rings for k,v in panel(ring,curves).items()}
+        except ValueError as exc:
+            rejected[str(exc)] += len(rings)
+            continue
+        gap = max(gap,error)
+        checks.update(paired)
+        ok['Face'] += 1
+        holes[len(active)] = list(range(len(active)+1,len(active)+len(rings)))
+        active.extend(rings)
+    print('source panels', len(holes),'holes',sum(map(len,holes.values())),flush=True)
+    # Put complex knot nets first. OCCT uses the first pcurve for
+    # lifting a shared edge. The simpler neighbour is less sensitive
+    # to a new projection on STEP import.
+    def complexity(item):
+        r = item[0][0]
+        s = curves[int(r['arc']),int(r['side'])][0]
+        return s.NbUPoles()*s.NbVPoles() if hasattr(s,'NbUPoles') else 0
+    for wire,error in sorted(prepared,key=complexity,reverse=True):
         name = wire[0]['source']
         try:
             paired = panel(wire,curves)

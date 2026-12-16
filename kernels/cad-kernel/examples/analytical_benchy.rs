@@ -1,4 +1,4 @@
-//! cargo run --release --example analytical_benchy -- [search_intervals] [view.ppm|-] [topology_dir]
+//! cargo run --release --example analytical_benchy -- [search_intervals] [view.ppm|-] [topology_dir] [source_uncertainty_mm]
 //! Use "sections" instead of the view filename for interactive queries.
 //! Read x y z dx dy dz, one line per query, on standard input.
 //! Analytical sweep probe. Uses the integration boat without modifying
@@ -47,7 +47,12 @@ fn main() -> Result<(), String> {
     }
     let n = std::env::args().nth(1).map_or(192, |x| x.parse().unwrap());
     let start = Instant::now();
-    let env = Envelope::new(&b, &path, [0., 1.], n)?;
+    let allowance = std::env::args()
+        .nth(4)
+        .map_or(Ok(0.), |s| s.parse::<f64>())
+        .map_err(|e| e.to_string())?;
+    let env = Envelope::new(&b, &path, [0., 1.], n)?.with_source_uncertainty(allowance)?;
+    eprintln!("Source uncertainty allowance {allowance:e} mm");
     eprintln!(
         "Indexed in {:?}, total {:?}",
         start.elapsed(),
@@ -326,6 +331,7 @@ fn trace(env: &Envelope, seeds: &[[Hit; 2]]) -> Result<(), String> {
         }
     }
     let net = recover(env, &mut paths, &mut failed)?;
+    let net = env.split_circuits(&mut paths, net)?;
     if let Some(dir) = std::env::args().nth(3) {
         export_topology(&net, &dir).map_err(|e| e.to_string())?;
     }
