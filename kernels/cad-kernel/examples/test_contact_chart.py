@@ -93,6 +93,21 @@ class ContactChart(unittest.TestCase):
         samples = chart([[0.,.34],[1.,.34]])
         np.testing.assert_allclose(samples[:,1],[.32,.7],atol=1.e-10,rtol=0.)
 
+    def test_multispan_cubic_profile(self):
+        # Elevate the original polynomial to degree three and insert
+        # a knot. Both sides still satisfy g=2(t-v).
+        from scipy.interpolate import BSpline
+        c = BSpline([0.]*4+[1.]*4,[[0.,0.],[1/3,0.],[2/3,1/3],[1.,1.]],3)
+        c = c.insert_knot(.4)
+        poles = [[[u,v,h] for v,h in c.c] for u in (0.,1.)]
+        data = [1,3,self.data[2],c.t.tolist(),poles,[]]
+        u,v,t = self.samples.T
+        gradient = equations(profile(data,self.samples),u,data[3],self.fields,np.ones(3))
+        _,g,gv,gt = gradient(v[:,None],t[:,None]+.05)
+        np.testing.assert_allclose(g,.1,atol=1.e-12)
+        np.testing.assert_allclose(gv,-2.,atol=1.e-12)
+        np.testing.assert_allclose(gt,2.,atol=1.e-12)
+
     def test_rational_profile_derivatives(self):
         self.data[-1] = [[1.,.75,1.],[1.,.9,1.]]
         c = profile(self.data,self.samples)

@@ -5,6 +5,8 @@ from scipy.interpolate import BSpline, make_interp_spline
 
 def profile(data, params):
     du, dv, ku, kv, poles, weights = data
+    if dv==3 and not len(weights):
+        return BSpline(ku,np.asarray(poles),du)
     if dv != 2 or len(kv) != 6:
         return None
     p = np.asarray(poles)
@@ -27,7 +29,35 @@ def profile(data, params):
     return c
 
 
+def polynomial_profile(c,u,kv,fields,size):
+    # At fixed longitudinal coordinates the spline basis in v
+    # is shared by position and its longitudinal derivative. The
+    # contact normal differentiates by the product rule.
+    h,hu = c(u),c(u,1)
+    basis = BSpline(kv,np.eye(h.shape[1]),len(kv)-h.shape[1]-1)
+
+    def dot(x,y):
+        return (x*y).sum(-1)
+
+    def evaluate(v,t):
+        def mix(d):
+            return np.einsum('ijk,ikl->ijl',basis(v,d),h)
+        p,b = mix(0),mix(1)
+        a = np.einsum('ijk,ikl->ijl',basis(v),hu)
+        ab = np.einsum('ijk,ikl->ijl',basis(v,1),hu)
+        n = np.cross(a,b)
+        dn = np.cross(ab,b)+np.cross(a,mix(2))
+        w,wr = fields[2](t),fields[3](t)
+        speed = w+np.cross(wr,p)
+        gt = dot(n,fields[2](t,1)+np.cross(fields[3](t,1),p))
+        gv = dot(dn,speed)+dot(n,np.cross(wr,b))
+        return p,dot(n,speed),gv*size[1],gt*size[2]
+    return evaluate
+
+
 def equations(c, u, kv, fields, size):
+    if c.c.shape[-1]==3:
+        return polynomial_profile(c,u,kv,fields,size)
     # Precompute the coefficients in the profile parameter. For
     # homogeneous position (H,W), a scaled normal is
     # W Hu x Hv + Wu Hv x H + Wv H x Hu. The moving part of the
@@ -133,6 +163,13 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, sp
     if spans>4:
         k,ns = (10,15) if dense else (9,12)
 
+    # Internal knots of a cubic profile cross oblique chart lines.
+    # Refine both coordinates to resolve changes in the derivative
+    # of the normal. Preserve every longitudinal break exactly.
+    cubic = c.c.shape[-1]==3
+    if cubic:
+        k,ns = 10,60
+
     def nodes(lo,hi,interior):
         br = np.unique([lo,*[v for v in interior if lo+1.e-9<v<hi-1.e-9],hi])
         knots = np.r_[lo,np.repeat(br,k),hi]
@@ -145,13 +182,14 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, sp
     # station discrepancies. The trim remains on the original circuit.
     pad = 1.e-5
     ui = c.t[c.k+1:-c.k-1]
-    if len(ui)<6:
+    if len(ui)<6 or cubic:
         # Subdivide the actual knot spans. A uniform partition over the
         # complete range can introduce near-duplicate interior knots,
         # which become identical when STEP rounds their coordinates.
         lo,hi = min(params[:,0]),max(params[:,0])
         breaks = np.unique([lo,*[v for v in ui if lo+1.e-8<v<hi-1.e-8],hi])
-        ui = np.concatenate([np.linspace(l,r,int(np.ceil(8*(r-l)/(hi-lo)))+1)
+        subdivisions = 38 if cubic else 8
+        ui = np.concatenate([np.linspace(l,r,int(np.ceil(subdivisions*(r-l)/(hi-lo)))+1)
                              for l,r in zip(breaks,breaks[1:])])
     if curved:
         extra = origin[0]+size[0]*lower.t[4:-4]
@@ -169,7 +207,7 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, sp
     u,us = nodes(min(params[:,0])-pad,max(params[:,0])+pad,ui)
     lo,hi = min(s)-pad,max(s)+pad
     interior = np.linspace(lo,hi,ns+1)
-    if curved:
+    if curved and not cubic:
         interior = lo+(hi-lo)*(.5-.5*np.cos(np.linspace(0,np.pi,ns+1)))
     if spans>4:
         # The determinant can turn quickly at a narrow strip end.
@@ -268,6 +306,8 @@ def oblique(data, params, fields, dense):
     # If necessary rotate within the admissible angular interval.
     directions = [(0,1.,False),(-.2,0.,False),(.2,0.,False),(0,0.,False),
                   (.2,0.,True),(0.,0.,True),(-.2,0.,True)]
+    if c.c.shape[-1]==3:
+        directions = [(.1,0.,True),(0.,0.,True),(-.1,0.,True)]
     for addition,shear,curved in directions:
         direction = angle+addition*(gap.max()-np.pi)
         chart = project(c,params,fields,dense,kv,origin,size,direction,shear,curved)
@@ -276,7 +316,7 @@ def oblique(data, params, fields, dense):
     # For a profile with a short transition between narrow and
     # wide portions, allow a strip break per source knot.
     spans = len(np.unique(data[2]))
-    if spans>4:
+    if spans>4 and c.c.shape[-1]!=3:
         return project(c,params,fields,dense,kv,origin,size,
                        angle+.2*(gap.max()-np.pi),0.,True,spans)
     return None
