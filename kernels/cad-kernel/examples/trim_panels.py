@@ -13,12 +13,12 @@ from pathlib import Path
 
 import numpy as np
 from scipy.interpolate import make_interp_spline
-from OCP.BRep import BRep_Builder
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
                                 BRepBuilderAPI_MakeWire)
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepLib import BRepLib
-from OCP.Geom import (Geom_BSplineSurface, Geom_Plane, Geom_CylindricalSurface,
+from OCP.Geom import (Geom_BSplineCurve, Geom_BSplineSurface, Geom_Plane, Geom_CylindricalSurface,
                       Geom_ConicalSurface, Geom_SphericalSurface, Geom_ToroidalSurface)
 from OCP.Geom2d import Geom2d_BSplineCurve
 from OCP.gp import gp_Vec, gp_Ax3, gp_Dir, gp_Pnt, gp_Pnt2d
@@ -310,11 +310,23 @@ def read_supports(filename):
             _, direction,_ = radial(t,coord)
             sign = np.sign(np.sum(direction*known, axis=-1))
             if sign[0]==0 or not np.all(sign==sign[0]):
-                return None
-            q,d,a = radial(ts,u[:,None])
-            if np.max(abs(a))>=1:
-                return None
-            pts = o + u[:,None,None]*cs*z + (data[1]+sn*u[:,None,None])*(q+sign[0]*d)
+                # At zero transverse speed the radial branches meet.
+                # Contact is affine in the generatrix parameter, so
+                # use angle and time when this other chart is regular.
+                coord = np.unwrap(uv[:,0])
+                u = axis(coord)
+                n = np.outer(np.cos(u),x) + np.outer(np.sin(u),y)
+                slope = n @ np.cross(omega,z).T
+                if slope.min() <= 0 <= slope.max():
+                    return None
+                w = velocity(ts)
+                v = (sn*(w@z)-cs*(n@w.T))/slope - sn*data[1]
+                pts = o + v[...,None]*cs*z + (data[1]+sn*v[...,None])*n[:,None]
+            else:
+                q,d,a = radial(ts,u[:,None])
+                if np.max(abs(a))>=1:
+                    return None
+                pts = o + u[:,None,None]*cs*z + (data[1]+sn*u[:,None,None])*(q+sign[0]*d)
             degree = 9
         else:
             return None
@@ -659,7 +671,51 @@ def source_panel(get,group,traces):
                 row['reversed'] = str(row['reversed']!='true').lower()
     return curves,error
 
-def join(folder, active, curves, builder, holes):
+def split_pinch(wire, curves, index):
+    # Two successive uses of one self-intersection on a nonperiodic
+    # sheet cannot be exported as an ordinary seam. Divide the chart
+    # at the pinch, retaining the two distinct pcurves on its support.
+    def key(row):
+        return int(row['arc']),int(row['side'])
+    def start(row):
+        return curves[key(row)][2][-1 if row['reversed']=='true' else 0]
+    def area(ring):
+        x,y = ring_coordinates(ring,curves).T
+        return np.sum(x[:-1]*y[1:] - x[1:]*y[:-1])
+    for j,row in enumerate(wire):
+        prev = wire[j-1]
+        if row['arc']!=prev['arc'] or row['reversed']==prev['reversed']:
+            continue
+        ordered = wire[j:]+wire[:j]
+        s = curves[key(row)][0]
+        for k in sorted(range(2,len(wire)-1),key=lambda k:np.linalg.norm(start(ordered[k])-start(row))):
+            first,last = start(row),start(ordered[k])
+            if np.array_equal(first,last):
+                continue
+            def cut(side):
+                return dict(source=row['source'],arc=str(index),side=str(side),
+                            reversed='true' if side==0 else 'false')
+            rings = ordered[:k]+[cut(0)],ordered[k:]+[cut(1)]
+            for side in range(2):
+                curves[index,side] = s,np.array([0.,1.]),np.array([first,last])
+            try:
+                if area(rings[0])*area(rings[1])>0:
+                    checks = {a:b for ring in rings for a,b in panel(ring,curves).items()}
+                    # OCCT keys pcurves by surface identity. Keep the
+                    # two branches on separate copies of this surface.
+                    other = s.Copy()
+                    for use in rings[1]:
+                        _,t,p = curves[key(use)]
+                        curves[key(use)] = other,t,p
+                    return rings,checks,(row,ordered[k])
+            except ValueError:
+                pass
+            for side in range(2):
+                del curves[index,side]
+    return None
+
+
+def join(folder, active, curves, builder, holes, cuts):
     # Share topological vertices and edges strictly by solver ID.
     # eps is the exchange tolerance in mm, never a weld radius.
     vertices = {}
@@ -673,6 +729,9 @@ def join(folder, active, curves, builder, holes):
                 builder.MakeVertex(vertex,gp_Pnt(*(float(r[k]) for k in 'xyz')),eps)
                 vertices[i] = vertex
             ends[int(r['arc']), r['last']=='true'] = i
+    for index,rows in cuts.items():
+        for last,r in enumerate(rows):
+            ends[index,bool(last)] = ends[int(r['arc']),r['reversed']=='true']
     owners = defaultdict(list)
     for index,wire in enumerate(active):
         for row in wire:
@@ -735,6 +794,19 @@ def join(folder, active, curves, builder, holes):
             builder.Add(edge,vertex.Oriented(orientation))
         if not BRepLib.BuildCurves3d_s(edge,1.e-7):
             raise ValueError('failed to lift shared edge')
+        # A STEP reader can trim a lift back to the nearest point to
+        # its vertex, then insert a degenerate edge to cover the gap.
+        # Interpolate the actual junctions on clamped exchange curves.
+        # The endpoint basis functions are nonnegative and sum to at
+        # most one. The displacement cannot exceed the larger change.
+        lift = BRep_Tool.Curve_s(edge,0.,0.)
+        if (isinstance(lift, Geom_BSplineCurve) and not lift.IsPeriodic()
+                and lift.FirstParameter()==t[0] and lift.LastParameter()==t[-1]):
+            for last,k,pole in [(False,1,1),(True,lift.NbKnots(),lift.NbPoles())]:
+                point = BRep_Tool.Pnt_s(vertices[ends[i,last]])
+                delta = point.Distance(lift.Pole(pole))
+                if lift.Multiplicity(k)==lift.Degree()+1 and 1.e-8<delta<=eps:
+                    lift.SetPole(pole,point)
         edges[i] = edge
     nb = defaultdict(list)
     parent = {j:i for i,inner in holes.items() for j in inner}
@@ -863,12 +935,12 @@ def main(folder, csv_path, dest):
             left, right = original[i,0],original[i,1]
             arc = traces[i]
             first = arc[0]
-            if (first['kind']=='Crossing' and first['source1'].startswith('Edge')
+            if (first['kind']=='Crossing' and first['source1'].startswith(('Edge','Face'))
                     and first['source1']==first['source2']):
                 # Chord distance is quadratic in either source parameter
                 # at an ordinary pinch. Reparameterize both inverse
                 # branches together so each stays regular up to the tip.
-                start,end = [p['t1']==p['t2'] and p['u1']==p['u2']
+                start,end = [p['t1']==p['t2'] and p['u1']==p['u2'] and p['v1']==p['v2']
                              for p in (first,arc[-1])]
                 s,t,uv = left
                 length = t[-1]
@@ -927,16 +999,23 @@ def main(folder, csv_path, dest):
         r = item[0][0]
         s = curves[int(r['arc']),int(r['side'])][0]
         return s.NbUPoles()*s.NbVPoles() if hasattr(s,'NbUPoles') else 0
+    cuts = {}
+    next_id = max(traces)+1
     for wire,error in sorted(prepared,key=complexity,reverse=True):
         name = wire[0]['source']
         try:
             paired = panel(wire,curves)
+            rings = [wire]
         except ValueError as exc:
-            rejected[str(exc)] += 1
-            continue
+            split = split_pinch(wire,curves,next_id) if str(exc)=='open wire' else None
+            if split is None:
+                rejected[str(exc)] += 1
+                continue
+            rings,paired,cuts[next_id] = split
+            next_id += 1
         gap = max(gap,error)
-        ok[name.split('(')[0]] += 1
-        active.append(wire)
+        ok[name.split('(')[0]] += len(rings)
+        active.extend(rings)
         checks.update(paired)
     print('panels', ok, 'max station residual', gap, 'skipped', rejected,flush=True)
     gaps = {i:np.linalg.norm(pts-checks[i,1],axis=1).max()
@@ -947,7 +1026,7 @@ def main(folder, csv_path, dest):
               "within 1e-6",sum(d<=1.e-6 for d in gaps.values()),flush=True)
     if not active or max(gaps.values(),default=0.)>1.e-6:
         raise ValueError("no panels or unresolved shared trim")
-    part = join(folder,active,curves,builder,holes)
+    part = join(folder,active,curves,builder,holes,cuts)
     expected_wires = Counter(len(holes.get(i,[]))+1 for i in holes)
     expected_wires[1] += sum(ok.values())-len(holes)
     if hole_counts(part) != expected_wires:
