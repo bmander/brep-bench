@@ -34,3 +34,11 @@ The exporter also supports incomplete diagnostic inputs. A written file alone do
 * After STEP readback the face and wire counts, paired edge incidence and shell counts agree. OpenCascade validates the result.
 
 The gap checks measure consistency of the two surface traces at sampled positions. They do not bound the global Hausdorff error of the solid. Seed coverage, numerical continuation, source tolerance and STEP interpolation affect the result. Inspect the trace error counts and run independent geometry checks before relying on the model.
+
+## Construction performance
+
+For repeatable comparisons set `OPENBLAS_NUM_THREADS=1` before running the Python example. Spline contact charts run on up to four workers. Their results are consumed in wire order to preserve the choice of the first surface used to construct a shared spatial curve. The exporter reports separate times for preparation, trim refinement and cutting, sewing and validation, STEP writing, and STEP readback. The Rust trace and separate topology audit are outside these times.
+
+For a complete network the exporter builds the shared 3D lifts once and validates the assembled solid. A tentative cut at a self-contact still requires local face validation before it can be accepted. The exporter rejects a cut early when a sign change along a trim brackets an intersection and every active spline pole projects strictly between the cut endpoints. Nonnegative B-spline basis functions then place the whole bracket between those endpoints. This can change which artificial cut divides a contact sheet. The source trims remain fixed.
+
+Each shell pair uses a full OpenCascade classification for the first witness. For additional interior witnesses the exporter tests the nearest face along opposite rays, visiting conservative face boxes nearest first. Both crossings must be transverse exits through face interiors. Ambiguous queries fall back to the solid classifier. This check still assumes that the trim arrangement has resolved all shell intersections.

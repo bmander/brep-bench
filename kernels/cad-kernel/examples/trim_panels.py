@@ -7,9 +7,12 @@ Requires cadquery-ocp, numpy and scipy.
 """
 import csv
 import json
+import os
 import sys
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 from rotating_chart import rotate, RotatingMap
@@ -434,6 +437,8 @@ def read_supports(filename):
             w = np.repeat(np.array(w)[:, None], len(motion.c), axis=1)
         return surface(degree, motion.k, u, motion.t*time_scale, poles, w), np.c_[coord,t*time_scale]
     support.mappings = {}
+    support.spline_contacts = {f'Face({i})' for (category,i),data in src.items()
+                               if category=='face' and data[0]=='spline'}
     return support
 
 def rotating_stations(left,right,arc,mappings,cap):
@@ -675,8 +680,9 @@ def prepare(get,wire,traces,dense=False,profile=False):
         curves[int(row["arc"]),int(row["side"])] = (s,t,uv)
     return curves,worst
 
-def panel(wire,curves,lift_tol=1.e-7):
-    # Check each bounded face independently before using it in a shell.
+def panel(wire,curves,lift_tol=1.e-7,*,check_face=True):
+    # Check connectivity and paired samples even when full geometric
+    # validation is deferred to the solid with shared spatial edges.
     builder = BRepBuilderAPI_MakeWire()
     edge_checks = {}
     for row in wire:
@@ -705,6 +711,8 @@ def panel(wire,curves,lift_tol=1.e-7):
     w = builder.Wire()
     if not w.Closed():
         raise ValueError('open wire')
+    if not check_face:
+        return edge_checks
     face = BRepBuilderAPI_MakeFace(s,w,True).Face()
     if not BRepLib.BuildCurves3d_s(face, lift_tol):
         raise ValueError('3D lift')
@@ -825,6 +833,37 @@ def cut_support(surface,ring,curves):
     return surface
 
 
+def crosses_trim(first, last, curves):
+    """Screen a proposed straight cut against the actual UV splines.
+
+    The signed distance to the line is a scalar spline in the same basis.
+    A sign change brackets a crossing. Reject only if the entire bracket
+    projects strictly inside the segment, using the convex hull of the
+    active poles. Ambiguous contacts still get full OCCT validation.
+    """
+    delta = last-first
+    length = np.linalg.norm(delta)
+    if length<=1.e-10:
+        return False
+    along = delta/length
+    normal = np.array([-along[1],along[0]])
+    for _,t,uv in curves:
+        offset = uv-first
+        height = offset@normal
+        crosses = (((height[1:] > 1.e-10) & (height[:-1] < -1.e-10)) |
+                   ((height[1:] < -1.e-10) & (height[:-1] > 1.e-10)))
+        if not crosses.any():
+            continue
+        # Interpolation knots form a subset of the input stations.
+        spline = make_interp_spline(t,uv,k=min(3,len(t)-1))
+        spans = np.searchsorted(spline.t,t[:-1][crosses],side='right')-1
+        projection = (spline.c-first)@along
+        active = projection[spans[:,None]-np.arange(spline.k+1)]
+        if ((active>1.e-10) & (active<length-1.e-10)).all(1).any():
+            return True
+    return False
+
+
 def split_pinch(wire, curves, index):
     # Two successive uses of one self-intersection on a nonperiodic
     # sheet cannot be exported as an ordinary seam. Divide the chart
@@ -859,6 +898,8 @@ def split_pinch(wire, curves, index):
                 for side in range(2):
                     trial[index,side] = sheet,np.array([0.,1.]),np.array([first,last])
                 if area(left,trial)*area(right,trial)<=0:
+                    continue
+                if crosses_trim(first,last,(local[key(r)] for r in wire)):
                     continue
                 try:
                     # Check simple children first to reject cuts crossing
@@ -1054,8 +1095,6 @@ def join(folder, active, curves, builder, holes, cuts):
                 stack.extend(nb[i])
         sizes.append(size)
         builder.Add(shape,shell)
-    if not BRepCheck_Analyzer(shape).IsValid():
-        raise ValueError("invalid assembly of shared panels")
     print('sewn shells',len(sizes),'largest',sorted(sizes,reverse=True)[:8],
           flush=True)
     return shape
@@ -1074,6 +1113,7 @@ def hole_counts(part):
     return loops
 
 def main(folder, csv_path, dest):
+    start = perf_counter()
     get = read_supports(folder / 'supports.jsonl')
     wires, traces = defaultdict(list), defaultdict(list)
     complete = True
@@ -1106,16 +1146,22 @@ def main(folder, csv_path, dest):
             grouped.append((rings,error))
         pending.difference_update(group)
     rejected['unpaired cycles'] += len(pending)
-    for i,wire in wires.items():
-        if i in pending or any(i in g for g in groups):
-            continue
-        name = wire[0]['source']
-        try:
-            sub,error = prepare(get,wire,traces)
-            prepared.append((wire,error))
-            curves.update(sub)
-        except ValueError as exc:
-            rejected[str(exc)] += 1
+    # Large tensor contact solves spend most of their time in independent
+    # NumPy/SciPy kernels. Only schedule those solves. Collect in wire
+    # order so the choice of STEP lift and all cut IDs stay deterministic.
+    skip = pending.union(*groups)
+    todo = [(i,wire) for i,wire in wires.items() if i not in skip]
+    with ThreadPoolExecutor(max_workers=min(4,os.cpu_count() or 1)) as pool:
+        tasks = {i:pool.submit(prepare,get,wire,traces) for i,wire in todo
+                 if wire[0]['source'] in get.spline_contacts}
+        for i,wire in todo:
+            try:
+                sub,error = tasks[i].result() if i in tasks else prepare(get,wire,traces)
+                prepared.append((wire,error))
+                curves.update(sub)
+            except ValueError as exc:
+                rejected[str(exc)] += 1
+    supports_done = perf_counter()
     original = curves.copy()
     def pair(i):
         if (i,0) in curves and (i,1) in curves:
@@ -1178,9 +1224,15 @@ def main(folder, csv_path, dest):
         changed.update(i for i,_ in sub)
     for i in changed:
         pair(i)
+    # The diagnostic mode isolates invalid panels for an incomplete
+    # network. A complete network is checked with the actual shared
+    # lifts in assemble(). Pinch candidates always need local validation
+    # during the recursive search because that decides which cuts to use.
+    check_faces = (not complete or any(rejected.values())
+                   or len(curves) != 2*len(traces))
     for rings,error in grouped:
         try:
-            paired = {k:v for ring in rings for k,v in panel(ring,curves).items()}
+            paired = {k:v for ring in rings for k,v in panel(ring,curves,check_face=check_faces).items()}
         except ValueError as exc:
             rejected[str(exc)] += len(rings)
             continue
@@ -1202,7 +1254,7 @@ def main(folder, csv_path, dest):
     for wire,error in sorted(prepared,key=complexity,reverse=True):
         name = wire[0]['source']
         try:
-            paired = panel(wire,curves)
+            paired = panel(wire,curves,check_face=check_faces)
             rings = [wire]
         except ValueError as exc:
             split = split_pinch(wire,curves,next_id) if str(exc)=='open wire' else None
@@ -1225,6 +1277,7 @@ def main(folder, csv_path, dest):
               "within 1e-6",sum(d<=1.e-6 for d in gaps.values()),flush=True)
     if not active or max(gaps.values(),default=0.)>1.e-6:
         raise ValueError("no panels or unresolved shared trim")
+    trims_done = perf_counter()
     part = join(folder,active,curves,builder,holes,cuts)
     expected_wires = Counter(len(holes.get(i,[]))+1 for i in holes)
     expected_wires[1] += sum(ok.values())-len(holes)
@@ -1239,10 +1292,17 @@ def main(folder, csv_path, dest):
         part = assemble(part)
         structure = solid_structure(part)
         print('shells per solid',structure,flush=True)
+    elif not BRepCheck_Analyzer(part, theIsParallel=True).IsValid():
+        raise ValueError("invalid assembly of shared panels")
+    built = perf_counter()
+    print(f'Construction {built-start:.3f}s '
+          f'(supports {supports_done-start:.3f}s, trims {trims_done-supports_done:.3f}s, '
+          f'sewing and validation {built-trims_done:.3f}s)', flush=True)
     writer = STEPControl_Writer()
     if (writer.Transfer(part,STEPControl_AsIs)!=IFSelect_RetDone or
             writer.Write(dest)!=IFSelect_RetDone):
         raise ValueError("STEP transfer failed")
+    written = perf_counter()
     reader = STEPControl_Reader()
     if reader.ReadFile(dest)!=IFSelect_RetDone or not reader.TransferRoots():
         raise ValueError("STEP import failed")
@@ -1255,7 +1315,7 @@ def main(folder, csv_path, dest):
     if hole_counts(result) != expected_wires:
         raise ValueError("STEP readback changed the wire count per face")
     print("wires per face", expected_wires)
-    valid = BRepCheck_Analyzer(result).IsValid()
+    valid = BRepCheck_Analyzer(result, theIsParallel=True).IsValid()
     print('faces after STEP import',count,'valid',valid)
     exp = TopExp_Explorer(result,TopAbs_EDGE)
     ids = TopTools_IndexedMapOfShape()
@@ -1268,6 +1328,10 @@ def main(folder, csv_path, dest):
         raise ValueError("STEP readback changed solid or cavity count")
     if count!=sum(ok.values()) or not valid or Counter(counts.values())!=expected:
         raise ValueError("STEP readback changed panel count, validity or incidence")
+    done = perf_counter()
+    print(f'STEP write {written-built:.3f}s, read and validate {done-written:.3f}s, '
+          f'total with construction {done-start:.3f}s')
+
 
 if __name__=='__main__':
     main(Path(sys.argv[1]),*sys.argv[2:])
