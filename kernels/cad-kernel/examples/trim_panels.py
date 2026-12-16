@@ -468,7 +468,7 @@ def rotating_stations(left,right,arc,mappings,cap):
         x,y = point(a,0,u),point(b,1,v)
     ids = np.searchsorted(times,t)
     x[ids],y[ids] = u,v
-    return times,np.c_[x,y],True,kind=='Smooth'
+    return times,np.c_[x,y],True,kind in ('Smooth','Cap','Tangent')
 
 
 def material_stations(left,right,arc,mappings):
@@ -548,7 +548,7 @@ def refine(left, right, target=5.e-7, material=None):
             if np.linalg.norm(step)>limit*2:
                 step = np.linalg.lstsq(jac/lengths, err, rcond=.1)[0]
             x = x-step/lengths
-        return nearest if smooth else (x if k<9 else start)
+        return nearest if material is not None else (x if k<9 else start)
 
     if material is not None:
         t,q,crossing,_ = material
@@ -831,43 +831,72 @@ def split_pinch(wire, curves, index):
     # at the pinch, retaining the two distinct pcurves on its support.
     def key(row):
         return int(row['arc']),int(row['side'])
-    def start(row):
-        return curves[key(row)][2][-1 if row['reversed']=='true' else 0]
-    def area(ring):
-        x,y = ring_coordinates(ring,curves).T
+    def area(ring,local):
+        x,y = ring_coordinates(ring,local).T
         return np.sum(x[:-1]*y[1:] - x[1:]*y[:-1])
-    for j,row in enumerate(wire):
-        prev = wire[j-1]
-        if row['arc']!=prev['arc'] or row['reversed']==prev['reversed']:
-            continue
-        ordered = wire[j:]+wire[:j]
-        s = curves[key(row)][0]
-        for k in sorted(range(2,len(wire)-1),key=lambda k:np.linalg.norm(start(ordered[k])-start(row))):
-            first,last = start(row),start(ordered[k])
-            if np.array_equal(first,last):
+    def divide(wire, index, local):
+        # Work on a local set of coedges so a failed second cut
+        # cannot leave the first one attached to a different patch.
+        for j,row in enumerate(wire):
+            prev = wire[j-1]
+            if row['arc']!=prev['arc'] or row['reversed']==prev['reversed']:
                 continue
-            def cut(side):
-                return dict(source=row['source'],arc=str(index),side=str(side),
-                            reversed='true' if side==0 else 'false')
-            rings = ordered[:k]+[cut(0)],ordered[k:]+[cut(1)]
-            for side in range(2):
-                curves[index,side] = s,np.array([0.,1.]),np.array([first,last])
-            try:
-                if area(rings[0])*area(rings[1])>0:
-                    checks = {a:b for ring in rings for a,b in panel(ring,curves).items()}
-                    # OCCT keys pcurves by surface identity. Keep the
-                    # two branches on separate copies of this surface.
-                    other = cut_support(s.Copy(),rings[1],curves)
-                    cut_support(s,rings[0],curves)
-                    for use in rings[1]:
-                        _,t,p = curves[key(use)]
-                        curves[key(use)] = other,t,p
-                    return rings,checks,(row,ordered[k])
-            except ValueError:
-                pass
-            for side in range(2):
-                del curves[index,side]
-    return None
+            ordered = wire[j:]+wire[:j]
+            sheet = local[key(row)][0]
+            def point(use):
+                return local[key(use)][2][-1 if use['reversed']=='true' else 0]
+            first = point(row)
+            order = sorted(range(2,len(wire)-1),key=lambda k:np.linalg.norm(point(ordered[k])-first))
+            for k in order:
+                last = point(ordered[k])
+                if np.array_equal(first,last):
+                    continue
+                def cut(side):
+                    return dict(source=row['source'],arc=str(index),side=str(side),
+                                reversed='true' if side==0 else 'false')
+                left,right = ordered[:k]+[cut(0)],ordered[k:]+[cut(1)]
+                trial = local.copy()
+                for side in range(2):
+                    trial[index,side] = sheet,np.array([0.,1.]),np.array([first,last])
+                if area(left,trial)*area(right,trial)<=0:
+                    continue
+                try:
+                    # Check simple children first to reject cuts crossing
+                    # a trim before attempting any further subdivisions.
+                    children = sorted((left,right),key=len)
+                    pieces,checks,added = [],{},{index:(row,ordered[k])}
+                    for child in children:
+                        result = divide(child,index+len(added),trial)
+                        if result is None:
+                            break
+                        sub,verified,extra,trial = result
+                        pieces.extend(sub)
+                        checks.update(verified)
+                        added.update(extra)
+                    else:
+                        return pieces,checks,added,trial
+                except ValueError:
+                    pass
+            return None
+        return [wire],panel(wire,local),{},local
+
+    local = {key(use):curves[key(use)] for use in wire}
+    try:
+        result = divide(wire,index,local)
+    except ValueError:
+        return None
+    if result is None:
+        return None
+    rings,checks,added,trial = result
+    surface = local[key(wire[0])][0]
+    # OCCT keys pcurves by surface identity. A nonperiodic surface
+    # needs a separate copy on each side of the self-intersection.
+    for ring in rings:
+        other = cut_support(surface.Copy(),ring,trial)
+        for use in ring:
+            _,t,p = trial[key(use)]
+            curves[key(use)] = other,t,p
+    return rings,checks,added
 
 
 def join(folder, active, curves, builder, holes, cuts):
@@ -1177,8 +1206,9 @@ def main(folder, csv_path, dest):
             if split is None:
                 rejected[str(exc)] += 1
                 continue
-            rings,paired,cuts[next_id] = split
-            next_id += 1
+            rings,paired,added = split
+            cuts.update(added)
+            next_id += len(added)
         gap = max(gap,error)
         ok[name.split('(')[0]] += len(rings)
         active.extend(rings)

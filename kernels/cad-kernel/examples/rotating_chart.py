@@ -1,8 +1,8 @@
 """Projection of turning contact sections for analytical sweep exchange.
 
-For the normalized section parameter tau = t + a*u, choose a transverse
+For the normalized section parameter tau = t + a*u + b*v, choose a transverse
 direction d(tau) in the material plane. Along the corresponding ray
-(du,dv,-a*du) the scalar contact derivative is (gu-a*gt)*du + gv*dv.
+(du,dv,-a*du-b*dv) the scalar contact derivative is (gu-a*gt)*du + (gv-b*gt)*dv.
 The direction can turn even when no constant vector is transverse to
 the entire circuit. The trim only selects the chart and starting roots.
 Every spline interpolation node must solve the source contact equation.
@@ -59,16 +59,17 @@ def contact(data,params,fields):
     return evaluate
 
 
-def slopes(x,gradient):
-    # Fix tau=t+a*u. At constant tau the normal to a contact section
-    # is (gu-a*gt,gv). Seek a slow turn of this normal along tau.
+def slopes(x,gradient,turn_profile=False):
+    # Fix tau=t+a*u+b*v. At constant tau the normal to a contact section
+    # is (gu-a*gt,gv-b*gt). Seek a slow turn of this normal along tau.
     candidates = []
-    for a in np.linspace(-.32,.32,17):
-        t = x[:,2]+a*x[:,0]
+    offsets = (0.,.04,-.04) if turn_profile else (0.,)
+    for a,b in ((u,v) for u in np.linspace(-.32,.32,17) for v in offsets):
+        t = x[:,2]+a*x[:,0]+b*x[:,1]
         if np.ptp(t)<=0:
             continue
         t = (t-min(t))/np.ptp(t)
-        phi = np.unwrap(np.arctan2(gradient[:,1],gradient[:,0]-a*gradient[:,2]))
+        phi = np.unwrap(np.arctan2(gradient[:,1]-b*gradient[:,2],gradient[:,0]-a*gradient[:,2]))
         if abs(phi[-1]-phi[0])>np.pi:
             continue
         bins = np.minimum((t*36).astype(int),35)
@@ -78,7 +79,7 @@ def slopes(x,gradient):
         np.maximum.at(hi,bins,phi)
         variation = (np.maximum(hi[1:],hi[:-1])-np.minimum(lo[1:],lo[:-1])).max()
         if variation<np.pi:
-            candidates.append((variation+.125*np.sum(abs(np.diff(t))),a))
+            candidates.append((variation+.125*np.sum(abs(np.diff(t))),(a,b)))
     return [a for _,a in sorted(candidates)]
 
 
@@ -89,7 +90,7 @@ def rotate(data,params,fields,dense=False,pinches=()):
     evaluate = contact(data,params,fields)
     x = (params-origin)/size
     gradient = evaluate(params)[2]*size
-    for slope in slopes(x,gradient)[:3]:
+    for slope in slopes(x,gradient,turn_profile=data[1]>2)[:3]:
         result = tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches)
         if result is not None:
             return result
@@ -97,13 +98,13 @@ def rotate(data,params,fields,dense=False,pinches=()):
 
 
 def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
-    tau = x[:,2]+slope*x[:,0]
+    tau = x[:,2]+x[:,:2]@slope
     low,span = tau.min(),np.ptp(tau)
     if span<=0:
         return None
     t = (tau-low)/span
     unit = gradient[:,:2].copy()
-    unit[:,0] -= slope*gradient[:,2]
+    unit -= np.outer(gradient[:,2],slope)
     length = np.linalg.norm(unit,axis=1)
     if min(length)<=0:
         return None
@@ -167,8 +168,8 @@ def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
         guess = r[seed.query(np.c_[15*y,v])[1]]
         dr,ds = axes(y)
         foot = .5+ds*(lower(y)+v*h)[:,None]
-        base = origin+size*np.c_[foot,low+y*span-slope*foot[:,0]]
-        axis = size*np.c_[dr,-slope*dr[:,0]]
+        base = origin+size*np.c_[foot,low+y*span-foot@slope]
+        axis = size*np.c_[dr,-dr@np.array(slope)]
         for _ in range(16):
             q = base+axis*guess[:,None]
             p,g,d = evaluate(q)
@@ -188,7 +189,7 @@ def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
         return None
 
     k = 8
-    ny,nv = (72,24) if dense else (48,16)
+    ny,nv = (96,36) if dense else (48,16)
     # A vertex at a pinch has no regular inverse on the swept
     # surface. Interpolate at its actual parameter to keep a STEP
     # importer from choosing another preimage of the same vertex.
@@ -209,7 +210,7 @@ def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
     cv = make_interp_spline(v,cu.c.transpose(1,0,2),k=k,t=vs)
     def transform(q):
         a=(q-origin)/size
-        y=(a[:,2]+slope*a[:,0]-low)/span
+        y=(a[:,2]+a[:,:2]@slope-low)/span
         z=np.sum(axes(y)[1]*(a[:,:2]-.5),axis=1)
         return np.c_[y,(z-lower(y))/width(y)]
     def cap(q):
