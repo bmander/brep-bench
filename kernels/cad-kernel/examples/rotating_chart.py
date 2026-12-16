@@ -97,6 +97,120 @@ def rotate(data,params,fields,dense=False,pinches=()):
     return None
 
 
+def _stretch(v):
+    # F(0)=0, F(1)=1. F' at the rails is 2/3, so 24 spans have the
+    # old 36-span spacing to first order there. See stripSecant in Lean.
+    return v + v*(1-v)*(2*v-1)/3
+
+
+def _inverse_strip(s):
+    # F' is between 2/3 and 7/6 on [0,1]. Continue linearly outside
+    # the strip for the temporary predictors used in coedge correction.
+    z = np.clip(s, 0., 1.)
+    x = z.copy()
+    for _ in range(6):
+        x -= (_stretch(x)-z)/(2./3. + 2*x*(1-x))
+    return x + 1.5*(s-z)
+
+
+def _tensor_grid(solve, y, v, old=None):
+    """Reuse solved contact points only at identical parameter pairs."""
+    if old is None:
+        a, b = np.meshgrid(y, v, indexing='ij')
+        points = solve(a.ravel(), b.ravel())
+        return None if points is None else points.reshape(len(y), len(v), 3)
+    a, b, previous = old
+    _, i, ia = np.intersect1d(y, a, return_indices=True)
+    _, j, jb = np.intersect1d(v, b, return_indices=True)
+    world = np.empty((len(y), len(v), 3))
+    world[np.ix_(i, j)] = previous[np.ix_(ia, jb)]
+    missing = np.ones(world.shape[:2], bool)
+    missing[np.ix_(i, j)] = False
+    rows, cols = np.nonzero(missing)
+    if len(rows):
+        points = solve(y[rows], v[cols])
+        if points is None:
+            return None
+        world[rows, cols] = points
+    return world
+
+
+def _fit(y, v, ys, vs, world, k):
+    cu = make_interp_spline(y, world, k=k, t=ys)
+    cv = make_interp_spline(v, cu.c.transpose(1, 0, 2), k=k, t=vs)
+    return k, k, ys, vs, cv.c.transpose(1, 0, 2), []
+
+
+def _refine(net, uv, target, by, bv, solve):
+    """Test intermediate sections and all trim stations against the contact."""
+    k, _, ys, vs, poles, _ = net
+    spline = NdBSpline((ys, vs), poles, (k, k))
+
+    def probes(b):
+        # Between the inner Chebyshev nodes of the degree-eight fit.
+        return (b[:-1, None]+np.diff(b)[:, None]*np.array([.222, .402, .598, .778])).ravel()
+
+    def pairs(a, b):
+        return np.stack(np.meshgrid(a, b, indexing='ij'), axis=-1).reshape(-1, 2)
+
+    # On a knot line only one interpolant contributes an error. Refine
+    # that axis alone. A bad trim station can implicate both axes.
+    yprobe = pairs(probes(by), bv)
+    vprobe = pairs(by, probes(bv))
+    grid = np.vstack((yprobe, vprobe))
+    exact = solve(grid[:, 0], grid[:, 1])
+    if exact is None:
+        return None
+    q = np.vstack((uv, grid))
+    delta = spline(q)-np.vstack((target, exact))
+    normal = np.cross(spline(q, nu=(1, 0)), spline(q, nu=(0, 1)))
+    h = np.linalg.norm(normal, axis=1)
+    if not np.isfinite(delta).all() or not np.isfinite(h).all() or h.min() <= 0:
+        return None
+    # Test the normal component before tangential reprojection. Also
+    # bound total displacement inside the chart corrector's capture range.
+    bad = ((abs(np.sum(delta*normal, axis=1)) > 4.e-7*h)
+           | (np.linalg.norm(delta, axis=1) > 1.6e-4))
+    if not np.any(bad):
+        return ()
+
+    def bisect(b, x):
+        j = np.unique(np.clip(np.searchsorted(b, x)-1, 0, len(b)-2))
+        return np.sort(np.r_[b, (b[j]+b[j+1])*.5])
+
+    a, b = len(uv), len(uv)+len(yprobe)
+    ybad = q[:b][bad[:b], 0]
+    vbad = np.r_[q[:a][bad[:a], 1], q[b:][bad[b:], 1]]
+    return bisect(by, ybad), bisect(bv, vbad)
+
+
+def _adaptive(solve, by, bv, uv, target, k):
+    """Refine a turning strip while it costs fewer poles than the dense grid."""
+    def warped(y, v):
+        return solve(y, _stretch(v))
+
+    if _tensor_grid(warped, by, bv) is None:
+        return None
+    old = None
+    for _ in range(4):
+        if (len(by)-1)*(len(bv)-1) >= 96*36:
+            break
+        y, ys = chart_nodes(by, k)
+        v, vs = chart_nodes(bv, k)
+        world = _tensor_grid(warped, y, v, old)
+        if world is None:
+            break
+        net = _fit(y, v, ys, vs, world, k)
+        split = _refine(net, uv, target, by, bv, warped)
+        if split is None:
+            break
+        if not split:
+            return net
+        old = y, v, world
+        by, bv = split
+    return None
+
+
 def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
     tau = x[:,2]+x[:,:2]@slope
     low,span = tau.min(),np.ptp(tau)
@@ -154,14 +268,11 @@ def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
     extrema = PPoly.from_spline(width).derivative().roots(extrapolate=False)
     if np.min(width(np.r_[band.t,extrema[np.isfinite(extrema)]]))<=0:
         return None
-    s = (z-lower(t))/width(t)
+    strip = (z-lower(t))/width(t)
     # Prefer the same section over a distant section with a similar
     # lateral coordinate when initializing a new contact root.
-    seed = cKDTree(np.c_[15*t,s])
+    seed = cKDTree(np.c_[15*t,strip])
     def solve(y,v):
-        y,v = np.meshgrid(y,v,indexing='ij')
-        shape = y.shape
-        y,v = y.ravel(),v.ravel()
         h = width(y)
         if min(h)<=0:
             return None
@@ -170,49 +281,69 @@ def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
         foot = .5+ds*(lower(y)+v*h)[:,None]
         base = origin+size*np.c_[foot,low+y*span-foot@slope]
         axis = size*np.c_[dr,-dr@np.array(slope)]
+        world = np.empty_like(base)
+        # Once a station converges more tightly than the batch criterion
+        # it no longer needs surface second derivatives on subsequent steps.
+        ids = np.arange(len(y))
         for _ in range(16):
-            q = base+axis*guess[:,None]
+            q = base[ids]+axis[ids]*guess[ids,None]
             p,g,d = evaluate(q)
-            pivot = np.sum(d*axis,axis=1)
-            if np.any(pivot==0):
+            pivot = np.sum(d*axis[ids],axis=1)
+            if not np.isfinite(pivot).all() or np.any(pivot==0):
                 return None
             step = g/pivot
             if not np.isfinite(step).all():
                 return None
+            done = abs(step)<2.e-13
             if abs(step).max()<5.e-11:
-                if pivot.min()<=0:
+                done[:] = True
+            if np.any(done):
+                if pivot[done].min()<=0:
                     return None
-                time = q[:,2]
-                world = np.einsum('ij,ijk->ik',p,fields[1](time))+fields[0](time)
-                return world.reshape(shape+(3,))
-            guess -= np.clip(step,-.2,.2)
+                time = q[done,2]
+                world[ids[done]] = np.einsum('ij,ijk->ik',p[done],fields[1](time))+fields[0](time)
+                ids = ids[~done]
+                if len(ids)==0:
+                    return world
+            guess[ids] -= np.clip(step[~done],-.2,.2)
         return None
 
     k = 8
-    ny,nv = (96,36) if dense else (48,16)
-    # A vertex at a pinch has no regular inverse on the swept
-    # surface. Interpolate at its actual parameter to keep a STEP
-    # importer from choosing another preimage of the same vertex.
     def axis(n,q):
         breaks = np.linspace(0.,1.,n+1)
         for value in q[list(pinches)]:
             if np.min(abs(breaks-value))>1.e-8:
                 breaks = np.sort(np.r_[breaks,value])
-        return chart_nodes(breaks,k)
-    y,ys = axis(ny,t)
-    v,vs = axis(nv,s)
-    if solve(y[::k],v[::k]) is None:
-        return None
-    world = solve(y,v)
-    if world is None:
-        return None
-    cu = make_interp_spline(y,world,k=k,t=ys)
-    cv = make_interp_spline(v,cu.c.transpose(1,0,2),k=k,t=vs)
+        return breaks
+    # Keep the fitted strip's section axis, including every break of
+    # the direction and width splines. Only the transverse coordinate
+    # changes. The pinch knots must follow the same inverse as the trim.
+    net = None
+    if dense and np.all((0. <= strip) & (strip <= 1.)):
+        inverse = _inverse_strip
+        s = inverse(strip)
+        q = origin+x*size
+        target = np.einsum('ij,ijk->ik', evaluate(q)[0], fields[1](q[:,2])) + fields[0](q[:,2])
+        net = _adaptive(solve, axis(72,t), axis(24,s), np.c_[t,s], target, k)
+    if net is None:
+        inverse = np.asarray
+        ny,nv = (96,36) if dense else (48,16)
+        s = strip
+        by,bv = axis(ny,t),axis(nv,s)
+        if _tensor_grid(solve, by, bv) is None:
+            return None
+        y,ys = chart_nodes(by,k)
+        v,vs = chart_nodes(bv,k)
+        world = _tensor_grid(solve, y, v)
+        if world is None:
+            return None
+        net = _fit(y, v, ys, vs, world, k)
+
     def transform(q):
         a=(q-origin)/size
         y=(a[:,2]+a[:,:2]@slope-low)/span
         z=np.sum(axes(y)[1]*(a[:,:2]-.5),axis=1)
-        return np.c_[y,(z-lower(y))/width(y)]
+        return np.c_[y,inverse((z-lower(y))/width(y))]
     def cap(q):
         q=q.copy()
         for _ in range(12):
@@ -226,4 +357,4 @@ def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
             if np.max(abs(delta))<1.e-11:
                 return q
         return None
-    return (k,k,ys,vs,cv.c.transpose(1,0,2),[]),np.c_[t,s],RotatingMap(transform,cap)
+    return net,np.c_[t,s],RotatingMap(transform,cap)

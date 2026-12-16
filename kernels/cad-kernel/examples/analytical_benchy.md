@@ -65,3 +65,28 @@ of geomsolver's `rust/cad-kernel/lean/SplineBudget.md`. The numerical check
 uses binary64 with a roundoff allowance. The analytical surface, derivative
 error and the rounding of the STEP text are outside that bound. Keep the
 shared-curve and readback checks enabled.
+
+## Turning sections
+
+On a dense turning contact the exporter tries a cubic transverse
+coordinate change. It keeps the time sections and both strip boundaries
+and puts more interpolation points near the boundaries. Trim stations,
+cap corrections and pinch vertices use the inverse coordinate map.
+The identities and secant bounds are in geomsolver's
+`rust/cad-kernel/lean/ContactDegree.md`.
+
+The initial grid has 72 by 24 spans plus any interior pinch knots.
+Four additional contact solves per span on each perpendicular knot line
+check the interpolation independently in each direction. At a trim
+station both directions can require refinement. The checks use a normal
+displacement threshold of 0.4 nm and a total displacement threshold of
+160 nm before local trim projection. The second check limits tangential
+drift. The existing 1 nm station and paired-trim checks remain in place
+after correction. These are sampled checks.
+
+The exporter bisects the implicated intervals and reuses nodes whose
+coordinates match exactly. If the chart is singular at a probe, the
+retries run out, or the grid reaches the original span budget, it
+retries the original uniform 96 by 36 chart. The ordinary 48 by 16
+attempt still runs first. Contact solves stop evaluating individual
+stations that have already converged to the tighter step tolerance.

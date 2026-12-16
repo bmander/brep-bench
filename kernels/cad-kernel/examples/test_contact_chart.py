@@ -128,6 +128,80 @@ class ContactChart(unittest.TestCase):
         sheet = NdBSpline((ys,vs),p,(k,l))
         np.testing.assert_allclose(sheet(uv),np.c_[u+t,v,u*u-u*v+t*t],atol=1.e-9,rtol=0.)
 
+    def test_transverse_cubic_and_inverse(self):
+        from rotating_chart import _stretch, _inverse_strip
+        x = np.linspace(0., 1., 4097)
+        s = _stretch(x)
+        np.testing.assert_array_equal(s[[0, -1]], [0., 1.])
+        np.testing.assert_allclose(_inverse_strip(s), x, rtol=0., atol=3e-16)
+        secants = np.diff(s)/np.diff(x)
+        self.assertGreaterEqual(min(secants), 2/3)
+        self.assertLessEqual(max(secants), 7/6)
+        np.testing.assert_allclose(_inverse_strip(np.array([-.02, 1.02])), [-.03, 1.03])
+
+    def test_turning_chart_reparameterizes_trim_and_pinch_together(self):
+        from rotating_chart import _inverse_strip
+        data, fields = self.moving_knot()
+        v = np.array([.2, .8, .8, .2, .2])
+        t = np.array([.2, .2, .45, .45, .2])
+        u = t+v/2
+        q = np.c_[u,v,t]
+        ordinary = rotate(data, q, fields, pinches=[2])
+        net, uv, mapping = rotate(data, q, fields, dense=True, pinches=[2])
+        k,l,ys,vs,p,_ = net
+        np.testing.assert_allclose(uv[:, 1], _inverse_strip(ordinary[1][:, 1]))
+        np.testing.assert_allclose(mapping.transform(q), uv)
+        self.assertIn(uv[2, 0], ys)
+        self.assertIn(uv[2, 1], vs)
+        self.assertLess(p.shape[0]*p.shape[1], 769*289)
+        surface = NdBSpline((ys,vs), p, (k,l))
+        np.testing.assert_allclose(surface(uv), np.c_[u+t, v, u*u-u*v+t*t], atol=1e-9, rtol=0.)
+
+    def test_refinement_reuses_only_identical_nodes(self):
+        from rotating_chart import _tensor_grid
+        def solve(y,v):
+            return np.c_[y, v, y*v]
+        a = np.array([0., .4, .6, 1.])
+        b = np.array([0., .5, 1.])
+        old = a, b, _tensor_grid(solve, a, b)
+        y = np.array([0., .1, .3, .6, 1.])
+        v = np.array([0., .25, .5, 1.])
+        def missing(x,z):
+            self.assertEqual(len(x), len(y)*len(v)-3*3)
+            return solve(x,z)
+        np.testing.assert_array_equal(_tensor_grid(missing, y, v, old), _tensor_grid(solve, y, v))
+        self.assertIsNone(_tensor_grid(lambda x,z: None, y, v, old))
+
+    def test_probe_refines_only_the_axis_with_a_missed_bulge(self):
+        from rotating_chart import _refine
+        # The boundary points at the four corners agree with a plane.
+        # A displacement depending only on y vanishes on the v probes.
+        net = (1, 1, [0.,0.,1.,1.], [0.,0.,1.,1.],
+               np.array([[[y,v,0.] for v in (0.,1.)] for y in (0.,1.)]), [])
+        b = np.array([0., 1.])
+        uv = np.array([[0., 0.], [1., 1.]])
+        xyz = np.c_[uv, [0., 0.]]
+        def solve(y,v):
+            return np.c_[y, v, 1.e-5*y*(1-y)]
+        left, right = _refine(net, uv, xyz, b, b, solve)
+        np.testing.assert_array_equal(left, [0., .5, 1.])
+        np.testing.assert_array_equal(right, b)
+        self.assertIsNone(_refine(net, uv, xyz, b, b, lambda y,v: None))
+
+    def test_dense_fallback_keeps_original_coordinates(self):
+        from unittest.mock import patch
+        data, fields = self.moving_knot()
+        v = np.array([.2, .8, .8, .2, .2])
+        t = np.array([.2, .2, .45, .45, .2])
+        q = np.c_[t+v/2,v,t]
+        ordinary = rotate(data, q, fields, pinches=[2])
+        with patch('rotating_chart._adaptive', return_value=None) as propose:
+            net, uv, mapping = rotate(data, q, fields, dense=True, pinches=[2])
+        self.assertTrue(propose.called)
+        np.testing.assert_allclose(uv, ordinary[1])
+        np.testing.assert_allclose(mapping.transform(q), uv)
+        self.assertIn(uv[2, 1], net[3])
+
     def test_multispan_cubic_profile(self):
         # Elevate the original polynomial to degree three and insert
         # a knot. Both sides still satisfy g=2(t-v).
