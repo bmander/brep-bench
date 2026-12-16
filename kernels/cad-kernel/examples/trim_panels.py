@@ -17,6 +17,7 @@ from time import perf_counter
 import numpy as np
 from compact_chart import compact
 from trim_sampling import TrimSampler
+from chart_sampling import Motion
 from rotating_chart import rotate, RotatingMap
 from scipy.interpolate import make_interp_spline
 from OCP.BRep import BRep_Builder, BRep_Tool
@@ -60,7 +61,15 @@ def knots(values):
     return array(TColStd_Array1OfReal, k, float), array(TColStd_Array1OfInteger, m, int)
 
 def surface(du, dv, u, v, poles, weights):
-    p = matrix(TColgp_Array2OfPnt, poles, lambda q: gp_Pnt(*q))
+    # SetValue copies each point. Reuse its Python wrapper and convert
+    # one row at a time, avoiding a NumPy view per control point.
+    p = TColgp_Array2OfPnt(1, len(poles), 1, len(poles[0]))
+    point = gp_Pnt()
+    put, assign = p.SetValue, point.SetCoord
+    for i, row in enumerate(np.asarray(poles), 1):
+        for j, (x, y, z) in enumerate(row.tolist(), 1):
+            assign(x, y, z)
+            put(i, j, point)
     ku, mu = knots(u)
     kv, mv = knots(v)
     args = [p]
@@ -140,6 +149,8 @@ def read_supports(filename, sampler=None):
     travel = np.linalg.norm(np.diff(offsets, axis=0), axis=1).sum()
     time_scale = 2.**np.round(np.log2(max(1., travel / np.ptp(times))))
     fields = [make_interp_spline(times, a, k=9) for a in (offsets, rotations, v0, omega)]
+
+    body = Motion(fields)
 
     def chart_surface(du, dv, u, v, poles, weights):
         # Only fitted polynomial contact charts. Never change inherited
@@ -255,10 +266,11 @@ def read_supports(filename, sampler=None):
         m = np.cross(p,n)
         fit = np.linalg.lstsq(np.c_[np.ones(len(params)),params[:,:2]],params[:,2],rcond=None)[0]
         t = fit[0]+uv@fit[1:]
-        def speed(t,order):
-            return np.sum(n*fields[2](t,nu=order)+m*fields[3](t,nu=order),axis=1)
+        def speed(twist):
+            return np.sum(n*twist[:, :3]+m*twist[:, 3:],axis=1)
         for _ in range(10):
-            delta = speed(t,0)/speed(t,1)
+            twist, rate = body.sample(t)
+            delta = speed(twist)/speed(rate)
             t -= np.clip(delta,-.05,.05)
             if np.max(np.abs(delta))<1.e-13:
                 break
@@ -1185,21 +1197,31 @@ def main(folder, csv_path, dest):
             grouped.append((rings,error))
         pending.difference_update(group)
     rejected['unpaired cycles'] += len(pending)
-    # Large tensor contact solves spend most of their time in independent
-    # NumPy/SciPy kernels. Only schedule those solves. Collect in wire
-    # order so the choice of STEP lift and all cut IDs stay deterministic.
+    # Keep the main thread busy with ordinary supports while the
+    # workers solve contact charts. Commit results in wire order so
+    # STEP lifts and cut IDs do not depend on completion order.
     skip = pending.union(*groups)
     todo = [(i,wire) for i,wire in wires.items() if i not in skip]
     with ThreadPoolExecutor(max_workers=min(4,os.cpu_count() or 1)) as pool:
         tasks = {i:pool.submit(prepare,get,wire,traces) for i,wire in todo
                  if wire[0]['source'] in get.spline_contacts}
+        ready = {}
         for i,wire in todo:
-            try:
-                sub,error = tasks[i].result() if i in tasks else prepare(get,wire,traces)
+            if i not in tasks:
+                try:
+                    ready[i] = prepare(get,wire,traces)
+                except ValueError as exc:
+                    rejected[str(exc)] += 1
+        for i,wire in todo:
+            if i in tasks:
+                try:
+                    ready[i] = tasks[i].result()
+                except ValueError as exc:
+                    rejected[str(exc)] += 1
+            if i in ready:
+                sub,error = ready.pop(i)
                 prepared.append((wire,error))
                 curves.update(sub)
-            except ValueError as exc:
-                rejected[str(exc)] += 1
     supports_done = perf_counter()
     original = curves.copy()
     def pair(i):

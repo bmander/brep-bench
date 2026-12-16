@@ -115,3 +115,24 @@ retries run out, or the grid reaches the original span budget, it
 retries the original uniform 96 by 36 chart. The ordinary 48 by 16
 attempt still runs first. Contact solves stop evaluating individual
 stations that have already converged to the tighter step tolerance.
+
+## Shared derivatives in chart construction
+
+Rebuild the release example `trim_kernel` alongside the exporter after
+updating it. The optional library also evaluates contact charts. With
+a missing or older library the same solves use SciPy.
+
+For two velocity splines on a common time basis, `chart_twist` evaluates
+the linear velocity, angular velocity and both rates from the same span.
+For a biquadratic, bicubic or mixed quadratic/cubic source,
+`chart_contact` also reads each active homogeneous pole once per sample
+to form the six local rows for position, tangent and second derivatives.
+It preserves the material parameter, time and extrapolation on the
+first and last polynomial pieces. See `lean/ChartJets.lean` in geomsolver.
+Other degrees and unsupported knot layouts use the existing evaluator.
+
+The same interpolation nodes, convergence rules, direction tests and
+trim checks apply. This accelerates the analytical evaluator used to
+construct exchange splines. The STEP representation is still interpolated.
+The main thread constructs ordinary supports while the workers solve
+contact charts, then collects all results in their original wire order.

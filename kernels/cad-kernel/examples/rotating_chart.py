@@ -14,6 +14,7 @@ from scipy.interpolate import BSpline,NdBSpline,make_interp_spline
 from scipy.optimize import linprog
 from scipy.spatial import cKDTree
 from contact_chart import profile,chart_nodes
+from chart_sampling import Motion
 
 class RotatingMap(NamedTuple):
     transform: Callable
@@ -31,6 +32,9 @@ def contact(data,params,fields):
         w = np.asarray(w) if len(w) else np.ones(p.shape[:-1])
         net = np.concatenate([p*w[...,None],w[...,None]],axis=-1)
     spline = NdBSpline((ku,kv),net,(du,dv))
+    native = Motion(fields).contact(spline)
+    if native is not None:
+        return native
 
     def evaluate(x):
         uv,t = x[:,:2],x[:,2]

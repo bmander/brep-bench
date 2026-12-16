@@ -1,11 +1,59 @@
 """Contact chart checks. Run with python -m unittest test_contact_chart."""
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from scipy.interpolate import make_interp_spline, NdBSpline
 
+import chart_sampling
 from rotating_chart import contact, rotate
 from contact_chart import cap_chart, inverse_chart, equations, oblique, profile, project, strip
+
+
+class ChartSampling(unittest.TestCase):
+    def setUp(self):
+        self.rng = np.random.default_rng(131)
+        self.t = np.linspace(0., 1., 33)
+        self.fields = [make_interp_spline(self.t, self.rng.random((33, 3)), k=9)
+                       for _ in range(4)]
+
+    def test_different_time_bases_use_scipy(self):
+        self.fields[3] = make_interp_spline(self.t, self.rng.random((33, 3)), k=3)
+        motion = chart_sampling.Motion(self.fields)
+        self.assertIsNone(motion.args)
+        for order, value in enumerate(motion.sample(self.t)):
+            expected = np.hstack([f(self.t, order) for f in self.fields[2:]])
+            np.testing.assert_array_equal(value, expected)
+
+    @unittest.skipUnless(chart_sampling._available, 'build the trim_kernel release example')
+    def test_shared_twist_basis(self):
+        # Non-contiguous time grid, including the two extrapolated end spans.
+        t = np.linspace(-.01, 1.01, 60).reshape(5, 12).T
+        motion = chart_sampling.Motion(self.fields)
+        self.assertIsNotNone(motion.args)
+        for order, value in enumerate(motion.sample(t)):
+            expected = np.concatenate([f(t, order) for f in self.fields[2:]], axis=-1)
+            np.testing.assert_allclose(value, expected, atol=1.e-12, rtol=1.e-13)
+
+    @unittest.skipUnless(chart_sampling._available, 'build the trim_kernel release example')
+    def test_rational_contact_jets(self):
+        def knots(k):
+            return np.repeat([0., .2, .65, 1.], [k+1, k, 1, k+1]).tolist()
+
+        x = self.rng.uniform(-.001, 1.001, (400, 6))[:, ::2]
+        x[:5] = [[0., 1., 0.], [1., 0., 1.], [.2, .65, .5],
+                 [np.nextafter(.2, 0.), .2, .25], [.65, np.nextafter(.2, 1.), .75]]
+        for du, dv in [(2, 2), (2, 3), (3, 2), (3, 3)]:
+            u, v = knots(du), knots(dv)
+            shape = len(u)-du-1, len(v)-dv-1
+            p = self.rng.random((*shape, 3))
+            weights = self.rng.uniform(.5, 1.5, shape)
+            data = [du, dv, u, v, p, weights]
+            with patch.object(chart_sampling, '_available', False):
+                expected = contact(data, x, self.fields)(x)
+            actual = contact(data, x, self.fields)(x)
+            for a, b in zip(actual, expected):
+                np.testing.assert_allclose(a, b, rtol=1.e-12, atol=1.e-10)
 
 
 class ContactChart(unittest.TestCase):
@@ -189,7 +237,6 @@ class ContactChart(unittest.TestCase):
         self.assertIsNone(_refine(net, uv, xyz, b, b, lambda y,v: None))
 
     def test_dense_fallback_keeps_original_coordinates(self):
-        from unittest.mock import patch
         data, fields = self.moving_knot()
         v = np.array([.2, .8, .8, .2, .2])
         t = np.array([.2, .2, .45, .45, .2])

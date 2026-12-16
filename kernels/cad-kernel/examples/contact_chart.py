@@ -1,5 +1,6 @@
 """Regular projections of spline contacts for STEP exchange."""
 import numpy as np
+from chart_sampling import Motion
 from scipy.interpolate import BSpline, make_interp_spline
 
 
@@ -33,6 +34,7 @@ def polynomial_profile(c,u,kv,fields,size):
     # At fixed longitudinal coordinates the spline basis in v
     # is shared by position and its longitudinal derivative. The
     # contact normal differentiates by the product rule.
+    motion = Motion(fields)
     h,hu = c(u),c(u,1)
     basis = BSpline(kv,np.eye(h.shape[1]),len(kv)-h.shape[1]-1)
 
@@ -40,16 +42,17 @@ def polynomial_profile(c,u,kv,fields,size):
         return (x*y).sum(-1)
 
     def evaluate(v,t):
-        def mix(d):
-            return np.einsum('ijk,ikl->ijl',basis(v,d),h)
-        p,b = mix(0),mix(1)
-        a = np.einsum('ijk,ikl->ijl',basis(v),hu)
-        ab = np.einsum('ijk,ikl->ijl',basis(v,1),hu)
+        def mix(row, poles):
+            return np.einsum('ijk,ikl->ijl', row, poles)
+        value, first = basis(v), basis(v, 1)
+        p,b = mix(value,h),mix(first,h)
+        a,ab = mix(value,hu),mix(first,hu)
         n = np.cross(a,b)
-        dn = np.cross(ab,b)+np.cross(a,mix(2))
-        w,wr = fields[2](t),fields[3](t)
+        dn = np.cross(ab,b)+np.cross(a,mix(basis(v,2),h))
+        twist, rate = motion.sample(t)
+        w,wr = twist[..., :3], twist[..., 3:]
         speed = w+np.cross(wr,p)
-        gt = dot(n,fields[2](t,1)+np.cross(fields[3](t,1),p))
+        gt = dot(n,rate[..., :3]+np.cross(rate[..., 3:],p))
         gv = dot(dn,speed)+dot(n,np.cross(wr,b))
         return p,dot(n,speed),gv*size[1],gt*size[2]
     return evaluate
@@ -89,19 +92,18 @@ def equations(c, u, kv, fields, size):
     line = np.concatenate([weight(n,h), cross(h,n)],axis=-1)
     span = kv[-1]-kv[0]
     dl = derivative(line)/span
+    motion = Motion(fields)
 
     def evaluate(v,t):
         def value(p):
             return np.polynomial.polynomial.polyval(
                 ((v-kv[0])/span)[...,None], p[:,:,None], tensor=False)
-        def twist(order):
-            return np.concatenate([f(t,nu=order) for f in fields[2:]],axis=-1)
         def dot(x,y):
             return np.sum(x*y,axis=-1)
         pos, r = value(h),value(line)
-        w = twist(0)
+        w, rate = motion.sample(t)
         return (pos[...,:3]/pos[...,3:], dot(r,w), dot(value(dl),w)*size[1],
-                dot(r,twist(1))*size[2])
+                dot(r,rate)*size[2])
     return evaluate
 
 
