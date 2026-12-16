@@ -15,6 +15,7 @@ from pathlib import Path
 from time import perf_counter
 
 import numpy as np
+from compact_chart import compact
 from rotating_chart import rotate, RotatingMap
 from scipy.interpolate import make_interp_spline
 from OCP.BRep import BRep_Builder, BRep_Tool
@@ -133,6 +134,17 @@ def read_supports(filename):
     time_scale = 2.**np.round(np.log2(max(1., travel / np.ptp(times))))
     fields = [make_interp_spline(times, a, k=9) for a in (offsets, rotations, v0, omega)]
 
+    def chart_surface(du, dv, u, v, poles, weights):
+        # Only fitted polynomial contact charts. Never change inherited
+        # geometry, rational weights or the choice of the first STEP lift.
+        count = poles.shape[0]*poles.shape[1]
+        if count > 10000 and not len(weights):
+            u, v, poles = compact(du, dv, u, v, poles)
+        result = surface(du, dv, u, v, poles, weights)
+        if count != poles.shape[0]*poles.shape[1]:
+            support.original_sizes[result] = count
+        return result
+
     def implicit(kind, data, params, dense, profile=False):
         # On each regular time branch solve g(u,v,t)=0. Keep the
         # original source knots in the exchange surface. Rigid body
@@ -228,7 +240,7 @@ def read_supports(filename):
             world = np.einsum('utj,tjk->utk',p,fields[1](t))+fields[0](t)
             cu = make_interp_spline(u,world,k=k,t=us)
             ct = make_interp_spline(t,cu.c.transpose(1,0,2),k=l,t=ts)
-            return surface(k,l,us,ts,ct.c.transpose(1,0,2),[]),params[:,[0,2]]
+            return chart_surface(k,l,us,ts,ct.c.transpose(1,0,2),[]),params[:,[0,2]]
         u,du,ku = nodes(params[:,0],ku)
         v,dv,kv = nodes(params[:,1],kv)
         uv = np.stack(np.meshgrid(u,v,indexing='ij'),axis=-1).reshape(-1,2)
@@ -249,7 +261,7 @@ def read_supports(filename):
         pts = np.einsum('ij,ijk->ik',p,fields[1](t))+fields[0](t)
         cu = make_interp_spline(u,pts.reshape(len(u),len(v),3),k=du,t=ku)
         cv = make_interp_spline(v,cu.c.transpose(1,0,2),k=dv,t=kv)
-        return surface(du,dv,ku,kv,cv.c.transpose(1,0,2),[]),params[:,:2]
+        return chart_surface(du,dv,ku,kv,cv.c.transpose(1,0,2),[]),params[:,:2]
 
     def contact(kind, data, params, dense, extra_time=False):
         if kind in ("spline","extrusion"):
@@ -363,7 +375,7 @@ def read_supports(filename):
             if chart is None:
                 return None
             net,uv,*mapping = chart
-            exchange = surface(*net)
+            exchange = chart_surface(*net)
             if mapping:
                 support.mappings[exchange] = mapping[0]
             return exchange,uv
@@ -436,6 +448,7 @@ def read_supports(filename):
         if len(w):
             w = np.repeat(np.array(w)[:, None], len(motion.c), axis=1)
         return surface(degree, motion.k, u, motion.t*time_scale, poles, w), np.c_[coord,t*time_scale]
+    support.original_sizes = {}
     support.mappings = {}
     support.spline_contacts = {f'Face({i})' for (category,i),data in src.items()
                                if category=='face' and data[0]=='spline'}
@@ -1248,6 +1261,8 @@ def main(folder, csv_path, dest):
     def complexity(item):
         r = item[0][0]
         s = curves[int(r['arc']),int(r['side'])][0]
+        if s in get.original_sizes:
+            return get.original_sizes[s]
         return s.NbUPoles()*s.NbVPoles() if hasattr(s,'NbUPoles') else 0
     cuts = {}
     next_id = max(traces)+1

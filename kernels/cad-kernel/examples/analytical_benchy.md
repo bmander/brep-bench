@@ -6,7 +6,7 @@ This development example uses the integration boat from the cad-kernel runner. R
 cargo run --release --example analytical_benchy -- 192 - topology 5e-7 align-insets > traces.csv
 python3 examples/audit_topology.py topology traces.csv
 python3 examples/trim_panels.py topology traces.csv swept.step
-(cd examples && python3 -m unittest test_contact_chart test_sweep_solid)
+(cd examples && python3 -m unittest test_contact_chart test_sweep_solid test_compact_chart)
 ```
 
 The source incidence allowance is in millimetres. The current boat fails its own source check. The final argument lets the example align parallel inset planes on a working copy within the allowance. It prints the affected faces and displacement. Omit that argument to test unchanged input. The integration boat construction stays unchanged.
@@ -42,3 +42,26 @@ For repeatable comparisons set `OPENBLAS_NUM_THREADS=1` before running the Pytho
 For a complete network the exporter builds the shared 3D lifts once and validates the assembled solid. A tentative cut at a self-contact still requires local face validation before it can be accepted. The exporter rejects a cut early when a sign change along a trim brackets an intersection and every active spline pole projects strictly between the cut endpoints. Nonnegative B-spline basis functions then place the whole bracket between those endpoints. This can change which artificial cut divides a contact sheet. The source trims remain fixed.
 
 Each shell pair uses a full OpenCascade classification for the first witness. For additional interior witnesses the exporter tests the nearest face along opposite rays, visiting conservative face boxes nearest first. Both crossings must be transverse exits through face interiors. Ambiguous queries fall back to the solid classifier. This check still assumes that the trim arrangement has resolved all shell intersections.
+
+## Compact exchange splines
+
+For generated polynomial contact charts above 10,000 poles,
+`compact_chart.py` tries removing repeated interior knots. This leaves
+the parameterization, degree and distinct break locations in place.
+Inherited source faces, swept edge definitions and rational splines
+bypass this step. The original pole counts still determine which
+incident panel supplies the first spatial lift.
+
+The first derivative jump at each knot filters out impossible removals.
+Higher derivative jumps suggest a multiplicity. A banded least-squares
+solve proposes new poles. Reinsertion of the original knots and midpoint
+subdivision give a coefficient check over both halves of every span,
+including regions outside the trim. Rejected spans regain knot copies.
+If the check fails or the saving is too small, the input axis is retained.
+
+The additional displacement budget is 0.02 nm relative to the existing
+exchange chart on its parameter rectangle. See the contact chart section
+of geomsolver's `rust/cad-kernel/lean/SplineBudget.md`. The numerical check
+uses binary64 with a roundoff allowance. The analytical surface, derivative
+error and the rounding of the STEP text are outside that bound. Keep the
+shared-curve and readback checks enabled.
