@@ -348,10 +348,12 @@ def read_supports(filename):
         if profile=='oblique':
             if name!='Face' or kind!='spline':
                 return None
-            from contact_chart import oblique, inverse_chart
+            from contact_chart import oblique, inverse_chart, cap_chart
             chart = oblique(data,params,fields,dense)
             if chart is None:
                 chart = inverse_chart(data,params,fields,dense)
+            if chart is None:
+                chart = cap_chart(data,params,fields,dense)
             if chart is None:
                 return None
             net,uv,*mapping = chart

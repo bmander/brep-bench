@@ -290,7 +290,7 @@ def material_solver(data,fields):
     w = np.asarray(weights) if len(weights) else np.ones(p.shape[:-1])
     net = NdBSpline((ku,kv),np.concatenate([p*w[...,None],w[...,None]],axis=-1),(du,dv))
 
-    def solve(axis,x,t,guess):
+    def solve(axis,x,t,guess,tol=2.e-12):
         x,t,guess = np.broadcast_arrays(x,t,guess)
         uv = np.empty(x.shape+(2,))
         uv[...,axis] = guess
@@ -319,7 +319,7 @@ def material_solver(data,fields):
             step = dot(n,speed)/dg
             if not np.isfinite(step).all():
                 return None
-            if np.max(abs(step))<2.e-12:
+            if np.max(abs(step))<tol:
                 if dg.min()<0<dg.max():
                     return None
                 return uv[...,axis],p
@@ -327,6 +327,12 @@ def material_solver(data,fields):
         return None
     return solve
 
+
+def chart_nodes(br,k):
+    f = .5-.5*np.cos(np.arange(1,k+1)*np.pi/k)
+    z = br[:-1,None]+np.outer(np.diff(br),f)
+    z[:,-1] = br[1:]
+    return np.r_[br[0],z.ravel()],np.r_[br[0],np.repeat(br,k),br[-1]]
 
 def inverse_chart(data,params,fields,dense):
     """Keep a moving source knot on one isoparameter of an inverse graph."""
@@ -346,13 +352,7 @@ def inverse_chart(data,params,fields,dense):
     solve = material_solver(data,fields)
     seed = v[abs(u-pivot).argmin()]
     k = 10 if dense else 8
-    def nodes(br):
-        f = .5-.5*np.cos(np.arange(1,k+1)*np.pi/k)
-        z = br[:-1,None]+np.outer(np.diff(br),f)
-        z[:,-1] = br[1:]
-        return np.r_[br[0],z.ravel()],np.r_[br[0],np.repeat(br,k),br[-1]]
-
-    y,ys = nodes(np.linspace(min(t)-1.e-8,max(t)+1.e-8,5))
+    y,ys = chart_nodes(np.linspace(min(t)-1.e-8,max(t)+1.e-8,5),k)
     roots = solve(1,pivot,np.r_[t,y],seed)
     if roots is None:
         return None
@@ -363,7 +363,7 @@ def inverse_chart(data,params,fields,dense):
     s = (v-landmarks[:len(t)])/width[:len(t)]
     if min(s)>=0 or max(s)<=1:
         return None
-    z,zs = nodes(np.r_[min(s)-1.e-6,np.linspace(0.,1.,8),max(s)+1.e-6])
+    z,zs = chart_nodes(np.r_[min(s)-1.e-6,np.linspace(0.,1.,8),max(s)+1.e-6],k)
     free = landmarks[len(t):]+z[:,None]*width[len(t):]
     fit = np.linalg.lstsq(np.c_[s,t,np.ones(len(t))],u,rcond=None)[0]
     result = solve(0,free,y,fit[0]*z[:,None]+fit[1]*y+fit[2])
@@ -377,3 +377,58 @@ def inverse_chart(data,params,fields,dense):
     cu = make_interp_spline(z,world,k=k,t=zs)
     cv = make_interp_spline(y,cu.c.transpose(1,0,2),k=k,t=ys)
     return (k,k,zs,ys,cv.c.transpose(1,0,2),[]),np.c_[s,t]
+
+
+def cap_chart(data,params,fields,dense):
+    """Use distance in time from the endpoint on an inverse contact graph."""
+    from scipy.optimize import linprog
+    from scipy.spatial import cKDTree
+    u,v,t = params.T
+    size = np.ptp(params,axis=0)
+    if min(data[:2])<2 or size.min()<=0:
+        return None
+    if abs(max(t)-fields[0].t[-1])<1.e-9:
+        sign,offset = -1,max(t)
+    elif abs(min(t)-fields[0].t[0])<1.e-9:
+        sign,offset = 1,min(t)
+    else:
+        return None
+    solve = material_solver(data,fields)
+    if solve(0,v,t,u,tol=5.e-11) is None:
+        return None
+
+    # Minimize the extension of the strip past the actual contact
+    # circuit, then take a monotone majorant. This keeps the cap
+    # straight and avoids artificial turns between sparse stations.
+    n = 6
+    knots = min(v)+size[1]*np.r_[np.zeros(3),np.linspace(0,1,n+1),np.ones(3)]
+    basis = BSpline(knots,np.eye(n+3),3)
+    depth = sign*(t-offset)
+    floor = size[2]*.0007
+    result = linprog(np.ones(n+3),-basis(v),-depth-floor,bounds=(floor,size[2]+2*floor))
+    if not result.success:
+        return None
+    co = result.x
+    width = BSpline(knots,min((np.maximum.accumulate(co),
+                               np.maximum.accumulate(co[::-1])[::-1]),key=np.sum),3)
+    s = depth/width(v)
+    k = 8
+    nv,nt = (36,12) if dense else (18,7)
+    y,ys = chart_nodes(np.linspace(-.0001,1.,nt+1),k)
+    breaks = np.linspace(min(v),max(v),nv+1)
+    breaks[0] -= 1.e-6
+    breaks[-1] += 1.e-6
+    z,zs = chart_nodes(breaks,k)
+    if width(z).min()<=0:
+        return None
+    time = offset+sign*y*width(z[:,None])
+    target = np.stack(np.broadcast_arrays(z[:,None],time),axis=-1)/size[1:]
+    nearest = cKDTree(params[:,1:]/size[1:]).query(target)[1]
+    solution = solve(0,z[:,None],time,u[nearest],tol=5.e-11)
+    if solution is None:
+        return None
+    _,p = solution
+    world = np.einsum('uvj,uvjk->uvk',p,fields[1](time))+fields[0](time)
+    cu = make_interp_spline(z,world,k=k,t=zs)
+    cv = make_interp_spline(y,cu.c.transpose(1,0,2),k=k,t=ys)
+    return (k,k,zs,ys,cv.c.transpose(1,0,2),[]),np.c_[v,s]

@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from scipy.interpolate import make_interp_spline, NdBSpline
 
-from contact_chart import inverse_chart, equations, oblique, profile, project, strip
+from contact_chart import cap_chart, inverse_chart, equations, oblique, profile, project, strip
 
 
 class ContactChart(unittest.TestCase):
@@ -54,7 +54,7 @@ class ContactChart(unittest.TestCase):
         np.testing.assert_allclose(world, np.c_[q[:,0],.8*np.ones(3),.32*np.ones(3)],
                                    atol=1.e-9,rtol=0.)
 
-    def test_moving_knot_in_inverse_graph(self):
+    def moving_knot(self):
         # The source is z=u²-uv. Translation (t,0,t²) gives
         # 2u=v+2t and the knot u=.5 follows v=1-2t.
         ku = [0.,0.,0.,.5,1.,1.,1.]
@@ -67,6 +67,23 @@ class ContactChart(unittest.TestCase):
         fields = self.fields.copy()
         fields[0] = make_interp_spline(times,np.c_[times,zero,times**2])
         fields[2] = make_interp_spline(times,np.c_[zero+1,zero,2*times])
+        return data,fields
+
+    def test_cap_inverse_graph(self):
+        data,fields = self.moving_knot()
+        v = np.linspace(.1,.9,41)
+        t = np.r_[.3*(1-v)**2,np.zeros_like(v)]
+        v = np.r_[v,v]
+        u = t+v/2
+        params = np.c_[u,v,t]
+        (k,l,us,vs,p,_),uv = cap_chart(data,params,fields,False)
+        chart = NdBSpline((us,vs),p,(k,l))
+        np.testing.assert_allclose(chart(uv),np.c_[u+t,v,u*u-u*v+t*t],atol=1.e-10,rtol=0.)
+        np.testing.assert_array_equal(uv[41:,1],0.)
+        self.assertIsNone(cap_chart(data,params[:41],fields,False))
+
+    def test_moving_knot_in_inverse_graph(self):
+        data,fields = self.moving_knot()
         v,t = np.array([[.05,.9,.9,.05],[.3,.3,.45,.45]])
         params = np.c_[t+v/2,v,t]
         (k,l,us,vs,p,_),uv = inverse_chart(data,params,fields,False)
