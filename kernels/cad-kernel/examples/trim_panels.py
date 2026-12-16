@@ -1162,7 +1162,7 @@ def hole_counts(part):
         exp.Next()
     return loops
 
-def main(folder, csv_path, dest):
+def main(folder, csv_path, dest, *, require_solid=False):
     start = perf_counter()
     sampler = TrimSampler()
     get = read_supports(folder / 'supports.jsonl', sampler)
@@ -1360,6 +1360,8 @@ def main(folder, csv_path, dest):
         part = assemble(part)
         structure = solid_structure(part)
         print('shells per solid',structure,flush=True)
+    elif require_solid:
+        raise ValueError("incomplete sweep cannot be exported as a solid")
     elif not BRepCheck_Analyzer(part, theIsParallel=True).IsValid():
         raise ValueError("invalid assembly of shared panels")
     built = perf_counter()

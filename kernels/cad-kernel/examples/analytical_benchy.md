@@ -2,11 +2,30 @@
 
 This development example uses the integration boat from the cad-kernel runner. Run it from the runner's `kernels/cad-kernel` directory with the matching geomsolver checkout and a Python environment with NumPy, SciPy and cadquery-ocp.
 
+Build both examples, then run the complete sweep with STEP readback.
+
 ```sh
-cargo build --release --example trim_kernel
+cargo build --release --example analytical_benchy --example trim_kernel
+OPENBLAS_NUM_THREADS=1 python3 examples/sweep_benchy.py swept.step
+```
+
+This command uses the same 192 intervals and 5e-7 mm inset alignment
+as the diagnostic commands below. It starts the tracer before importing
+the Python CAD libraries and waits for a successful exit before reading
+any trace data. Temporary files live beside the destination. A hard
+link makes the final file available only after solid validation and
+STEP readback. Choose a new filename on a filesystem supporting hard
+links. Set `CARGO_TARGET_DIR` for both commands if using a custom build
+directory.
+
+To retain intermediate files and run the separate topology audit, use
+the individual stages instead. The diagnostic exporter also accepts
+incomplete networks.
+
+```sh
 cargo run --release --example analytical_benchy -- 192 - topology 5e-7 align-insets > traces.csv
 python3 examples/audit_topology.py topology traces.csv
-python3 examples/trim_panels.py topology traces.csv swept.step
+python3 examples/trim_panels.py topology traces.csv diagnostic.step
 (cd examples && python3 -m unittest test_contact_chart test_sweep_solid test_compact_chart test_trim_sampling)
 ```
 

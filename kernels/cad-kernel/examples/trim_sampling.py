@@ -1,5 +1,6 @@
 """Batch trim probes on immutable exchange nets, with OCCT fallback."""
 import ctypes
+import os
 import sys
 from pathlib import Path
 from weakref import WeakKeyDictionary
@@ -11,7 +12,8 @@ def native_kernel():
     """Use the local release example if built alongside this exporter."""
     name = {'darwin': 'libtrim_kernel.dylib', 'win32': 'trim_kernel.dll'}.get(
         sys.platform, 'libtrim_kernel.so')
-    path = Path(__file__).resolve().parents[1] / 'target' / 'release' / 'examples' / name
+    target = Path(os.environ.get('CARGO_TARGET_DIR', Path(__file__).resolve().parents[1]/'target'))
+    path = target / 'release' / 'examples' / name
     if not path.is_file():
         return None
     kernel = ctypes.CDLL(str(path))
