@@ -352,8 +352,11 @@ def read_supports(filename):
             chart = oblique(data,params,fields,dense)
             if chart is None:
                 return None
-            net,uv = chart
-            return surface(*net),uv
+            net,uv,*mapping = chart
+            exchange = surface(*net)
+            if mapping:
+                support.mappings[exchange] = mapping[0]
+            return exchange,uv
         if profile:
             if name=='Face' and kind in ('cylinder','cone') and dense:
                 return contact(kind, data, params, dense, extra_time=True)
@@ -423,9 +426,44 @@ def read_supports(filename):
         if len(w):
             w = np.repeat(np.array(w)[:, None], len(motion.c), axis=1)
         return surface(degree, motion.k, u, motion.t*time_scale, poles, w), np.c_[coord,t*time_scale]
+    support.mappings = {}
     return support
 
-def refine(left, right, target=5.e-7):
+def material_stations(left,right,arc,mappings):
+    # Contact projection can vary rapidly even when a trim is short
+    # in 3D. Subdivide in the material parameter, then map both uses
+    # to their exchange charts at the same chord stations.
+    (a,t,u),(b,_,v) = left,right
+    info = arc[0]
+    cap = (info['kind']=='Cap' and b in mappings and
+           info['source1'].startswith(('Start','End')) and
+           info['source2']=='Face('+info['source1'].split('(')[1])
+    crossing = info['kind']=='Crossing' and a==b and b in mappings
+    if not (cap or crossing):
+        return None
+    transform,solve,spacing = mappings[b]
+    steps = np.ceil(np.maximum(abs(np.diff(u[:,0])),abs(np.diff(v[:,0])))/spacing)
+    if max(steps)<=1 or sum(steps)>4000:
+        return None
+    times = np.r_[t[0],np.concatenate([np.linspace(l,r,max(1,int(n))+1)[1:]
+                                     for l,r,n in zip(t,t[1:],steps)])]
+    def interpolate(side):
+        q = np.array([[float(p[k+side]) for k in 'uvt'] for p in arc])
+        return make_interp_spline(t,q,k=min(3,len(t)-1))(times)
+    if cap:
+        q = interpolate('2')
+        q[:,2] = float(info['t1'])
+        station = solve(q)
+        if station is None:
+            return None
+        x,y = station[:,:2],transform(station)
+    else:
+        x,y = (transform(interpolate(side)) for side in '12')
+    x[[0,-1]],y[[0,-1]] = u[[0,-1]],v[[0,-1]]
+    return times,np.c_[x,y],crossing
+
+
+def refine(left, right, target=5.e-7, material=None):
     # Common chord parameter, in increasing trace order. Correct each
     # new station simultaneously on both supports. Only take the
     # minimum displacement normal to the local branch.
@@ -463,6 +501,12 @@ def refine(left, right, target=5.e-7):
             x = x-step/lengths
         return x if k<9 else start
 
+    if material is not None:
+        t,q,crossing = material
+        if crossing:
+            # The interpolants above are Newton seeds only.
+            for j in range(1,len(t)-1):
+                q[j] = correct(q[j],t[j+1]-t[j-1])
     best = (np.inf,t,q)
     for _ in range(10):
         c = make_interp_spline(t, q, k=min(3,len(t)-1))
@@ -477,7 +521,7 @@ def refine(left, right, target=5.e-7):
         if maximum < best[0]:
             best = (maximum,t,q)
         ids = np.flatnonzero(dist.max(axis=1)>target)
-        if not len(ids) or len(t)>400:
+        if not len(ids) or len(t)>(2400 if material is not None else 400):
             break
         extra = u[ids,1]
         new = np.array([correct(x,r) for x,r in zip(c(extra), np.diff(t)[ids])])
@@ -984,7 +1028,8 @@ def main(folder, csv_path, dest):
                 elif end:
                     t = length-np.sqrt(length*(length-t))
                 left = s,t,uv
-            curves[i,0],curves[i,1] = refine(left,right)
+            material = material_stations(left,right,arc,get.mappings)
+            curves[i,0],curves[i,1] = refine(left,right,material=material)
     for i,side in curves:
         if not side:
             pair(i)

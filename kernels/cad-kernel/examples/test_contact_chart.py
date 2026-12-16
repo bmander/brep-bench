@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from scipy.interpolate import make_interp_spline, NdBSpline
 
-from contact_chart import equations, oblique, profile, strip
+from contact_chart import equations, oblique, profile, project, strip
 
 
 class ContactChart(unittest.TestCase):
@@ -38,6 +38,21 @@ class ContactChart(unittest.TestCase):
         self.assertTrue(np.all(lower(u)<base))
         self.assertTrue(np.all(lower(u)+width(u)>top))
         self.assertTrue(np.all(width(np.linspace(0.,1.,1001))>0))
+
+    def test_cap_stations_follow_contact_after_projection(self):
+        params = self.samples
+        c = profile(self.data,params)
+        result = project(c,params,self.fields,False,self.data[3],params.min(0),
+                         np.ptp(params,axis=0),0.,0.,True,spans=8)
+        (k,l,u,v,p,_),_,(transform,cap,spacing) = result
+        self.assertGreater(spacing,0.)
+        q = np.array([[.2,.41,.4],[.4,.39,.4],[.6,.42,.4]])
+        corrected = cap(q)
+        np.testing.assert_allclose(corrected[:,1],.4,atol=1.e-12,rtol=0.)
+        np.testing.assert_allclose(corrected[:,2],q[:,2])
+        world = NdBSpline((u,v),p,(k,l))(transform(corrected))
+        np.testing.assert_allclose(world, np.c_[q[:,0],.8*np.ones(3),.32*np.ones(3)],
+                                   atol=1.e-9,rtol=0.)
 
     def test_rational_profile_derivatives(self):
         self.data[-1] = [[1.,.75,1.],[1.,.9,1.]]

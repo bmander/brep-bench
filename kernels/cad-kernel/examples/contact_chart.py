@@ -75,7 +75,7 @@ def equations(c, u, kv, fields, size):
     return evaluate
 
 
-def strip(u,s):
+def strip(u,s,spans=4):
     # An enclosing rectangle with straight sides can include a fold
     # outside the panel. Bound the projected trim by two cubic splines.
     # Maximizing the sum of the lower control values (and minimizing
@@ -83,17 +83,24 @@ def strip(u,s):
     # coordinate change matters. No 3D geometry is fitted here.
     from scipy.optimize import linprog
 
-    knots = np.r_[np.zeros(3),np.linspace(0,1,5),np.ones(3)]
-    basis = BSpline(knots,np.eye(7),3)
+    knots = np.r_[np.zeros(3),np.linspace(0,1,spans+1),np.ones(3)]
+    basis = BSpline(knots,np.eye(spans+3),3)
     mat = basis(u)
     def bound(sign):
         y = sign*s
-        result = linprog(-np.ones(7),mat,y-.0005,
+        result = linprog(-np.ones(spans+3),mat,y-.0005,
                          bounds=(y.min()-.001,y.max()-.0005))
         return sign*result.x if result.success else None
     lower,upper = bound(1),bound(-1)
     if lower is None or upper is None:
         return None
+    if spans>4:
+        # Sparse constraints on a narrow branch can make the two
+        # bounding splines oscillate between trim stations. Use a
+        # monotone minorant on the widening side, preserving all
+        # inequalities and keeping the other side straight.
+        lower = np.minimum.accumulate(np.minimum(lower,s.max()-.125))
+        upper[:] = s.max()+.005
     # Check positivity on the complete interval, including the
     # extrema of each cubic, before dividing by the strip width.
     from scipy.interpolate import PPoly
@@ -104,12 +111,12 @@ def strip(u,s):
     return BSpline(knots,lower,3),width
 
 
-def project(c, params, fields, dense, kv, origin, size, angle, shear, curved):
+def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, spans=4):
     a,b = np.sin(angle),np.cos(angle)
     x = (params-origin)/size
     s = b*x[:,1]-a*x[:,2]
     if curved:
-        band = strip(x[:,0],s)
+        band = strip(x[:,0],s,spans)
         if band is None:
             return None
         lower,width = band
@@ -122,6 +129,9 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved):
 
     if curved:
         k,ns = (10,14) if dense else (9,10)
+
+    if spans>4:
+        k,ns = (10,15) if dense else (9,12)
 
     def nodes(lo,hi,interior):
         br = np.unique([lo,*[v for v in interior if lo+1.e-9<v<hi-1.e-9],hi])
@@ -145,12 +155,26 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved):
                              for l,r in zip(breaks,breaks[1:])])
     if curved:
         extra = origin[0]+size[0]*lower.t[4:-4]
+        if spans>4:
+            # A constant portion of the coordinate map adds no knots.
+            # Resolve large changes in strip width along the profile.
+            ends = np.unique(lower.t)
+            delta = abs(np.diff(width(ends)))
+            extra = np.unique(np.concatenate([
+                np.linspace(l,r,2+int(np.ceil(change*50)))
+                for l,r,change in zip(ends,ends[1:],delta) if change>1.e-12
+            ] or [np.empty(0)]))
+            extra = origin[0]+size[0]*extra[(extra>0)&(extra<1)]
         ui = np.r_[ui,[q for q in extra if np.all(abs(ui-q)>1.e-8)]]
     u,us = nodes(min(params[:,0])-pad,max(params[:,0])+pad,ui)
     lo,hi = min(s)-pad,max(s)+pad
     interior = np.linspace(lo,hi,ns+1)
     if curved:
         interior = lo+(hi-lo)*(.5-.5*np.cos(np.linspace(0,np.pi,ns+1)))
+    if spans>4:
+        # The determinant can turn quickly at a narrow strip end.
+        extra = (hi-lo)*np.array([.003,.008,.035])
+        interior = np.r_[interior,lo+extra,hi-extra]
     z0,zs = nodes(lo,hi,interior)
     uu = (u[:,None]-origin[0])/size[0]
     if curved:
@@ -193,7 +217,31 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved):
     world = np.einsum('uvj,uvjk->uvk',p,fields[1](t))+fields[0](t)
     cu = make_interp_spline(u,world,k=k,t=us)
     cz = make_interp_spline(z0,cu.c.transpose(1,0,2),k=k,t=zs)
-    return (k,k,us,zs,cz.c.transpose(1,0,2),[]),np.c_[params[:,0],s]
+    result = (k,k,us,zs,cz.c.transpose(1,0,2),[]),np.c_[params[:,0],s]
+    if spans<=4:
+        return result
+
+    def transform(q):
+        x = (q-origin)/size
+        r = (b*x[:,1]-a*x[:,2]-lower(x[:,0]))/width(x[:,0])
+        return np.c_[q[:,0],r]
+
+    def cap(q):
+        # At fixed u and endpoint time, recover the contact on the
+        # actual material profile before changing its coordinates.
+        evaluate = equations(c,q[:,0],kv,fields,size)
+        v = q[:,1:2].copy()
+        for _ in range(12):
+            _,g,gv,_ = evaluate(v,q[:,2:])
+            if np.any(gv==0):
+                return None
+            delta = size[1]*g/gv
+            v -= delta
+            if abs(delta).max()<1.e-11:
+                return np.c_[q[:,0],v,q[:,2]]
+        return None
+
+    return (*result,(transform,cap,size[0]/(spans*k)))
 
 
 def oblique(data, params, fields, dense):
@@ -225,4 +273,10 @@ def oblique(data, params, fields, dense):
         chart = project(c,params,fields,dense,kv,origin,size,direction,shear,curved)
         if chart is not None:
             return chart
+    # For a profile with a short transition between narrow and
+    # wide portions, allow a strip break per source knot.
+    spans = len(np.unique(data[2]))
+    if spans>4:
+        return project(c,params,fields,dense,kv,origin,size,
+                       angle+.2*(gap.max()-np.pi),0.,True,spans)
     return None
