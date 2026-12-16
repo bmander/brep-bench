@@ -1,0 +1,36 @@
+# Analytical Benchy sweep
+
+This development example uses the integration boat from the cad-kernel runner. Run it from the runner's `kernels/cad-kernel` directory with the matching geomsolver checkout and a Python environment with NumPy, SciPy and cadquery-ocp.
+
+```sh
+cargo run --release --example analytical_benchy -- 192 - topology 5e-7 align-insets > traces.csv
+python3 examples/audit_topology.py topology traces.csv
+python3 examples/trim_panels.py topology traces.csv swept.step
+(cd examples && python3 -m unittest test_contact_chart test_sweep_solid)
+```
+
+The source incidence allowance is in millimetres. The current boat fails its own source check. The final argument lets the example align parallel inset planes on a working copy within the allowance. It prints the affected faces and displacement. Omit that argument to test unchanged input. The integration boat construction stays unchanged.
+
+## Construction
+
+The trajectory moves the reference point (0, 0, 15) along the cubic Bézier path with control points (0, 0, 15), (80, 0, 15), (120, 80, 75), (200, 80, 75) and angles (2π, π, π/2). The solver uses intersections of rays with moving source geometry to locate exposed patches and seed branches. Section sampling also gives independent volume estimates. These sections never supply polygons for the output.
+
+For a source face P(u,v) with normal N, the envelope condition is
+
+```text
+g(u,v,t) = N · (velocity(t) + angular_velocity(t) × P) = 0.
+```
+
+The other supports are the endpoint faces and swept source edges. Rust continues contact, source-boundary and intersection curves, clips buried portions, and assigns junction and coedge identities. The network records both material visits along each shared curve. The topology audit checks the cycles at vertices, opposing coedges, holes and Euler characteristics before exchange.
+
+For STEP, the exporter evaluates the contact equations in regular parameter charts and interpolates exchange splines. Straight, oblique and turning projections handle different folds. At a self-contact pinch the two visits may require different faces. Additional cuts share vertex and edge identities. No surface mesh, voxel field or spatial welding supplies the boundary.
+
+## Interpreting the result
+
+The exporter also supports incomplete diagnostic inputs. A written file alone does not imply a solid. For a complete exchange, check all of the following.
+
+* There are no skipped panels. Every paired trim passes the sampled 0.000001 mm test.
+* The exporter prints a nonempty list of shells per solid. It checks closed oriented shells and uses containment to identify cavities.
+* After STEP readback the face and wire counts, paired edge incidence and shell counts agree. OpenCascade validates the result.
+
+The gap checks measure consistency of the two surface traces at sampled positions. They do not bound the global Hausdorff error of the solid. Seed coverage, numerical continuation, source tolerance and STEP interpolation affect the result. Inspect the trace error counts and run independent geometry checks before relying on the model.

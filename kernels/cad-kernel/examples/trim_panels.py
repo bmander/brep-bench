@@ -1,5 +1,5 @@
-"""Audit closed trim loops as analytical panels sewn into open STEP shells.
-This diagnostic exports partial results and reports missing panels.
+"""Compile analytical trim loops into STEP shells or closed solids.
+This diagnostic exports partial results as open shells and reports missing panels.
 It checks containment on a common source chart. Winding edge
 panels and incomplete trim circuits can still require additional cuts.
 Usage: python trim_panels.py topology_dir traces.csv panels.step
@@ -1076,10 +1076,13 @@ def hole_counts(part):
 def main(folder, csv_path, dest):
     get = read_supports(folder / 'supports.jsonl')
     wires, traces = defaultdict(list), defaultdict(list)
+    complete = True
     with open(folder / 'wires.csv') as f:
         for r in csv.DictReader(f):
             if r['closed']=='true':
                 wires[int(r['wire'])].append(r)
+            else:
+                complete = False
     with open(csv_path) as f:
         for r in csv.DictReader(f):
             traces[int(r['arc'])].append(r)
@@ -1227,6 +1230,15 @@ def main(folder, csv_path, dest):
     expected_wires[1] += sum(ok.values())-len(holes)
     if hole_counts(part) != expected_wires:
         raise ValueError("missing inner or outer wire")
+    expected = Counter(Counter(int(r["arc"]) for w in active for r in w).values())
+    structure = None
+    if complete and not sum(rejected.values()) and set(gaps)==set(traces)|set(cuts):
+        if expected!=Counter({2:len(gaps)}):
+            raise ValueError('nonmanifold swept shell')
+        from sweep_solid import assemble, solid_structure
+        part = assemble(part)
+        structure = solid_structure(part)
+        print('shells per solid',structure,flush=True)
     writer = STEPControl_Writer()
     if (writer.Transfer(part,STEPControl_AsIs)!=IFSelect_RetDone or
             writer.Write(dest)!=IFSelect_RetDone):
@@ -1252,7 +1264,8 @@ def main(folder, csv_path, dest):
         counts[ids.Add(exp.Current())]+=1
         exp.Next()
     print("edge uses",Counter(counts.values()))
-    expected = Counter(Counter(int(r["arc"]) for w in active for r in w).values())
+    if structure is not None and solid_structure(result)!=structure:
+        raise ValueError("STEP readback changed solid or cavity count")
     if count!=sum(ok.values()) or not valid or Counter(counts.values())!=expected:
         raise ValueError("STEP readback changed panel count, validity or incidence")
 
