@@ -752,6 +752,28 @@ def source_panel(get,group,traces):
                 row['reversed'] = str(row['reversed']!='true').lower()
     return curves,error
 
+def cut_support(surface,ring,curves):
+    # Restrict only at existing knots enclosing the convex hull of all
+    # trim control points. This preserves every parameter and avoids
+    # duplicating an entire spline net on each side of a pinch.
+    if (not isinstance(surface,Geom_BSplineSurface)
+            or surface.IsUPeriodic() or surface.IsVPeriodic()):
+        return surface
+    poles = []
+    for row in ring:
+        _,t,uv = curves[int(row['arc']),int(row['side'])]
+        poles.append(make_interp_spline(t,uv,k=min(3,len(t)-1)).c)
+    limits = []
+    for x,knots in zip(np.concatenate(poles).T,(surface.UKnots(),surface.VKnots())):
+        values = np.array(list(knots))
+        l = np.searchsorted(values,min(x),side='left')-1
+        r = np.searchsorted(values,max(x),side='right')
+        limits.extend([values[max(0,l)],values[min(len(values)-1,r)]])
+    if tuple(limits)!=surface.Bounds():
+        surface.Segment(*limits)
+    return surface
+
+
 def split_pinch(wire, curves, index):
     # Two successive uses of one self-intersection on a nonperiodic
     # sheet cannot be exported as an ordinary seam. Divide the chart
@@ -784,7 +806,8 @@ def split_pinch(wire, curves, index):
                     checks = {a:b for ring in rings for a,b in panel(ring,curves).items()}
                     # OCCT keys pcurves by surface identity. Keep the
                     # two branches on separate copies of this surface.
-                    other = s.Copy()
+                    other = cut_support(s.Copy(),rings[1],curves)
+                    cut_support(s,rings[0],curves)
                     for use in rings[1]:
                         _,t,p = curves[key(use)]
                         curves[key(use)] = other,t,p
