@@ -314,7 +314,7 @@ def read_supports(filename):
         cu = make_interp_spline(u,world,k=degree)
         ct = make_interp_spline(ts,cu.c.transpose(1,0,2),k=9)
         s = surface(cu.k,ct.k,cu.t,ct.t,ct.c.transpose(1,0,2),[])
-        return s, np.column_stack((coord,t))
+        return s, np.column_stack((coord,t)), True
 
 
     def support(label, params, dense=False, profile=False):
@@ -411,6 +411,8 @@ def refine(left, right, target=5.e-7):
             z, r = diff(b,x[2:])
             err = p-z
             d = np.linalg.norm(err)
+            if not np.isfinite(d) or not np.isfinite(l).all() or not np.isfinite(r).all():
+                return start
             if k==0:
                 limit = max(1.e-6, reach*.15, d*6)
                 origin = 0.5*(p+z)
@@ -420,6 +422,8 @@ def refine(left, right, target=5.e-7):
                 break
             jac = np.column_stack((l,-r))
             lengths = np.maximum(np.linalg.norm(jac,axis=0),1.e-15)
+            if not np.isfinite(lengths).all():
+                return start
             step = np.linalg.lstsq(jac/lengths, err, rcond=1.e-5)[0]
             if np.linalg.norm(step)>limit*2:
                 step = np.linalg.lstsq(jac/lengths, err, rcond=.1)[0]
@@ -464,8 +468,12 @@ def prepare(get,wire,traces,dense=False,profile=False):
         if name.startswith('Face') and not profile:
             return prepare(get,wire,traces,dense,True)
         raise ValueError('unsupported '+name.split('(')[0])
+    explicit_contact = False
     if isinstance(s,tuple):
-        s, coords = s
+        if len(s) == 3:
+            s, coords, explicit_contact = s
+        else:
+            s, coords = s
     else:
         coords = params[:,[0,2] if name.startswith('Edge') else [0,1]]
     # Unwrap the ordered circuit before restoring individual coedge
@@ -482,18 +490,23 @@ def prepare(get,wire,traces,dense=False,profile=False):
         start += len(samples)
         for i,(p,(a,b)) in enumerate(zip(pts,uv)):
             error = s.Value(a,b).Distance(gp_Pnt(*p))
-            if name.startswith("Face") and 1.e-6 < error < 1.e-5 and s.UDegree()==1:
+            if explicit_contact and 1.e-6 < error < 1.e-5:
                 # A shared smooth join carries the contact time of one
-                # side. Recover local parameters on the other ruling.
-                # Keep the same target point and verify the new lift.
+                # side. Recover the local coordinates on the other
+                # surface without moving the common 3D target.
                 origin,du,dv = gp_Pnt(),gp_Vec(),gp_Vec()
                 s.D1(a,b,origin,du,dv)
                 jac = np.array([du.Coord(),dv.Coord()]).T
                 step = np.linalg.lstsq(jac,p-origin.Coord(),rcond=1.e-9)[0]
+                bounds = np.asarray(s.Bounds()).reshape(2,2)
                 if (np.linalg.norm(jac*step) < 4*error and abs(step[0]) < 4.e-5
-                        and abs(step[1]) < 1.e-7 and 0. <= b+step[1] <= 1.):
-                    uv[i] += step
-                    error = s.Value(*uv[i]).Distance(gp_Pnt(*p))
+                        and abs(step[1]) < 1.e-7):
+                    q = np.clip(uv[i]+step,*bounds.T)
+                    residual = s.Value(*q).Distance(gp_Pnt(*p))
+                    if residual < error:
+                        uv[i],error = q,residual
+            if not np.isfinite(error):
+                raise ValueError('nonfinite surface station')
             worst = max(worst,error)
         if worst > 1.e-6:
             if name.startswith('Face') and not dense and worst < 1.e-2:
@@ -527,6 +540,8 @@ def panel(wire,curves):
         # only at the samples that were used for interpolation.
         probes = (t[:-1,None] + chord[:,None]*np.arange(1,8)/8).ravel()
         xyz = np.array([s.Value(a,b).Coord() for a,b in c(probes)])
+        if not np.isfinite(xyz).all():
+            raise ValueError('nonfinite trim sample')
         edge_checks[int(row["arc"]),int(row["side"])] = (
             xyz[::-1] if row["reversed"] == "true" else xyz)
         edge = BRepBuilderAPI_MakeEdge(pc, s)
