@@ -247,7 +247,7 @@ def read_supports(filename):
         cv = make_interp_spline(v,cu.c.transpose(1,0,2),k=dv,t=kv)
         return surface(du,dv,ku,kv,cv.c.transpose(1,0,2),[]),params[:,:2]
 
-    def contact(kind, data, params, dense):
+    def contact(kind, data, params, dense, extra_time=False):
         if kind in ("spline","extrusion"):
             return implicit(kind,data,params,dense)
         if kind not in ("plane", "cylinder","cone"):
@@ -263,7 +263,9 @@ def read_supports(filename):
             return fields[2](t) + np.cross(fields[3](t), o)
         def axis(u):
             return np.linspace(u.min(), u.max(), 49 if dense else (33 if np.ptp(t)>.07 else 17))
-        ts = axis(t)
+        # Long branches near the minimum radial speed can require
+        # more resolution in time even on a narrow axial interval.
+        ts = np.linspace(t.min(), t.max(), 81) if extra_time else axis(t)
         trans, rot, _, omega = (f(ts) for f in fields)
         if kind == 'plane':
             ts = np.linspace(max(times[0],ts[0]-1.e-7), min(times[-1],ts[-1]+1.e-7), len(ts))
@@ -324,6 +326,8 @@ def read_supports(filename):
             return None
         kind, *data = src[key]
         if profile:
+            if name=='Face' and kind in ('cylinder','cone') and dense:
+                return contact(kind, data, params, dense, extra_time=True)
             return implicit(kind,data,params,dense,True) if name=='Face' and kind=='spline' else None
         if name == 'Face':
             return contact(kind, data, params, dense)
@@ -871,11 +875,11 @@ def main(folder, csv_path, dest):
     for i,side in curves:
         if not side:
             pair(i)
-    # Smooth joins can agree at the supplied stations while the
+    # Smooth and tangent joins can agree at the supplied stations while the
     # time interpolation between them still needs refinement.
     retry = set()
     for (i,k),(s,t,uv) in curves.items():
-        if k or (i,1) not in curves or traces[i][0]['kind']!='Smooth':
+        if k or (i,1) not in curves or traces[i][0]['kind'] not in ('Smooth','Tangent'):
             continue
         b,_,other = curves[i,1]
         probe = (t[:-1,None]+np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
