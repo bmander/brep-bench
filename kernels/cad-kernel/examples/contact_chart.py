@@ -1,4 +1,4 @@
-"""Regular projections of rational quadratic profile contacts for STEP exchange."""
+"""Regular projections of spline contacts for STEP exchange."""
 import numpy as np
 from scipy.interpolate import BSpline, make_interp_spline
 
@@ -280,3 +280,100 @@ def oblique(data, params, fields, dense):
         return project(c,params,fields,dense,kv,origin,size,
                        angle+.2*(gap.max()-np.pi),0.,True,spans)
     return None
+
+
+def material_solver(data,fields):
+    """Solve the contact equation for one of the two source coordinates."""
+    from scipy.interpolate import NdBSpline
+    du,dv,ku,kv,poles,weights = data
+    p = np.asarray(poles)
+    w = np.asarray(weights) if len(weights) else np.ones(p.shape[:-1])
+    net = NdBSpline((ku,kv),np.concatenate([p*w[...,None],w[...,None]],axis=-1),(du,dv))
+
+    def solve(axis,x,t,guess):
+        x,t,guess = np.broadcast_arrays(x,t,guess)
+        uv = np.empty(x.shape+(2,))
+        uv[...,axis] = guess
+        uv[...,1-axis] = x
+        vel,omega = fields[2](t),fields[3](t)
+        for _ in range(18):
+            q = net(uv)
+            if np.any(q[...,3]<=0):
+                return None
+            p = q[...,:3]/q[...,3:]
+            def project(d):
+                return d[...,:3]-p*d[...,3:]
+            hu,hv = net(uv,nu=(1,0)),net(uv,nu=(0,1))
+            a,b = project(hu),project(hv)
+            n = np.cross(a,b)
+            dx = (b if axis else a)/q[...,3:]
+            da = project(net(uv,nu=(2-axis,axis)))-dx*hu[...,3:]
+            db = project(net(uv,nu=(1-axis,1+axis)))-dx*hv[...,3:]
+            speed = vel+np.cross(omega,p)
+            dn = np.cross(da,b)+np.cross(a,db)
+            def dot(a,b):
+                return (a*b).sum(-1)
+            dg = dot(dn,speed)+dot(n,np.cross(omega,dx))
+            if np.any(dg==0):
+                return None
+            step = dot(n,speed)/dg
+            if not np.isfinite(step).all():
+                return None
+            if np.max(abs(step))<2.e-12:
+                if dg.min()<0<dg.max():
+                    return None
+                return uv[...,axis],p
+            uv[...,axis] -= np.clip(step,-.05,.05)
+        return None
+    return solve
+
+
+def inverse_chart(data,params,fields,dense):
+    """Keep a moving source knot on one isoparameter of an inverse graph."""
+    du,dv,ku,kv = data[:4]
+    if min(du,dv)<2 or np.ptp(params,axis=0).min()<=0:
+        return None
+    u,v,t = params.T
+    def interior(knots,x):
+        return [q for q in np.unique(knots) if min(x)<q<max(x)]
+    # A moving landmark on the solved coordinate and a fixed one on
+    # the free coordinate define an affine change of chart at each
+    # time. Respect both source breaks during interpolation.
+    uk,vk = interior(ku,u),interior(kv,v)
+    if len(uk)!=1 or len(vk)!=1:
+        return None
+    pivot,fixed = uk[0],vk[0]
+    solve = material_solver(data,fields)
+    seed = v[abs(u-pivot).argmin()]
+    k = 10 if dense else 8
+    def nodes(br):
+        f = .5-.5*np.cos(np.arange(1,k+1)*np.pi/k)
+        z = br[:-1,None]+np.outer(np.diff(br),f)
+        z[:,-1] = br[1:]
+        return np.r_[br[0],z.ravel()],np.r_[br[0],np.repeat(br,k),br[-1]]
+
+    y,ys = nodes(np.linspace(min(t)-1.e-8,max(t)+1.e-8,5))
+    roots = solve(1,pivot,np.r_[t,y],seed)
+    if roots is None:
+        return None
+    landmarks = roots[0]
+    width = fixed-landmarks
+    if width.min()<=0<=width.max():
+        return None
+    s = (v-landmarks[:len(t)])/width[:len(t)]
+    if min(s)>=0 or max(s)<=1:
+        return None
+    z,zs = nodes(np.r_[min(s)-1.e-6,np.linspace(0.,1.,8),max(s)+1.e-6])
+    free = landmarks[len(t):]+z[:,None]*width[len(t):]
+    fit = np.linalg.lstsq(np.c_[s,t,np.ones(len(t))],u,rcond=None)[0]
+    result = solve(0,free,y,fit[0]*z[:,None]+fit[1]*y+fit[2])
+    if result is None:
+        return None
+    r,p = result
+    if (abs(r[k]-pivot).max()>1.e-9 or
+            np.any((r-pivot)*z[:,None]*np.sign(r[-1,0]-pivot)<-1.e-10)):
+        return None
+    world = np.einsum('uvj,vjk->uvk',p,fields[1](y))+fields[0](y)
+    cu = make_interp_spline(z,world,k=k,t=zs)
+    cv = make_interp_spline(y,cu.c.transpose(1,0,2),k=k,t=ys)
+    return (k,k,zs,ys,cv.c.transpose(1,0,2),[]),np.c_[s,t]

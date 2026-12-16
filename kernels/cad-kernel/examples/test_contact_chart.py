@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from scipy.interpolate import make_interp_spline, NdBSpline
 
-from contact_chart import equations, oblique, profile, project, strip
+from contact_chart import inverse_chart, equations, oblique, profile, project, strip
 
 
 class ContactChart(unittest.TestCase):
@@ -53,6 +53,28 @@ class ContactChart(unittest.TestCase):
         world = NdBSpline((u,v),p,(k,l))(transform(corrected))
         np.testing.assert_allclose(world, np.c_[q[:,0],.8*np.ones(3),.32*np.ones(3)],
                                    atol=1.e-9,rtol=0.)
+
+    def test_moving_knot_in_inverse_graph(self):
+        # The source is z=u²-uv. Translation (t,0,t²) gives
+        # 2u=v+2t and the knot u=.5 follows v=1-2t.
+        ku = [0.,0.,0.,.5,1.,1.,1.]
+        kv = [0.,0.,0.,.7,1.,1.,1.]
+        poles = [[[u,v,h-u*v] for v in (0.,.35,.85,1.)]
+                 for u,h in zip((0.,.25,.75,1.),(0.,0.,.5,1.))]
+        data = [2,2,ku,kv,poles,[]]
+        times = np.linspace(0.,1.,17)
+        zero = np.zeros_like(times)
+        fields = self.fields.copy()
+        fields[0] = make_interp_spline(times,np.c_[times,zero,times**2])
+        fields[2] = make_interp_spline(times,np.c_[zero+1,zero,2*times])
+        v,t = np.array([[.05,.9,.9,.05],[.3,.3,.45,.45]])
+        params = np.c_[t+v/2,v,t]
+        (k,l,us,vs,p,_),uv = inverse_chart(data,params,fields,False)
+        chart = NdBSpline((us,vs),p,(k,l))
+        u = params[:,0]
+        np.testing.assert_allclose(chart(uv),np.c_[u+t,v,u*u-u*v+t*t],atol=1.e-10,rtol=0.)
+        samples = chart([[0.,.34],[1.,.34]])
+        np.testing.assert_allclose(samples[:,1],[.32,.7],atol=1.e-10,rtol=0.)
 
     def test_rational_profile_derivatives(self):
         self.data[-1] = [[1.,.75,1.],[1.,.9,1.]]

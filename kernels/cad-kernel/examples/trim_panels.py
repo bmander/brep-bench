@@ -348,8 +348,10 @@ def read_supports(filename):
         if profile=='oblique':
             if name!='Face' or kind!='spline':
                 return None
-            from contact_chart import oblique
+            from contact_chart import oblique, inverse_chart
             chart = oblique(data,params,fields,dense)
+            if chart is None:
+                chart = inverse_chart(data,params,fields,dense)
             if chart is None:
                 return None
             net,uv,*mapping = chart
@@ -508,7 +510,7 @@ def refine(left, right, target=5.e-7, material=None):
             for j in range(1,len(t)-1):
                 q[j] = correct(q[j],t[j+1]-t[j-1])
     best = (np.inf,t,q)
-    for _ in range(10):
+    for _ in range(20):
         c = make_interp_spline(t, q, k=min(3,len(t)-1))
         u = t[:-1,None]+np.diff(t)[:,None]*np.array([.25,.5,.75])
         loc = c(u.ravel())
