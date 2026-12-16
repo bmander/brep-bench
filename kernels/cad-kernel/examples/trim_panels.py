@@ -760,14 +760,21 @@ def main(folder, csv_path, dest):
             arc = traces[i]
             first = arc[0]
             if (first['kind']=='Crossing' and first['source1'].startswith('Edge')
-                    and first['source1']==first['source2']
-                    and all(p['t1']==p['t2'] and p['u1']==p['u2']
-                            for p in (first,arc[-1]))):
+                    and first['source1']==first['source2']):
                 # Chord distance is quadratic in either source parameter
-                # at an ordinary pinch. Use a common square-root parameter
-                # at both ends to keep the two inverse branches regular.
+                # at an ordinary pinch. Reparameterize both inverse
+                # branches together so each stays regular up to the tip.
+                start,end = [p['t1']==p['t2'] and p['u1']==p['u2']
+                             for p in (first,arc[-1])]
                 s,t,uv = left
-                left = s, np.arccos(np.clip(1-2*t/t[-1],-1,1))*t[-1]/np.pi, uv
+                length = t[-1]
+                if start and end:
+                    t = np.arccos(np.clip(1-2*t/length,-1,1))*length/np.pi
+                elif start:
+                    t = np.sqrt(length*t)
+                elif end:
+                    t = length-np.sqrt(length*(length-t))
+                left = s,t,uv
             curves[i,0],curves[i,1] = refine(left,right)
     for i,side in curves:
         if not side:
