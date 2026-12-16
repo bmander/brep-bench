@@ -1,0 +1,48 @@
+"""Contact chart checks. Run with python -m unittest test_contact_chart."""
+import unittest
+
+import numpy as np
+from scipy.interpolate import make_interp_spline, NdBSpline
+
+from contact_chart import equations, oblique, profile
+
+
+class ContactChart(unittest.TestCase):
+    def setUp(self):
+        # Extrude z = v² along u. Translation (0,t,t²) gives
+        # contact at t = v, so the image is (u,2v,2v²).
+        poles = [[[u,0,0],[u,.5,0],[u,1,1]] for u in (0.,1.)]
+        self.data = [1,2,[0.,0.,1.,1.],[0.]*3+[1.]*3,poles,[]]
+        t = np.linspace(0.,1.,17)
+        zero = np.zeros_like(t)
+        self.fields = [make_interp_spline(t,a) for a in (
+            np.c_[zero,t,t*t], np.tile(np.eye(3),(len(t),1,1)),
+            np.c_[zero,zero+1,2*t], np.zeros((len(t),3)))]
+        self.samples = np.array([[0.,.1,.1],[1.,.2,.2],[1.,.9,.9],[0.,.8,.8]])
+
+    def test_interior_contact(self):
+        for dense in (False,True):
+            (k,l,u,v,p,_),uv = oblique(self.data,self.samples,self.fields,dense)
+            chart = NdBSpline((u,v),p,(k,l))
+            # Affine combinations in the projected chart correspond
+            # to the same affine combinations in material coordinates.
+            weights = np.array([[.2,.3,.1,.4],[.05,.1,.8,.05]])
+            a,b,_ = (weights@self.samples).T
+            np.testing.assert_allclose(chart(weights@uv),np.c_[a,2*b,2*b*b],atol=1.e-10,rtol=0.)
+
+    def test_rational_profile_derivatives(self):
+        self.data[-1] = [[1.,.75,1.],[1.,.9,1.]]
+        c = profile(self.data,self.samples)
+        u,v,t = self.samples.T
+        size = np.ptp(self.samples,axis=0)
+        f = equations(c,u,self.data[3],self.fields,size)
+        v,t = v[:,None],t[:,None]+.03
+        _,_,gv,gt = f(v,t)
+        h = 1.e-6
+        for derivative,dx,dt in [(gv,h*size[1],0.),(gt,0.,h*size[2])]:
+            diff = (f(v+dx,t+dt)[1]-f(v-dx,t-dt)[1])/(2*h)
+            np.testing.assert_allclose(derivative,diff,atol=1.e-8,rtol=0.)
+
+
+if __name__ == '__main__':
+    unittest.main()

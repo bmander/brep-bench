@@ -345,6 +345,15 @@ def read_supports(filename):
         if key not in src:
             return None
         kind, *data = src[key]
+        if profile=='oblique':
+            if name!='Face' or kind!='spline':
+                return None
+            from contact_chart import oblique
+            chart = oblique(data,params,fields,dense)
+            if chart is None:
+                return None
+            net,uv = chart
+            return surface(*net),uv
         if profile:
             if name=='Face' and kind in ('cylinder','cone') and dense:
                 return contact(kind, data, params, dense, extra_time=True)
@@ -461,6 +470,10 @@ def refine(left, right, target=5.e-7):
         loc = c(u.ravel())
         dist = np.array([a.Value(*x[:2]).Distance(b.Value(*x[2:])) for x in loc]).reshape(-1,3)
         maximum = float(dist.max())
+        # A cubic projection can run outside a tiny source knot span.
+        # Stop a divergent refinement and allow the chart retry.
+        if not np.isfinite(maximum) or maximum > max(.01,1000*best[0]):
+            break
         if maximum < best[0]:
             best = (maximum,t,q)
         ids = np.flatnonzero(dist.max(axis=1)>target)
@@ -489,8 +502,10 @@ def prepare(get,wire,traces,dense=False,profile=False):
     params = np.array(args)
     s = get(name,params,dense,profile)
     if s is None:
-        if name.startswith('Face') and not profile:
-            return prepare(get,wire,traces,dense,True)
+        if name.startswith('Face') and profile!='oblique':
+            if not profile:
+                return prepare(get,wire,traces,dense,True)
+            return prepare(get,wire,traces,dense,'oblique')
         raise ValueError('unsupported '+name.split('(')[0])
     explicit_contact = False
     if isinstance(s,tuple):
@@ -514,6 +529,22 @@ def prepare(get,wire,traces,dense=False,profile=False):
         start += len(samples)
         for i,(p,(a,b)) in enumerate(zip(pts,uv)):
             error = s.Value(a,b).Distance(gp_Pnt(*p))
+            if profile=='oblique' and 1.e-8 < error < 2.e-4:
+                # At a smooth join each face has its own time root.
+                # Project the common 3D station onto this local chart.
+                origin,du,dv = gp_Pnt(),gp_Vec(),gp_Vec()
+                bounds = np.asarray(s.Bounds()).reshape(2,2)
+                for _ in range(3):
+                    s.D1(*uv[i],origin,du,dv)
+                    jac = np.array([du.Coord(),dv.Coord()]).T
+                    step = np.linalg.lstsq(jac,p-origin.Coord(),rcond=1.e-8)[0]
+                    q = np.clip(uv[i]+step,*bounds.T)
+                    if np.linalg.norm(q-[a,b])>1.e-4:
+                        break
+                    residual = s.Value(*q).Distance(gp_Pnt(*p))
+                    if residual>=error:
+                        break
+                    uv[i],error = q,residual
             if explicit_contact and 1.e-6 < error < 1.e-5:
                 # A shared smooth join carries the contact time of one
                 # side. Recover the local coordinates on the other
@@ -537,6 +568,8 @@ def prepare(get,wire,traces,dense=False,profile=False):
                 return prepare(get,wire,traces,True,profile)
             if name.startswith('Face') and not profile:
                 return prepare(get,wire,traces,dense,True)
+            if name.startswith('Face') and profile is True:
+                return prepare(get,wire,traces,dense,'oblique')
             raise ValueError('surface residual')
         chord = np.linalg.norm(np.diff(pts, axis=0),axis=1)
         if min(chord) < 1.e-9:
@@ -958,6 +991,7 @@ def main(folder, csv_path, dest):
     # Smooth and tangent joins can agree at the supplied stations while the
     # time interpolation between them still needs refinement.
     retry = set()
+    smooth = set()
     for (i,k),(s,t,uv) in curves.items():
         if k or (i,1) not in curves or traces[i][0]['kind'] not in ('Smooth','Tangent'):
             continue
@@ -966,13 +1000,22 @@ def main(folder, csv_path, dest):
         x,y = make_interp_spline(t,np.c_[uv,other],k=min(3,len(t)-1))(probe).reshape(-1,2,2).transpose(1,0,2)
         if any(s.Value(*u).Distance(b.Value(*v))>1.e-6 for u,v in zip(x,y)):
             retry.update([(i,0),(i,1)])
+            if traces[i][0]['kind']=='Smooth':
+                smooth.add(i)
     changed = set()
     for j,(wire,_) in enumerate(prepared):
         if not any((int(r['arc']),int(r['side'])) in retry for r in wire):
             continue
-        try:
-            sub,error = prepare(get,wire,traces,True)
-        except ValueError:
+        # For a smooth join the old and new graphs can have very
+        # different conditioning, especially near a source knot.
+        modes = ['oblique',False] if any(int(r['arc']) in smooth for r in wire) else [False]
+        for mode in modes:
+            try:
+                sub,error = prepare(get,wire,traces,True,mode)
+                break
+            except ValueError:
+                pass
+        else:
             continue
         prepared[j] = (wire,error)
         original.update(sub)

@@ -1,0 +1,162 @@
+"""Regular projections of rational quadratic profile contacts for STEP exchange."""
+import numpy as np
+from scipy.interpolate import BSpline, make_interp_spline
+
+
+def profile(data, params):
+    du, dv, ku, kv, poles, weights = data
+    if dv != 2 or len(kv) != 6:
+        return None
+    p = np.asarray(poles)
+    w = np.asarray(weights) if len(weights) else np.ones(p.shape[:-1])
+    c = BSpline(ku, np.concatenate([p*w[..., None], w[..., None]], axis=-1), du)
+    # A station at a multiple knot can be a few ulps into the other
+    # span. Use the derivative on the side where the panel lies. A small
+    # extrapolation for exchange must use that same polynomial.
+    for right,u in enumerate((params[:,0].min(), params[:,0].max())):
+        near = np.unique([x for x in ku if abs(x-u)<1.e-7 and ku.count(x)==du])
+        if len(near) != 1:
+            continue
+        knot = near[0]
+        c = c.insert_knot(knot)
+        i = np.searchsorted(c.t, knot)
+        if right:
+            c = BSpline(c.t[:i+du+1], c.c[:i], du)
+        else:
+            c = BSpline(c.t[i:], c.c[i:], du)
+    return c
+
+
+def equations(c, u, kv, fields, size):
+    # Precompute the coefficients in the profile parameter. For
+    # homogeneous position (H,W), a scaled normal is
+    # W Hu x Hv + Wu Hv x H + Wv H x Hu. The moving part of the
+    # contact equation is a dot product with the body twist.
+    def power(h):
+        a,b,d = h.transpose(1,0,2)
+        return np.array([a, 2*(b-a), a-2*b+d])
+
+    def derivative(p):
+        return p[1:]*np.arange(1,len(p))[:,None,None]
+
+    def cross(x,y):
+        out = np.zeros((len(x)+len(y)-1, len(u), 3))
+        for i,a in enumerate(x):
+            for j,b in enumerate(y):
+                out[i+j] += np.cross(a[:,:3],b[:,:3])
+        return out
+
+    def weight(x,y):
+        out = np.zeros((len(x)+len(y)-1, len(u), 3))
+        for i,a in enumerate(x):
+            for j,b in enumerate(y):
+                out[i+j] += a*b[:,3:]
+        return out
+
+    h = power(c(u))
+    a,b = power(c(u,1)),derivative(h)
+    n = weight(cross(a,b),h) + weight(cross(h,a),b) + weight(cross(b,h),a)
+    line = np.concatenate([weight(n,h), cross(h,n)],axis=-1)
+    span = kv[-1]-kv[0]
+    dl = derivative(line)/span
+
+    def evaluate(v,t):
+        def value(p):
+            return np.polynomial.polynomial.polyval(
+                ((v-kv[0])/span)[...,None], p[:,:,None], tensor=False)
+        def twist(order):
+            return np.concatenate([f(t,nu=order) for f in fields[2:]],axis=-1)
+        def dot(x,y):
+            return np.sum(x*y,axis=-1)
+        pos, r = value(h),value(line)
+        w = twist(0)
+        return (pos[...,:3]/pos[...,3:], dot(r,w), dot(value(dl),w)*size[1],
+                dot(r,twist(1))*size[2])
+    return evaluate
+
+
+def project(data, params, fields, dense, addition, shear):
+    c = profile(data, params)
+    if c is None:
+        return None
+    kv = data[3]
+    origin = params.min(0)
+    size = np.ptp(params, axis=0)
+    if size.min()<=0:
+        return None
+    # Center the profile/time gradients in an open half circle.
+    # obliqueContact in ContactDegree.lean identifies the projection
+    # pivot. Check the sign again at every interpolation node.
+    gradient = equations(c, params[:,0], kv, fields, size)
+    _,_,gv,gt = gradient(params[:,1:2],params[:,2:])
+    phi = np.sort(np.arctan2(gv,gt).ravel())
+    gap = np.diff(np.r_[phi,phi[0]+2*np.pi])
+    if gap.max()<=np.pi:
+        return None
+    angle = phi[gap.argmax()]+gap.max()/2+np.pi
+    angle += addition*(gap.max()-np.pi)
+    a,b = np.sin(angle),np.cos(angle)
+    x = (params-origin)/size
+    s = b*x[:,1]-a*x[:,2]
+    slope=shear*np.linalg.lstsq(np.c_[np.ones(len(s)),x[:,0]],s,rcond=None)[0][1]
+    s-=slope*x[:,0]
+    d = a*x[:,1]+b*x[:,2]
+    k,ns = (10,8) if dense else (8,5)
+
+    def nodes(lo,hi,interior):
+        br = np.unique([lo,*[v for v in interior if lo+1.e-9<v<hi-1.e-9],hi])
+        knots = np.r_[lo,np.repeat(br,k),hi]
+        g = .5-.5*np.cos(np.arange(1,k+1)*np.pi/k)
+        z = br[:-1,None]+np.outer(np.diff(br),g)
+        z[:,-1] = br[1:]
+        return np.r_[lo,z.ravel()],knots
+
+    # Pad the exchange chart to permit local projection of inherited
+    # station discrepancies. The trim remains on the original circuit.
+    pad = 1.e-5
+    ui = c.t[c.k+1:-c.k-1]
+    if len(ui)<6:
+        # Subdivide the actual knot spans. A uniform partition over the
+        # complete range can introduce near-duplicate interior knots,
+        # which become identical when STEP rounds their coordinates.
+        lo,hi = min(params[:,0]),max(params[:,0])
+        breaks = np.unique([lo,*[v for v in ui if lo+1.e-8<v<hi-1.e-8],hi])
+        ui = np.concatenate([np.linspace(l,r,int(np.ceil(8*(r-l)/(hi-lo)))+1)
+                             for l,r in zip(breaks,breaks[1:])])
+    u,us = nodes(min(params[:,0])-pad,max(params[:,0])+pad,ui)
+    lo,hi = min(s)-pad,max(s)+pad
+    z,zs = nodes(lo,hi,np.linspace(lo,hi,ns+1))
+    evaluate = equations(c,u,kv,fields,size)
+    fit = np.linalg.lstsq(np.c_[np.ones(len(s)),x[:,0],s],d,rcond=None)[0]
+    r = fit[0]+fit[1]*(u[:,None]-origin[0])/size[0]+fit[2]*z
+    z0 = z
+    z = z+slope*(u[:,None]-origin[0])/size[0]
+    for _ in range(18):
+        v = origin[1]+(b*z+a*r)*size[1]
+        t = origin[2]+(-a*z+b*r)*size[2]
+        p,g,gv,gt = evaluate(v,t)
+        pivot = a*gv+b*gt
+        if np.any(pivot==0):
+            return None
+        step = g/pivot
+        if abs(step).max()<1.e-10:
+            break
+        r -= np.clip(step,-.3,.3)
+    else:
+        return None
+    if np.any(pivot<=0) or not np.isfinite(p).all():
+        return None
+    world = np.einsum('uvj,uvjk->uvk',p,fields[1](t))+fields[0](t)
+    cu = make_interp_spline(u,world,k=k,t=us)
+    cz = make_interp_spline(z0,cu.c.transpose(1,0,2),k=k,t=zs)
+    return (k,k,us,zs,cz.c.transpose(1,0,2),[]),np.c_[params[:,0],s]
+
+def oblique(data, params, fields, dense):
+    # A shear in the longitudinal coordinate can remove corners of
+    # the enclosing rectangle that cross a fold outside the trim.
+    # If necessary rotate within the admissible angular interval.
+    for angle,shear in [(0,1.),(-.2,0.),(.2,0.),(0,0.)]:
+        chart = project(data,params,fields,dense,angle,shear)
+        if chart is not None:
+            return chart
+    return None
