@@ -1,4 +1,6 @@
-"""Audit individual trim loops as STEP panels. Does not create a solid.
+"""Audit closed trim loops as analytical panels sewn into open STEP shells.
+This diagnostic exports partial results and reports missing panels.
+It does not classify holes, enclose a volume or certify a solid.
 Usage: python trim_panels.py topology_dir traces.csv panels.step
 Requires cadquery-ocp, numpy and scipy.
 """
@@ -18,7 +20,7 @@ from OCP.BRepLib import BRepLib
 from OCP.Geom import (Geom_BSplineSurface, Geom_Plane, Geom_CylindricalSurface,
                       Geom_ConicalSurface, Geom_SphericalSurface, Geom_ToroidalSurface)
 from OCP.Geom2d import Geom2d_BSplineCurve
-from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Pnt2d
+from OCP.gp import gp_Vec, gp_Ax3, gp_Dir, gp_Pnt, gp_Pnt2d
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPControl import STEPControl_Reader, STEPControl_Writer, STEPControl_AsIs
 from OCP.TColgp import TColgp_Array1OfPnt2d, TColgp_Array2OfPnt
@@ -26,6 +28,12 @@ from OCP.TColStd import TColStd_Array1OfReal, TColStd_Array1OfInteger, TColStd_A
 from OCP.TopAbs import TopAbs_FACE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS_Compound
+
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS_Edge, TopoDS_Wire, TopoDS_Vertex, TopoDS_Shell
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_REVERSED, TopAbs_FORWARD
+
+from OCP.TopTools import TopTools_IndexedMapOfShape
 
 def array(cls, vals, convert):
     a = cls(1, len(vals))
@@ -169,7 +177,63 @@ def read_supports(filename):
         return surface(degree, motion.k, u, motion.t, poles, w)
     return support
 
-def panel(get, wire, traces):
+def refine(left, right, target=5.e-7):
+    # Common chord parameter, in increasing trace order. Correct each
+    # new station simultaneously on both supports. Only take the
+    # minimum displacement normal to the local branch.
+    (a, t, ua), (b, _, ub) = left, right
+    q = np.column_stack((ua, ub))
+
+    def diff(s, x):
+        p, u, v = gp_Pnt(), gp_Vec(), gp_Vec()
+        s.D1(*x, p, u, v)
+        return np.array(p.Coord()), np.array([u.Coord(), v.Coord()]).T
+
+    def correct(x,reach):
+        start = x.copy()
+        for k in range(10):
+            p, l = diff(a,x[:2])
+            z, r = diff(b,x[2:])
+            err = p-z
+            d = np.linalg.norm(err)
+            if k==0:
+                limit = max(1.e-6, reach*.15, d*6)
+                origin = 0.5*(p+z)
+            if np.linalg.norm(0.5*(p+z)-origin)>limit:
+                return start
+            if d<target/16:
+                break
+            jac = np.column_stack((l,-r))
+            lengths = np.maximum(np.linalg.norm(jac,axis=0),1.e-15)
+            step = np.linalg.lstsq(jac/lengths, err, rcond=1.e-5)[0]
+            if np.linalg.norm(step)>limit*2:
+                step = np.linalg.lstsq(jac/lengths, err, rcond=.1)[0]
+            x = x-step/lengths
+        return x if k<9 else start
+
+    best = (np.inf,t,q)
+    for _ in range(10):
+        c = make_interp_spline(t, q, k=min(3,len(t)-1))
+        u = t[:-1,None]+np.diff(t)[:,None]*np.array([.25,.5,.75])
+        loc = c(u.ravel())
+        dist = np.array([a.Value(*x[:2]).Distance(b.Value(*x[2:])) for x in loc]).reshape(-1,3)
+        maximum = float(dist.max())
+        if maximum < best[0]:
+            best = (maximum,t,q)
+        ids = np.flatnonzero(dist.max(axis=1)>target)
+        if not len(ids) or len(t)>400:
+            break
+        extra = u[ids,1]
+        new = np.array([correct(x,r) for x,r in zip(c(extra), np.diff(t)[ids])])
+        t = np.r_[t,extra]
+        order = np.argsort(t)
+        t = t[order]
+        q = np.vstack((q,new))[order]
+    _,t,q = best
+    return (a,t,q[:,:2]), (b,t,q[:,2:])
+
+
+def prepare(get,wire,traces):
     name = wire[0]['source']
     rows, args = [], []
     for row in wire:
@@ -188,9 +252,9 @@ def panel(get, wire, traces):
     else:
         coords = params[:,[0,2] if name.startswith('Edge') else [0,1]]
     start = 0
-    builder = BRepBuilderAPI_MakeWire()
+    curves = {}
     worst = 0.
-    for samples in rows:
+    for row, samples in zip(wire,rows):
         pts = np.array([[float(q[k]) for k in 'xyz'] for q in samples])
         uv = coords[start:start+len(samples)]
         start += len(samples)
@@ -204,9 +268,30 @@ def panel(get, wire, traces):
         if min(chord) < 1.e-9:
             raise ValueError('coincident stations')
         t = np.r_[0., np.cumsum(chord)]
+        if row["reversed"]=="true":
+            t,uv = t[-1]-t[::-1], uv[::-1]
+        curves[int(row["arc"]),int(row["side"])] = (s,t,uv)
+    return curves,worst
+
+def panel(wire,curves):
+    # Check each bounded face independently before using it in a shell.
+    builder = BRepBuilderAPI_MakeWire()
+    edge_checks = {}
+    for row in wire:
+        key = int(row["arc"]),int(row["side"])
+        s,t,uv = curves[key]
+        if row["reversed"] == "true":
+            t,uv = t[-1]-t[::-1], uv[::-1]
+        chord = np.diff(t)
         c = make_interp_spline(t, uv, k=min(3,len(t)-1))
         poles = array(TColgp_Array1OfPnt2d, c.c, lambda q: gp_Pnt2d(*q))
         pc = Geom2d_BSplineCurve(poles, *knots(c.t), c.k)
+        # Compare paired uses in the common chord parameter, not
+        # only at the samples that were used for interpolation.
+        probes = (t[:-1,None] + chord[:,None]*np.arange(1,8)/8).ravel()
+        xyz = np.array([s.Value(a,b).Coord() for a,b in c(probes)])
+        edge_checks[int(row["arc"]),int(row["side"])] = (
+            xyz[::-1] if row["reversed"] == "true" else xyz)
         edge = BRepBuilderAPI_MakeEdge(pc, s)
         if not edge.IsDone():
             raise ValueError('edge construction')
@@ -221,7 +306,89 @@ def panel(get, wire, traces):
         raise ValueError('3D lift')
     if not BRepCheck_Analyzer(face).IsValid():
         raise ValueError('invalid panel')
-    return face, worst
+    return edge_checks
+
+def join(folder, active, curves, builder):
+    # Share topological vertices and edges strictly by solver ID.
+    # eps is the exchange tolerance in mm, never a weld radius.
+    vertices = {}
+    ends = {}
+    eps=1.e-6
+    with open(folder/'vertices.csv') as f:
+        for r in csv.DictReader(f):
+            i = int(r['vertex'])
+            if i not in vertices:
+                vertex = TopoDS_Vertex()
+                builder.MakeVertex(vertex,gp_Pnt(*(float(r[k]) for k in 'xyz')),eps)
+                vertices[i] = vertex
+            ends[int(r['arc']), r['last']=='true'] = i
+    owners = defaultdict(list)
+    for index,wire in enumerate(active):
+        for row in wire:
+            owners[int(row['arc'])].append((index,row))
+    edges = {}
+    for i,pairs in owners.items():
+        edge = TopoDS_Edge()
+        builder.MakeEdge(edge)
+        for _,row in pairs:
+            s,t,uv = curves[i,int(row['side'])]
+            c = make_interp_spline(t,uv,k=min(3,len(t)-1))
+            poles = array(TColgp_Array1OfPnt2d,c.c,lambda q:gp_Pnt2d(*q))
+            pc = Geom2d_BSplineCurve(poles,*knots(c.t),c.k)
+            builder.UpdateEdge(edge,pc,s,TopLoc_Location(),eps)
+        builder.Range(edge,t[0],t[-1])
+        for k, orientation in enumerate([TopAbs_FORWARD,TopAbs_REVERSED]):
+            vertex = vertices[ends[i,bool(k)]]
+            builder.Add(edge,vertex.Oriented(orientation))
+        if not BRepLib.BuildCurves3d_s(edge,1.e-7):
+            raise ValueError('failed to lift shared edge')
+        edges[i] = edge
+    nb = defaultdict(list)
+    for pairs in owners.values():
+        if len(pairs)==2:
+            (i,_),(j,_)=pairs
+            nb[i].append(j)
+            nb[j].append(i)
+    faces = {}
+    for i,wire in enumerate(active):
+        w = TopoDS_Wire()
+        builder.MakeWire(w)
+        for row in wire:
+            n = int(row['arc'])
+            s,_,_ = curves[n,int(row['side'])]
+            builder.Add(w,edges[n].Reversed() if row['reversed']=='true' else edges[n])
+        w.Closed(True)
+        face = BRepBuilderAPI_MakeFace(s,w,True).Face()
+        e = TopExp_Explorer(face,TopAbs_EDGE)
+        while e.More():
+            if e.Current().IsSame(edges[n]):
+                if (e.Current().Orientation()==TopAbs_REVERSED)!=(row['reversed']=='true'):
+                    face.Reverse()
+                break
+            e.Next()
+        faces[i]=face
+
+    shape = TopoDS_Compound()
+    builder.MakeCompound(shape)
+    sizes=[]
+    while faces:
+        stack=[next(iter(faces))]
+        shell=TopoDS_Shell()
+        builder.MakeShell(shell)
+        size=0
+        while stack:
+            i=stack.pop()
+            if i in faces:
+                builder.Add(shell,faces.pop(i))
+                size+=1
+                stack.extend(nb[i])
+        sizes.append(size)
+        builder.Add(shape,shell)
+    if not BRepCheck_Analyzer(shape).IsValid():
+        raise ValueError("invalid assembly of shared panels")
+    print('sewn shells',len(sizes),'largest',sorted(sizes,reverse=True)[:8],
+          flush=True)
+    return shape
 
 def main(folder, csv_path, dest):
     get = read_supports(folder / 'supports.jsonl')
@@ -234,27 +401,50 @@ def main(folder, csv_path, dest):
         for r in csv.DictReader(f):
             traces[int(r['arc'])].append(r)
     builder = BRep_Builder()
-    part = TopoDS_Compound()
-    builder.MakeCompound(part)
     ok, rejected = Counter(), Counter()
+    active = []
+    checks = {}
     gap = 0.
+    curves, prepared = {}, []
     for wire in wires.values():
         name = wire[0]['source']
         try:
-            face, error = panel(get,wire,traces)
+            sub,error = prepare(get,wire,traces)
+            prepared.append((wire,error))
+            curves.update(sub)
+        except ValueError as exc:
+            rejected[str(exc)] += 1
+    for i,side in curves:
+        if not side and (i,1) in curves:
+            curves[i,0],curves[i,1] = refine(curves[i,0],curves[i,1])
+    for wire,error in prepared:
+        name = wire[0]['source']
+        try:
+            paired = panel(wire,curves)
         except ValueError as exc:
             rejected[str(exc)] += 1
             continue
         gap = max(gap,error)
         ok[name.split('(')[0]] += 1
-        builder.Add(part, face)
+        active.append(wire)
+        checks.update(paired)
     print('panels', ok, 'max station residual', gap, 'skipped', rejected,flush=True)
+    gaps = {i:np.linalg.norm(pts-checks[i,1],axis=1).max()
+            for (i,k),pts in checks.items() if not k and (i,1) in checks}
+    if gaps:
+        print("shared traces",len(gaps),"maximum sampled separation in mm",
+              float(max(gaps.values())), "median",float(np.median(list(gaps.values()))),
+              "within 1e-6",sum(d<=1.e-6 for d in gaps.values()),flush=True)
+    if not active or max(gaps.values(),default=0.)>1.e-6:
+        raise ValueError("no panels or unresolved shared trim")
+    part = join(folder,active,curves,builder)
     writer = STEPControl_Writer()
-    assert writer.Transfer(part,STEPControl_AsIs)==IFSelect_RetDone
-    assert writer.Write(dest)==IFSelect_RetDone
+    if (writer.Transfer(part,STEPControl_AsIs)!=IFSelect_RetDone or
+            writer.Write(dest)!=IFSelect_RetDone):
+        raise ValueError("STEP transfer failed")
     reader = STEPControl_Reader()
-    assert reader.ReadFile(dest)==IFSelect_RetDone
-    assert reader.TransferRoots()
+    if reader.ReadFile(dest)!=IFSelect_RetDone or not reader.TransferRoots():
+        raise ValueError("STEP import failed")
     result = reader.OneShape()
     exp = TopExp_Explorer(result,TopAbs_FACE)
     count = 0
@@ -263,7 +453,16 @@ def main(folder, csv_path, dest):
         exp.Next()
     valid = BRepCheck_Analyzer(result).IsValid()
     print('faces after STEP import',count,'valid',valid)
-    assert count==sum(ok.values()) and valid
+    exp = TopExp_Explorer(result,TopAbs_EDGE)
+    ids = TopTools_IndexedMapOfShape()
+    counts = Counter()
+    while exp.More():
+        counts[ids.Add(exp.Current())]+=1
+        exp.Next()
+    print("edge uses",Counter(counts.values()))
+    expected = Counter(Counter(int(r["arc"]) for w in active for r in w).values())
+    if count!=sum(ok.values()) or not valid or Counter(counts.values())!=expected:
+        raise ValueError("STEP readback changed panel count, validity or incidence")
 
 if __name__=='__main__':
     main(Path(sys.argv[1]),*sys.argv[2:])
