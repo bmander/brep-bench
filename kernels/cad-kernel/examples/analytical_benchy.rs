@@ -319,6 +319,12 @@ fn trace(env: &Envelope, seeds: &[[Hit; 2]]) -> Result<(), String> {
         .flat_map(|(paths, _)| paths)
         .filter(|p| p.len() > 1)
         .collect();
+    for p in &mut paths {
+        if let Some(n) = env.circuit_end(p) {
+            p.truncate(n);
+            p.push(p[0]);
+        }
+    }
     let net = recover(env, &mut paths, &mut failed)?;
     if let Some(dir) = std::env::args().nth(3) {
         export_topology(&net, &dir).map_err(|e| e.to_string())?;
@@ -738,6 +744,12 @@ fn supports(dir: &str, b: &cad_kernel::topo::Brep, path: &Trajectory) -> std::io
         )?;
     }
     for (i, h) in b.faces().iter().enumerate() {
+        let loops: Vec<Vec<usize>> = h
+            .loops
+            .iter()
+            .map(|lp| lp.iter().map(|c| c.edge.index()).collect())
+            .collect();
+        writeln!(f, r#"["loops",{i},{loops:?}]"#)?;
         let s = &h.surface;
         let frame = s.frame();
         let axes = [frame.o, frame.z, frame.x];

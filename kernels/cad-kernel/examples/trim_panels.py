@@ -1,6 +1,6 @@
 """Audit closed trim loops as analytical panels sewn into open STEP shells.
 This diagnostic exports partial results and reports missing panels.
-It does not classify holes, enclose a volume or certify a solid.
+It handles complete source rings. General nesting is unresolved.
 Usage: python trim_panels.py topology_dir traces.csv panels.step
 Requires cadquery-ocp, numpy and scipy.
 """
@@ -25,7 +25,7 @@ from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPControl import STEPControl_Reader, STEPControl_Writer, STEPControl_AsIs
 from OCP.TColgp import TColgp_Array1OfPnt2d, TColgp_Array2OfPnt
 from OCP.TColStd import TColStd_Array1OfReal, TColStd_Array1OfInteger, TColStd_Array2OfReal
-from OCP.TopAbs import TopAbs_FACE
+from OCP.TopAbs import TopAbs_FACE, TopAbs_WIRE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS_Compound
 
@@ -401,7 +401,53 @@ def panel(wire,curves):
         raise ValueError('invalid panel')
     return edge_checks
 
-def join(folder, active, curves, builder):
+def source_cycles(folder, wires, traces):
+    # A complete contact around a closed source edge has a winding
+    # on the edge sweep. It cannot bound a disk on that sheet.
+    # On the face, keep the original outer/inner ordering, and only
+    # treat the region as one panel if every source loop is present.
+    loops = {i: row[0] for kind,i,*row in map(json.loads,
+             (folder/'supports.jsonl').read_text().splitlines()) if kind=='loops'}
+    circular = defaultdict(dict)
+    pending = set()
+    for i,wire in wires.items():
+        if len(wire)!=1:
+            continue
+        row = wire[0]
+        p = traces[int(row['arc'])][0]
+        if p['kind']!='Tangent':
+            continue
+        pending.add(i)
+        if p['source1'].startswith('Edge') and row['source']==p['source2']:
+            f = int(p['source2'][5:-1])
+            edge = int(p['source1'][5:-1])
+            circular[f].setdefault(edge,[]).append(i)
+    groups = []
+    for f,edges in circular.items():
+        source = loops.get(f,[])
+        if source and all(len(l)==1 and len(edges.get(l[0],[]))==1 for l in source):
+            group = [edges[l[0]][0] for l in source]
+            groups.append(group)
+    return groups,pending
+
+def source_panel(get,group,traces):
+    # All loops share a single time chart. The existing residual
+    # test rejects boundaries arriving on distinct contact branches.
+    rows = [w[0] for w in group]
+    curves,error = prepare(get,rows,traces)
+    checks = {}
+    for i,row in enumerate(rows):
+        key = int(row["arc"]),int(row["side"])
+        _,_,uv = curves[key]
+        x,y = uv.T
+        area = np.sum(x[:-1]*y[1:]-x[1:]*y[:-1])
+        if area==0 or not np.array_equal(uv[0],uv[-1]):
+            raise ValueError("irregular source circuit")
+        row['reversed'] = str((area>0)==(i>0)).lower()
+        checks.update(panel([row],curves))
+    return curves,error,checks
+
+def join(folder, active, curves, builder, holes):
     # Share topological vertices and edges strictly by solver ID.
     # eps is the exchange tolerance in mm, never a weld radius.
     vertices = {}
@@ -452,7 +498,7 @@ def join(folder, active, curves, builder):
             nb[i].append(j)
             nb[j].append(i)
     faces = {}
-    for i,wire in enumerate(active):
+    def make_wire(wire):
         w = TopoDS_Wire()
         builder.MakeWire(w)
         for row in wire:
@@ -460,7 +506,18 @@ def join(folder, active, curves, builder):
             s,_,_ = curves[n,int(row['side'])]
             builder.Add(w,edges[n].Reversed() if row['reversed']=='true' else edges[n])
         w.Closed(True)
-        face = BRepBuilderAPI_MakeFace(s,w,True).Face()
+        return w
+    inner = {i for group in holes.values() for i in group}
+    for i,wire in enumerate(active):
+        if i in inner:
+            continue
+        row = wire[-1]
+        n = int(row['arc'])
+        s,_,_ = curves[n,int(row['side'])]
+        maker = BRepBuilderAPI_MakeFace(s,make_wire(wire),True)
+        for h in holes.get(i,[]):
+            maker.Add(make_wire(active[h]))
+        face = maker.Face()
         e = TopExp_Explorer(face,TopAbs_EDGE)
         while e.More():
             if e.Current().IsSame(edges[n]):
@@ -492,6 +549,19 @@ def join(folder, active, curves, builder):
           flush=True)
     return shape
 
+def hole_counts(part):
+    exp = TopExp_Explorer(part,TopAbs_FACE)
+    loops = Counter()
+    while exp.More():
+        inner = TopExp_Explorer(exp.Current(),TopAbs_WIRE)
+        n = 0
+        while inner.More():
+            n += 1
+            inner.Next()
+        loops[n] += 1
+        exp.Next()
+    return loops
+
 def main(folder, csv_path, dest):
     get = read_supports(folder / 'supports.jsonl')
     wires, traces = defaultdict(list), defaultdict(list)
@@ -508,7 +578,27 @@ def main(folder, csv_path, dest):
     checks = {}
     gap = 0.
     curves, prepared = {}, []
-    for wire in wires.values():
+    groups,pending = source_cycles(folder,wires,traces)
+    holes = {}
+    for group in groups:
+        rings = [wires[i] for i in group]
+        try:
+            sub,error,paired = source_panel(get,rings,traces)
+        except ValueError as exc:
+            rejected[str(exc)] += len(group)
+        else:
+            gap = max(gap,error)
+            curves.update(sub)
+            checks.update(paired)
+            ok['Face'] += 1
+            holes[len(active)] = list(range(len(active)+1,len(active)+len(group)))
+            active.extend(rings)
+        pending.difference_update(group)
+    rejected['unpaired cycles'] += len(pending)
+    print('source panels', len(holes),'holes',sum(map(len,holes.values())),flush=True)
+    for i,wire in wires.items():
+        if i in pending or any(i in g for g in groups):
+            continue
         name = wire[0]['source']
         try:
             sub,error = prepare(get,wire,traces)
@@ -539,7 +629,11 @@ def main(folder, csv_path, dest):
               "within 1e-6",sum(d<=1.e-6 for d in gaps.values()),flush=True)
     if not active or max(gaps.values(),default=0.)>1.e-6:
         raise ValueError("no panels or unresolved shared trim")
-    part = join(folder,active,curves,builder)
+    part = join(folder,active,curves,builder,holes)
+    expected_wires = Counter(len(holes.get(i,[]))+1 for i in holes)
+    expected_wires[1] += sum(ok.values())-len(holes)
+    if hole_counts(part) != expected_wires:
+        raise ValueError("missing inner or outer wire")
     writer = STEPControl_Writer()
     if (writer.Transfer(part,STEPControl_AsIs)!=IFSelect_RetDone or
             writer.Write(dest)!=IFSelect_RetDone):
@@ -553,6 +647,9 @@ def main(folder, csv_path, dest):
     while exp.More():
         count += 1
         exp.Next()
+    if hole_counts(result) != expected_wires:
+        raise ValueError("STEP readback changed the wire count per face")
+    print("wires per face", expected_wires)
     valid = BRepCheck_Analyzer(result).IsValid()
     print('faces after STEP import',count,'valid',valid)
     exp = TopExp_Explorer(result,TopAbs_EDGE)
