@@ -632,6 +632,37 @@ def refine(left, right, target=5.e-7, material=None, *, sampler):
     return (a,t,q[:,:2]), (b,t,q[:,2:])
 
 
+def bounded_step(uv, jac, delta, bounds):
+    """Solve the two-variable linearized projection on a closed chart."""
+    step = np.linalg.lstsq(jac,delta,rcond=1.e-8)[0]
+    trial = uv + step
+    clipped = np.clip(trial,*bounds.T)
+    if np.array_equal(trial,clipped):
+        return trial
+    # Holding one coordinate at the boundary changes the optimum
+    # along the other unless the two tangents are orthogonal.
+    def cost(q):
+        return np.linalg.norm(delta-jac@(q-uv))
+
+    best = clipped
+    for fixed in (0,1):
+        free = 1-fixed
+        tangent = jac[:,free]
+        square = tangent@tangent
+        if square <= 0.:
+            continue
+        for limit in bounds[fixed]:
+            if abs(limit-uv[fixed])>1.e-4:
+                continue
+            residual = delta-jac[:,fixed]*(limit-uv[fixed])
+            q = uv.copy()
+            q[fixed] = limit
+            q[free] = np.clip(uv[free]+(tangent@residual)/square,*bounds[free])
+            if cost(q)<cost(best):
+                best = q
+    return best
+
+
 def prepare(get,wire,traces,dense=False,profile=False):
     name = wire[0]['source']
     rows, args = [], []
@@ -682,8 +713,11 @@ def prepare(get,wire,traces,dense=False,profile=False):
                 for _ in range(3):
                     s.D1(*uv[i],origin,du,dv)
                     jac = np.array([du.Coord(),dv.Coord()]).T
-                    step = np.linalg.lstsq(jac,p-origin.Coord(),rcond=1.e-8)[0]
-                    q = np.clip(uv[i]+step,*bounds.T)
+                    if i==0 or i==len(uv)-1:
+                        q = bounded_step(uv[i],jac,p-origin.Coord(),bounds)
+                    else:
+                        step = np.linalg.lstsq(jac,p-origin.Coord(),rcond=1.e-8)[0]
+                        q = np.clip(uv[i]+step,*bounds.T)
                     if np.linalg.norm(q-[a,b])>1.e-4:
                         break
                     residual = s.Value(*q).Distance(gp_Pnt(*p))

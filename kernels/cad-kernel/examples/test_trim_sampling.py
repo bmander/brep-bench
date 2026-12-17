@@ -10,8 +10,31 @@ from OCP.TopoDS import TopoDS_Solid
 from OCP.gp import gp_Pnt
 
 import trim_sampling
-from trim_panels import report_crossings, surface, source_cycles
+from trim_panels import bounded_step, report_crossings, surface, source_cycles
 from sweep_solid import ShellRays, explore, infinity, solid_structure
+
+
+class ChartBoundary(unittest.TestCase):
+    def test_skew_tangents_reoptimize_the_free_coordinate(self):
+        # The unconstrained solution moves along u alone. At u = 1
+        # the projection onto the v tangent still removes half the
+        # squared error. Coordinate-wise clipping loses this correction.
+        jac = np.array([[1., 1.], [0., 1.], [0., 0.]])
+        bounds = np.array([[0., 1.], [0., 1.]])
+        delta = np.array([2.e-7, 0., 0.])
+        for order in [[0, 1], [1, 0]]:
+            uv = np.array([1., .5])[order]
+            result = bounded_step(uv, jac[:, order], delta, bounds)
+            np.testing.assert_allclose(result[order], [1., .5000001], rtol=0., atol=1.e-15)
+
+    def test_corner_and_interior(self):
+        jac = np.eye(3, 2)
+        bounds = np.array([[0., 1.], [0., 1.]])
+        delta = np.array([-2.e-7, 2.e-7, 1.e-8])
+        corner = np.array([0., 1.])
+        np.testing.assert_array_equal(bounded_step(corner, jac, delta, bounds), corner)
+        mid = np.array([.5, .5])
+        np.testing.assert_allclose(bounded_step(mid, jac, delta, bounds), mid+delta[:2])
 
 
 class WireDiagnostics(unittest.TestCase):
