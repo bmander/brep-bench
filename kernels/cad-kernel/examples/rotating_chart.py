@@ -175,6 +175,10 @@ def _refine(net, uv, target, by, bv, solve):
     # bound total displacement inside the chart corrector's capture range.
     bad = ((abs(np.sum(delta*normal, axis=1)) > 4.e-7*h)
            | (np.linalg.norm(delta, axis=1) > 1.6e-4))
+    # Reprojection cannot step past a clamped chart boundary. Refine
+    # the endpoint spans if full displacement exceeds the trim budget.
+    boundary = np.any((uv <= 1.e-10) | (uv >= 1.-1.e-10), axis=1)
+    bad[:len(uv)] |= boundary & (np.linalg.norm(delta[:len(uv)], axis=1) > 5.e-7)
     if not np.any(bad):
         return ()
 

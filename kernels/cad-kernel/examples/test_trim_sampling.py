@@ -10,8 +10,46 @@ from OCP.TopoDS import TopoDS_Solid
 from OCP.gp import gp_Pnt
 
 import trim_sampling
-from trim_panels import surface
+from trim_panels import report_crossings, surface, source_cycles
 from sweep_solid import ShellRays, explore, infinity, solid_structure
+
+
+class WireDiagnostics(unittest.TestCase):
+    def test_closed_bow_tie_identifies_the_two_crossing_arcs(self):
+        from io import StringIO
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace
+        from OCP.gp import gp_Pln, gp_Dir
+        from OCP.TopAbs import TopAbs_EDGE
+
+        polygon = BRepBuilderAPI_MakePolygon()
+        for x,y in [(0,0),(1,1),(0,1),(1,0)]:
+            polygon.Add(gp_Pnt(x,y,0))
+        polygon.Close()
+        plane = gp_Pln(gp_Pnt(),gp_Dir(0,0,1))
+        face = BRepBuilderAPI_MakeFace(plane,polygon.Wire(),True).Face()
+        edges = dict(enumerate(explore(face,TopAbs_EDGE)))
+        with patch('sys.stderr',new_callable=StringIO) as log:
+            report_crossings({0:face},edges,[[dict(source='Plane')]])
+        self.assertRegex(log.getvalue(),r'Plane between arcs (0 2|2 0)')
+
+
+class PeriodicLoops(unittest.TestCase):
+    def test_rings_crossing_the_angular_cut(self):
+        def ring(u, v):
+            return [dict(kind='Boundary', u1=a % (2*np.pi), v1=b, t1=1.)
+                    for a,b in [(u-.2,v-.2),(u+.2,v-.2),(u+.2,v+.2),
+                                (u-.2,v+.2),(u-.2,v-.2)]]
+
+        source = 'End(1)'
+        # The raw angle range of the first loop appears to contain
+        # the second. They actually lie on opposite sides of the cylinder.
+        wires = {i:[dict(source=source, arc=str(i), side='0', reversed='false')]
+                 for i in (0,1)}
+        traces = {0:ring(0.,0.), 1:ring(np.pi,0.)}
+        self.assertEqual(source_cycles(wires,traces,{source}), ([],set()))
+        traces[1] = [dict(row, u1=(row['u1']-np.pi)*.5 % (2*np.pi),
+                          v1=row['v1']*.5) for row in traces[1]]
+        self.assertEqual(source_cycles(wires,traces,{source}), ([[0,1]],set()))
 
 
 class TrimSampling(unittest.TestCase):

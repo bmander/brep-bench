@@ -10,6 +10,28 @@ export OPENBLAS_NUM_THREADS=1
 time python3 examples/sweep_benchy.py
 ```
 
+To reproduce a variation, set `BENCHY_MOTION` to three rotation angles in
+degrees followed by the offset in millimetres of the third Bézier control
+point along Y. The default is `360,180,90,0`.
+
+```sh
+BENCHY_MOTION=359,180,90,0 python3 examples/sweep_benchy.py
+BENCHY_MOTION=360,180,90,1 python3 examples/sweep_benchy.py
+python3 examples/check_benchy_variations.py
+```
+
+The last command runs the default and all four variations independently,
+reports elapsed times and returns a nonzero status if any native solid
+fails validation. It does not export STEP.
+
+When the first tracing leaves loose ends, the runner retries local
+continuation and exchanges connected groups of trims with independent
+tracings. Each retry uses the same boat, trajectory and accuracy gates,
+with different search rays, index resolution or prediction steps. A
+closed first tracing skips the additional passes. A partial tracing
+remains available for the topology audit. The native sweep rejects
+open wires and invalid solids.
+
 The default run constructs the integration boat, traces the exposure
 network, builds and sews the trimmed surfaces and validates the resulting
 OpenCascade B-rep in memory. It uses 192 intervals and the 5e-7 mm inset

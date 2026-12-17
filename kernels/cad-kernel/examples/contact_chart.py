@@ -435,6 +435,20 @@ def cap_chart(data,params,fields,dense):
         sign,offset = 1,min(t)
     else:
         return None
+    if dense:
+        # Stay on the polynomial piece containing the trim. The
+        # interpolation rectangle can extend across a C1 knot.
+        du,dv,ku,kv,p,w=data
+        if not len(w):
+            c=BSpline(ku,np.array(p),du)
+            a=ku[max(0,np.searchsorted(ku,min(u))-1)]
+            b=ku[min(len(ku)-1,np.searchsorted(ku,max(u),side="right"))]
+            for val in (a,b):
+                m=int(du+1-np.count_nonzero(c.t==val))
+                if m>0:
+                    c=c.insert_knot(val,m)
+            l,r=np.searchsorted(c.t,a),np.searchsorted(c.t,b,side="right")
+            data=du,dv,c.t[l:r],kv,c.c[l:r-du-1],w
     solve = material_solver(data,fields)
     if solve(0,v,t,u,tol=5.e-11) is None:
         return None

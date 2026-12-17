@@ -196,8 +196,11 @@ def read_supports(filename, sampler=None):
             k = 10 if dense else 7
             breaks = np.unique([lo,*inside,hi])
             widths = np.diff(breaks)
-            breaks = np.r_[lo,np.concatenate([np.linspace(a,a+d,int(np.ceil(d*3/(hi-lo)))+1)[1:]
+            breaks = np.r_[lo,np.concatenate([np.linspace(a,a+d,int(np.ceil(d*(6 if dense else 3)/(hi-lo)))+1)[1:]
                                for a,d in zip(breaks,widths)])]
+            # Keep clamped endpoints identical even when a + (hi - a)
+            # rounds to a neighbour of hi. OCCT treats those as distinct knots.
+            breaks[-1] = hi
             knots = np.r_[lo,np.repeat(breaks,k),hi]
             grid = .5-.5*np.cos(np.arange(1,k+1)*np.pi/k)
             return np.r_[lo,(breaks[:-1,None]+np.outer(np.diff(breaks),grid)).ravel()],k,knots
@@ -464,6 +467,9 @@ def read_supports(filename, sampler=None):
         if len(w):
             w = np.repeat(np.array(w)[:, None], len(motion.c), axis=1)
         return registered_surface(degree, motion.k, u, motion.t*time_scale, poles, w), np.c_[coord,t*time_scale]
+    support.angular = {f'{prefix}({i})' for (category,i),data in src.items()
+                       if category=='face' and data[0] in ('cylinder','cone')
+                       for prefix in ('Start','End','Face')}
     support.original_sizes = {}
     support.mappings = {}
     support.spline_contacts = {f'Face({i})' for (category,i),data in src.items()
@@ -668,7 +674,7 @@ def prepare(get,wire,traces,dense=False,profile=False):
         start += len(samples)
         for i,(p,(a,b)) in enumerate(zip(pts,uv)):
             error = s.Value(a,b).Distance(gp_Pnt(*p))
-            if profile=='oblique' and 1.e-8 < error < 2.e-4:
+            if (profile=='oblique' or (dense and name.startswith('Face'))) and 1.e-8 < error < 2.e-4:
                 # At a smooth join each face has its own time root.
                 # Project the common 3D station onto this local chart.
                 origin,du,dv = gp_Pnt(),gp_Vec(),gp_Vec()
@@ -771,7 +777,7 @@ def panel(wire,curves,lift_tol=1.e-7,*,check_face=True,sampler=None,cache=None):
         raise ValueError('invalid panel')
     return edge_checks
 
-def source_cycles(wires,traces):
+def source_cycles(wires,traces,angular=()):
     # Classify nested loops on the same source chart before constructing
     # faces. A hole may touch many generators around its perimeter.
     # A complete turn on an edge sheet cannot bound a disk by itself.
@@ -789,6 +795,13 @@ def source_cycles(wires,traces):
         uv = np.array([[float(q[k+str(1+int(r['side']))]) for k in 'uvt']
                        for r in wire for q in traces[int(r['arc'])][
                            ::-1 if r['reversed']=='true' else 1]])
+        # Comparing raw angles draws a false chord through the entire
+        # chart at its periodic cut. Lift the ordered loop first.
+        if source in angular:
+            u = uv[:,0]
+            period = 2*np.pi
+            u += period*np.rint((np.unwrap(u)-u)/period)
+            u -= period*np.rint((u.max()+u.min())/(2*period))
         by_source[source][i] = uv
     groups = []
     for source,loops in by_source.items():
@@ -1129,6 +1142,7 @@ def join(folder, active, curves, builder, holes, cuts, cache):
     shape = TopoDS_Compound()
     builder.MakeCompound(shape)
     sizes=[]
+    indexed_faces = faces.copy()
     while faces:
         stack=[next(iter(faces))]
         shell=TopoDS_Shell()
@@ -1144,7 +1158,27 @@ def join(folder, active, curves, builder, holes, cuts, cache):
         builder.Add(shape,shell)
     print('sewn shells',len(sizes),'largest',sorted(sizes,reverse=True)[:8],
           flush=True)
-    return shape
+    return shape, indexed_faces, edges
+
+
+def report_crossings(faces, edges, active):
+    """Map OCCT wire failures back to the two original solver arcs."""
+    from OCP.BRepCheck import BRepCheck_Wire, BRepCheck_SelfIntersectingWire
+    from OCP.TopAbs import TopAbs_WIRE
+    from OCP.TopoDS import TopoDS
+    from sweep_solid import explore
+
+    def arc(edge):
+        return next((i for i,e in edges.items() if edge.IsSame(e)), None)
+
+    for i,face in faces.items():
+        for wire in explore(face, TopAbs_WIRE):
+            check = BRepCheck_Wire(TopoDS.Wire_s(wire))
+            a,b = TopoDS_Edge(),TopoDS_Edge()
+            if check.SelfIntersect(face,a,b)==BRepCheck_SelfIntersectingWire:
+                print('Self-intersection on',active[i][0].get('source','cut'),
+                      'between arcs',arc(a),arc(b),file=sys.stderr,flush=True)
+
 
 def main(folder, csv_path, dest=None, *, require_solid=False):
     start = perf_counter()
@@ -1167,7 +1201,7 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     checks = {}
     gap = 0.
     curves, prepared = {}, []
-    groups,pending = source_cycles(wires,traces)
+    groups,pending = source_cycles(wires,traces,get.angular)
     holes = {}
     grouped = []
     for group in groups:
@@ -1234,42 +1268,60 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     for i,side in curves:
         if not side:
             pair(i)
-    # Smooth and tangent joins can agree at the supplied stations while the
-    # time interpolation between them still needs refinement.
-    retry = set()
-    smooth = set()
-    for (i,k),(s,t,uv) in curves.items():
-        if k or (i,1) not in curves or traces[i][0]['kind'] not in ('Smooth','Tangent'):
-            continue
-        b,_,other = curves[i,1]
-        probe = (t[:-1,None]+np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
-        x,y = make_interp_spline(t,np.c_[uv,other],k=min(3,len(t)-1))(probe).reshape(-1,2,2).transpose(1,0,2)
-        delta = sampler.evaluate(s,x) - sampler.evaluate(b,y)
-        if not np.all(np.linalg.norm(delta,axis=1)<=1.e-6):
-            retry.update([(i,0),(i,1)])
-            if traces[i][0]['kind']=='Smooth':
-                smooth.add(i)
-    changed = set()
-    for j,(wire,_) in enumerate(prepared):
-        if not any((int(r['arc']),int(r['side'])) in retry for r in wire):
-            continue
-        # For a smooth join the old and new graphs can have very
-        # different conditioning, especially near a source knot.
-        modes = ['oblique',False] if any(int(r['arc']) in smooth for r in wire) else [False]
-        for mode in modes:
-            try:
-                sub,error = prepare(get,wire,traces,True,mode)
-                break
-            except ValueError:
-                pass
-        else:
-            continue
-        prepared[j] = (wire,error)
-        original.update(sub)
-        curves.update(sub)
-        changed.update(i for i,_ in sub)
-    for i in changed:
-        pair(i)
+    def failed_pairs(kinds):
+        # Use the same seven samples as panel(), including intervals
+        # between the stations that were supplied by the tracer.
+        failed = set()
+        for i,side in curves:
+            if side or (i,1) not in curves or traces[i][0]['kind'] not in kinds:
+                continue
+            a,t,x = curves[i,0]
+            b,_,y = curves[i,1]
+            probe = (t[:-1,None]+np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
+            fit = make_interp_spline(t,np.c_[x,y],k=min(3,len(t)-1))
+            u,v = fit(probe).reshape(-1,2,2).transpose(1,0,2)
+            delta = sampler.evaluate(a,u)-sampler.evaluate(b,v)
+            if not np.all(np.linalg.norm(delta,axis=1)<=1.e-6):
+                failed.add(i)
+        return failed
+
+    def rebuild(failed, time_retry):
+        # Changing the graph of a face changes every trim on that
+        # face. Recompute both pcurves from their original stations.
+        changed = set()
+        for j,(wire,_) in enumerate(prepared):
+            ids = failed.intersection(int(r['arc']) for r in wire)
+            if not ids:
+                continue
+            name = wire[0]['source']
+            if time_retry:
+                if not name.startswith('Face') or name not in get.angular:
+                    continue
+                modes = [True]
+            elif any(traces[i][0]['kind']=='Smooth' for i in ids):
+                modes = ['oblique',False]
+            else:
+                modes = [False]
+            for mode in modes:
+                try:
+                    sub,error = prepare(get,wire,traces,True,mode)
+                    break
+                except ValueError:
+                    pass
+            else:
+                continue
+            prepared[j] = (wire,error)
+            original.update(sub)
+            curves.update(sub)
+            changed.update(i for i,_ in sub)
+        for i in changed:
+            pair(i)
+
+    # A dense graph can still miss a rapid change in contact time,
+    # including on a transverse crossing. Use the time-refined chart
+    # on affected cylinders and cones in the second pass.
+    rebuild(failed_pairs({'Smooth','Tangent'}), False)
+    rebuild(failed_pairs({'Smooth','Tangent','Crossing'}), True)
     # The diagnostic mode isolates invalid panels for an incomplete
     # network. A complete network is checked with the actual shared
     # lifts in assemble(). Pinch candidates always need local validation
@@ -1330,15 +1382,24 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     if not active or max(gaps.values(),default=0.)>1.e-6:
         raise ValueError("no panels or unresolved shared trim")
     trims_done = perf_counter()
-    part = join(folder,active,curves,builder,holes,cuts,cache)
+    part, faces, edges = join(folder,active,curves,builder,holes,cuts,cache)
     expected_wires = Counter(len(holes.get(i,[]))+1 for i in holes)
     expected_wires[1] += sum(ok.values())-len(holes)
     expected = Counter(Counter(int(r["arc"]) for w in active for r in w).values())
     complete = complete and not any(rejected.values()) and set(gaps)==set(traces)|set(cuts)
     if complete and expected != Counter({2:len(gaps)}):
         raise ValueError('nonmanifold swept shell')
-    part = finish(part, expected_wires, expected, complete=complete,
-                  require_solid=require_solid, dest=dest)
+    try:
+        part = finish(part, expected_wires, expected, complete=complete,
+                      require_solid=require_solid, dest=dest)
+    except ValueError:
+        # Only diagnose rejected geometry. Preserve the original failure
+        # even if OCCT cannot examine a malformed wire.
+        try:
+            report_crossings(faces, edges, active)
+        except Exception as exc:
+            print('Wire diagnostics failed',exc,file=sys.stderr)
+        raise
     done = perf_counter()
     extra = ' and export' if dest is not None else ''
     print(f'Construction{extra} {done-start:.3f}s '

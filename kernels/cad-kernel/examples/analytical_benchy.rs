@@ -42,15 +42,24 @@ fn main() -> Result<(), String> {
         Some("align-insets") => align_insets(b, allowance)?,
         Some(_) => return Err("expected align-insets".into()),
     };
+    let (turns, offset) = match std::env::var("BENCHY_MOTION") {
+        Err(std::env::VarError::NotPresent) => ([TAU, PI, FRAC_PI_2], 0.),
+        Err(e) => return Err(e.to_string()),
+        Ok(value) => parse_motion(&value)?,
+    };
+    eprintln!(
+        "Rotation (degrees) {:?}, control 2 Y offset {offset} mm",
+        turns.map(f64::to_degrees)
+    );
     let path = Trajectory::bezier_tumble(
         [0., 0., 15.],
         [
             [0., 0., 15.],
             [80., 0., 15.],
-            [120., 80., 75.],
+            [120., 80. + offset, 75.],
             [200., 80., 75.],
         ],
-        [TAU, PI, FRAC_PI_2],
+        turns,
     )?;
     if let Some(dir) = std::env::args().nth(3) {
         supports(&dir, &b, &path).map_err(|e| e.to_string())?;
@@ -83,6 +92,156 @@ fn main() -> Result<(), String> {
         }
         return Ok(());
     }
+    let (mut paths, mut net) = discover(&env, PRIMARY)?;
+    let loose = |net: &degree::Network| {
+        net.ends
+            .iter()
+            .flatten()
+            .filter(|end| end.is_none())
+            .count()
+    };
+    if loose(&net) > 0 {
+        eprintln!("{} unresolved trim ends before continuation", loose(&net));
+        net = env.complete(&mut paths, net, PRIMARY.reach)?;
+        for config in RETRIES {
+            if loose(&net) == 0 {
+                break;
+            }
+            let index;
+            let search = if config.bins == PRIMARY.bins {
+                &env
+            } else {
+                index = Envelope::new(&b, &path, [0., 1.], n * config.bins / PRIMARY.bins)?
+                    .with_source_uncertainty(allowance)?;
+                &index
+            };
+            let (alt, other) = match discover(search, config) {
+                Ok(tracing) => tracing,
+                Err(error) => {
+                    eprintln!("Independent tracing failed, retaining prior trims. {error}");
+                    continue;
+                }
+            };
+            net = env.reconcile(&mut paths, net, &alt, &other)?;
+            net = env.complete(&mut paths, net, PRIMARY.reach)?;
+            eprintln!("{} unresolved trim ends after exchange", loose(&net));
+        }
+        if loose(&net) > 0 {
+            net = env.close_intervals(&mut paths, net, PRIMARY.reach)?;
+            eprintln!(
+                "{} unresolved trim ends after interval continuation",
+                loose(&net)
+            );
+        }
+    }
+    if let Some(dir) = std::env::args().nth(3) {
+        export_topology(&net, &dir).map_err(|e| e.to_string())?;
+    }
+    let paths = net.clipped(&paths)?;
+    let arcs = paths.len();
+    let mut count = 0;
+    let mut gap: f64 = 0.;
+    let mut file = std::io::BufWriter::new(std::io::stdout());
+    writeln!(
+        file,
+        "arc,kind,x,y,z,source1,t1,source2,t2,gap,u1,v1,u2,v2,nx1,ny1,nz1,nx2,ny2,nz2,tx,ty,tz"
+    )
+    .map_err(|e| e.to_string())?;
+    for (arcs, points) in paths.iter().enumerate() {
+        for &s in points {
+            let [a, b] = s.sides;
+            let [x, y, z] = s.point;
+            let d = norm(sub(a.point, b.point));
+            gap = gap.max(d);
+            writeln!(
+                    file,
+                    "{arcs},{:?},{x},{y},{z},\"{:?}\",{},\"{:?}\",{},{d},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                    s.kind, a.generator, a.args[2], b.generator, b.args[2],a.args[0],a.args[1],b.args[0],b.args[1],a.normal[0],a.normal[1],a.normal[2],b.normal[0],b.normal[1],b.normal[2],s.tangent[0],s.tangent[1],s.tangent[2]
+                )
+                .map_err(|e|e.to_string())?;
+        }
+        count += points.len();
+    }
+    eprintln!("{arcs} traces, {count} points, largest gap {gap} mm");
+    eprintln!("Elapsed including boat and diagnostics {:?}", now.elapsed());
+    if let Some(file) = std::env::args().nth(2).filter(|s| s != "-") {
+        render(&env, &file)?;
+    }
+    Ok(())
+}
+
+fn parse_motion(value: &str) -> Result<([f64; 3], f64), String> {
+    let error = "BENCHY_MOTION expects three finite angles (degrees) and a control Y offset (mm)";
+    let parts = value
+        .split(',')
+        .map(|x| x.trim().parse::<f64>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| error)?;
+    let &[a, b, c, y] = parts.as_slice() else {
+        return Err(error.into());
+    };
+    if !parts.iter().all(|x| x.is_finite()) {
+        return Err(error.into());
+    }
+    Ok(([a, b, c].map(f64::to_radians), y))
+}
+
+// Change the discovery rays and the predictor steps, keeping the
+// trajectory, source uncertainty and geometric acceptance tests fixed.
+#[derive(Copy, Clone)]
+struct Sampling {
+    bins: usize, // relative to the primary index, in sixths
+    phase: [f64; 2],
+    walk: [f64; 3], // initial, maximum, minimum step (mm)
+    branch: [f64; 3],
+    reach: f64,
+}
+const PRIMARY: Sampling = Sampling {
+    bins: 6,
+    phase: [0.413, 0.637],
+    walk: [0.25, 0.35, 0.001],
+    branch: [0.01, 0.26, 0.0004],
+    reach: 0.01,
+};
+const RETRIES: [Sampling; 5] = [
+    Sampling {
+        bins: 6,
+        phase: [0.263, 0.334],
+        walk: [0.13, 0.18, 0.0012],
+        branch: [0.012, 0.35, 0.0003],
+        reach: 0.008,
+    },
+    Sampling {
+        bins: 6,
+        phase: [0.819, 0.131],
+        walk: [0.21, 0.25, 0.00016],
+        branch: [0.006, 0.18, 0.00012],
+        reach: 0.018,
+    },
+    Sampling {
+        bins: 9,
+        phase: [0.771, 0.823],
+        walk: [0.27, 0.42, 0.00032],
+        branch: [0.009, 0.28, 0.00032],
+        reach: 0.012,
+    },
+    Sampling {
+        bins: 8,
+        phase: [0.313, 0.951],
+        walk: [0.35, 0.45, 0.001],
+        branch: [0.009, 0.26, 0.0004],
+        reach: 0.01,
+    },
+    Sampling {
+        bins: 6,
+        phase: [0.572, 0.232],
+        walk: [0.18, 0.30, 0.001],
+        branch: [0.017, 0.16, 0.0006],
+        reach: 0.005,
+    },
+];
+type Tracing = (Vec<Vec<Seam>>, degree::Network);
+fn discover(env: &Envelope, cfg: Sampling) -> Result<Tracing, String> {
     let mut found = BTreeSet::new();
     let mut seeds = Vec::new();
     for axis in 0..3 {
@@ -94,9 +253,13 @@ fn main() -> Result<(), String> {
         let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
         let rows = util::par::indices(nx[j] * nx[k], |i| {
             let mut o = lo;
-            o[j] += (i % nx[j]) as f64 + 0.413;
-            o[k] += (i / nx[j]) as f64 + 0.637;
+            o[j] += (i % nx[j]) as f64 + cfg.phase[0];
+            o[k] += (i / nx[j]) as f64 + cfg.phase[1];
             env.section(o, dir)
+                .or_else(|_| {
+                    o[j] += 0.001;
+                    env.section(o, dir)
+                })
                 .map_err(|e| format!("{o:?} {dir:?} {e}"))
         })
         .into_iter()
@@ -144,12 +307,7 @@ fn main() -> Result<(), String> {
         found.len(),
         seeds.len()
     );
-    trace(&env, &seeds)?;
-    eprintln!("Elapsed including boat and diagnostics {:?}", now.elapsed());
-    if let Some(file) = std::env::args().nth(2).filter(|s| s != "-") {
-        render(&env, &file)?;
-    }
-    Ok(())
+    trace(env, &seeds, cfg)
 }
 
 // Follow regular arcs independently for each pair of generators.
@@ -169,7 +327,12 @@ fn same_visit(a: &Seam, b: &Seam) -> bool {
         })
 }
 
-fn follow(env: &Envelope, seeds: &[[Hit; 2]], mut near: Vec<Seam>) -> (Vec<Vec<Seam>>, usize) {
+fn follow(
+    env: &Envelope,
+    seeds: &[[Hit; 2]],
+    mut near: Vec<Seam>,
+    cfg: Sampling,
+) -> (Vec<Vec<Seam>>, usize) {
     let mut paths = Vec::new();
     let mut failed = 0;
     for &[a, b] in seeds {
@@ -209,7 +372,7 @@ fn follow(env: &Envelope, seeds: &[[Hit; 2]], mut near: Vec<Seam>) -> (Vec<Vec<S
         let mut points = vec![seed];
         for sign in [-1., 1.] {
             let mut s = seed;
-            let mut ds = 0.25;
+            let mut ds = cfg.walk[0];
             for _ in 0..1200 {
                 match env.advance(s, sign * ds) {
                     Ok(Some(q)) => {
@@ -222,9 +385,9 @@ fn follow(env: &Envelope, seeds: &[[Hit; 2]], mut near: Vec<Seam>) -> (Vec<Vec<S
                         }
                         s = q;
                         points.push(q);
-                        ds = (ds * 1.4).min(0.35);
+                        ds = (ds * 1.4).min(cfg.walk[1]);
                     }
-                    Ok(None) | Err(_) if ds > 0.001 => {
+                    Ok(None) | Err(_) if ds > cfg.walk[2] => {
                         ds *= 0.5;
                     }
                     Err(_) => {
@@ -245,7 +408,7 @@ fn follow(env: &Envelope, seeds: &[[Hit; 2]], mut near: Vec<Seam>) -> (Vec<Vec<S
     (paths, failed)
 }
 
-fn trace(env: &Envelope, seeds: &[[Hit; 2]]) -> Result<(), String> {
+fn trace(env: &Envelope, seeds: &[[Hit; 2]], cfg: Sampling) -> Result<Tracing, String> {
     let mut groups = BTreeMap::new();
     for &[a, b] in seeds {
         let mut key = [a.generator, b.generator];
@@ -259,7 +422,7 @@ fn trace(env: &Envelope, seeds: &[[Hit; 2]]) -> Result<(), String> {
         let items = std::mem::take(&mut groups).into_iter().collect::<Vec<_>>();
         let batch = util::par::indices(items.len(), |i| {
             let (key, seeds) = &items[i];
-            follow(env, seeds, known.get(key).cloned().unwrap_or_default())
+            follow(env, seeds, known.get(key).cloned().unwrap_or_default(), cfg)
         });
         let mut endpoints = Vec::new();
         for ((key, _), (paths, _)) in items.iter().zip(&batch) {
@@ -336,41 +499,13 @@ fn trace(env: &Envelope, seeds: &[[Hit; 2]]) -> Result<(), String> {
             p.push(p[0]);
         }
     }
-    let net = recover(env, &mut paths, &mut failed)?;
+    let net = recover(env, &mut paths, &mut failed, cfg)?;
     let net = env.split_circuits(&mut paths, net)?;
-    let net = env.bridge_short_trims(&mut paths, net, 0.01)?;
+    let net = env.bridge_short_trims(&mut paths, net, cfg.reach)?;
     let net = env.split_contacts(&mut paths, net)?;
     let net = env.complete_circles(&mut paths, net)?;
-    if let Some(dir) = std::env::args().nth(3) {
-        export_topology(&net, &dir).map_err(|e| e.to_string())?;
-    }
-    let paths = net.clipped(&paths)?;
-    let arcs = paths.len();
-    let mut count = 0;
-    let mut gap: f64 = 0.;
-    let mut file = std::io::BufWriter::new(std::io::stdout());
-    writeln!(
-        file,
-        "arc,kind,x,y,z,source1,t1,source2,t2,gap,u1,v1,u2,v2,nx1,ny1,nz1,nx2,ny2,nz2,tx,ty,tz"
-    )
-    .map_err(|e| e.to_string())?;
-    for (arcs, points) in paths.iter().enumerate() {
-        for &s in points {
-            let [a, b] = s.sides;
-            let [x, y, z] = s.point;
-            let d = norm(sub(a.point, b.point));
-            gap = gap.max(d);
-            writeln!(
-                    file,
-                    "{arcs},{:?},{x},{y},{z},\"{:?}\",{},\"{:?}\",{},{d},{},{},{},{},{},{},{},{},{},{},{},{},{}",
-                    s.kind, a.generator, a.args[2], b.generator, b.args[2],a.args[0],a.args[1],b.args[0],b.args[1],a.normal[0],a.normal[1],a.normal[2],b.normal[0],b.normal[1],b.normal[2],s.tangent[0],s.tangent[1],s.tangent[2]
-                )
-                .map_err(|e|e.to_string())?;
-        }
-        count += points.len();
-    }
-    eprintln!("{arcs} traces, {count} points, largest gap {gap} mm, {failed} trace errors and {junction_errors} junction probe errors");
-    Ok(())
+    eprintln!("{failed} trace errors and {junction_errors} junction probe errors");
+    Ok((net.clipped(&paths)?, net))
 }
 
 fn render(env: &Envelope, file: &str) -> Result<(), String> {
@@ -554,6 +689,7 @@ fn recover(
     env: &Envelope,
     paths: &mut Vec<Vec<Seam>>,
     failed: &mut usize,
+    cfg: Sampling,
 ) -> Result<degree::Network, String> {
     let now = Instant::now();
     let key = |s: &Seam| {
@@ -561,7 +697,7 @@ fn recover(
         k.sort();
         k
     };
-    let r = 0.01;
+    let r = cfg.reach;
     let mut pass = 0;
     let mut cache = BTreeMap::new();
     let mut attempted = BTreeSet::new();
@@ -650,7 +786,7 @@ fn recover(
             let mut v = vec![seed];
             for dir in [-1., 1.] {
                 let mut s = seed;
-                let mut ds = 0.01;
+                let mut ds = cfg.branch[0];
                 for _ in 0..1200 {
                     match env.advance(s, dir * ds) {
                         Ok(Some(q)) => {
@@ -659,9 +795,9 @@ fn recover(
                             }
                             s = q;
                             v.push(q);
-                            ds = (1.5 * ds).min(0.26);
+                            ds = (1.5 * ds).min(cfg.branch[1]);
                         }
-                        _ if ds > 0.0004 => ds *= 0.5,
+                        _ if ds > cfg.branch[2] => ds *= 0.5,
                         Err(_) => {
                             errors += 1;
                             break;
@@ -958,4 +1094,24 @@ fn align_insets(b: cad_kernel::topo::Brep, limit: f64) -> Result<cad_kernel::top
     let result = edit.finish();
     result.check(limit)?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn benchmark_motion_units_and_errors() {
+        assert_eq!(
+            parse_motion("360,180,90,0").unwrap(),
+            ([TAU, PI, FRAC_PI_2], 0.)
+        );
+        assert_eq!(
+            parse_motion("0, -90,0,1").unwrap(),
+            ([0., -FRAC_PI_2, 0.], 1.)
+        );
+        for bad in ["", "1,2,3", "1,2,3,4,5", "0,NaN,90,0", "0,1,2,inf"] {
+            assert!(parse_motion(bad).is_err());
+        }
+    }
 }
