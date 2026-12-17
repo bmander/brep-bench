@@ -20,7 +20,7 @@ from sweep_solid import assemble, solid_structure, topology_counts
 from trim_sampling import TrimSampler
 from chart_sampling import Motion
 from rotating_chart import rotate, RotatingMap
-from scipy.interpolate import make_interp_spline
+from scipy.interpolate import BSpline, make_interp_spline
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
                                 BRepBuilderAPI_MakeWire)
@@ -124,6 +124,31 @@ def trim_net(data,coord,period):
         p=p[:,:3]/w[:,None]
     return degree,u,p,w
 
+def interior_profile(c, lo, hi):
+    """Continue the interior polynomial to a rounded trim endpoint.
+
+    A repeated knot just inside a chart boundary can put a sample on
+    the wrong side of a normal jump. Only use the adjacent piece for
+    a short overhang. All station and shared lift checks still apply.
+    """
+    knots, counts = np.unique(c.t, return_counts=True)
+    breaks = knots[(counts >= c.k) & (knots > lo) & (knots < hi)]
+    for value in breaks:
+        left, right = value-lo, hi-value
+        if min(left, right) >= min(1.e-8, (hi-lo)*1.e-5):
+            continue
+        multiplicity = np.count_nonzero(c.t==value)
+        if multiplicity <= c.k:
+            c = c.insert_knot(value,c.k+1-multiplicity)
+        if left < right:
+            i = c.t.searchsorted(value)
+            c = BSpline(c.t[i:],c.c[i:],c.k)
+        else:
+            i = c.t.searchsorted(value,side='right')
+            c = BSpline(c.t[:i],c.c[:i-c.k-1],c.k)
+    return c
+
+
 def read_supports(filename, sampler=None):
     def registered_surface(*args):
         sheet = surface(*args)
@@ -213,6 +238,8 @@ def read_supports(filename, sampler=None):
             lo,hi=kv[2:4]
             c = BSpline(ku,net.c,du)
             u,k,us = nodes(params[:,0],ku)
+            if profile == "interior":
+                c = interior_profile(c,u[0],u[-1])
             times = params[:,2]
             n = max(3,int(np.ceil(np.ptp(times)/(.019 if dense else .042))))
             t,l,ts = nodes(times,np.linspace(times.min(),times.max(),n+1))
@@ -386,7 +413,7 @@ def read_supports(filename, sampler=None):
             from contact_chart import oblique, inverse_chart, cap_chart
             chart = inverse_chart(data,params,fields,dense)
             if chart is None:
-                chart = oblique(data,params,fields,dense)
+                chart = oblique(data,params,fields,dense,recover=True)
             if chart is None:
                 chart = cap_chart(data,params,fields,dense)
             if chart is None:
@@ -396,12 +423,15 @@ def read_supports(filename, sampler=None):
             net,uv,*mapping = chart
             exchange = chart_surface(*net)
             if mapping:
-                support.mappings[exchange] = mapping[0]
+                if mapping[1:] == ['cap']:
+                    support.cap_maps[exchange] = mapping[0]
+                else:
+                    support.mappings[exchange] = mapping[0]
             return exchange,uv
         if profile:
             if name=='Face' and kind in ('cylinder','cone') and dense:
                 return contact(kind, data, params, dense, extra_time=True)
-            return implicit(kind,data,params,dense,True) if name=='Face' and kind=='spline' else None
+            return implicit(kind,data,params,dense,profile) if name=='Face' and kind=='spline' else None
         if name == 'Face':
             return contact(kind, data, params, dense)
         if name != 'Edge':
@@ -472,6 +502,7 @@ def read_supports(filename, sampler=None):
                        for prefix in ('Start','End','Face')}
     support.original_sizes = {}
     support.mappings = {}
+    support.cap_maps = {}
     support.spline_contacts = {f'Face({i})' for (category,i),data in src.items()
                                if category=='face' and data[0]=='spline'}
     return support
@@ -1302,6 +1333,44 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     for i,side in curves:
         if not side:
             pair(i)
+    def retry(i):
+        # Near a stationary image, chord length poorly resolves the
+        # two inverse visits. Use distance in the product of their
+        # parameter planes. A cap instead has an exact time constraint.
+        left,right = original[i,0],original[i,1]
+        arc = traces[i]
+        (a,t,x),(b,_,y) = left,right
+        if arc[0]['kind']=='Cap':
+            if b not in get.cap_maps:
+                return
+            material = material_stations(left,right,arc,get.cap_maps)
+            if material is None:
+                return
+        else:
+            if a==b:
+                return
+            steps = np.linalg.norm(np.diff(np.c_[x,y],axis=0),axis=1)
+            if not np.all(np.isfinite(steps)) or steps.min()<=0:
+                return
+            q = np.r_[0.,np.cumsum(steps)]
+            q *= t[-1]/q[-1]
+            if np.any(np.diff(q)<=0):
+                return
+            left,right = (a,q,x),(b,q,y)
+            material = None
+        candidate = refine(left,right,material=material,sampler=sampler)
+        if within_tolerance(*candidate):
+            curves[i,0],curves[i,1] = candidate
+
+    def within_tolerance(left,right):
+        a,t,x = left
+        b,_,y = right
+        probe = (t[:-1,None]+np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
+        fit = make_interp_spline(t,np.c_[x,y],k=min(3,len(t)-1))
+        u,v = fit(probe).reshape(-1,2,2).transpose(1,0,2)
+        delta = sampler.evaluate(a,u)-sampler.evaluate(b,v)
+        return np.all(np.linalg.norm(delta,axis=1)<=1.e-6)
+
     def failed_pairs(kinds):
         # Use the same seven samples as panel(), including intervals
         # between the stations that were supplied by the tracer.
@@ -1309,13 +1378,7 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
         for i,side in curves:
             if side or (i,1) not in curves or traces[i][0]['kind'] not in kinds:
                 continue
-            a,t,x = curves[i,0]
-            b,_,y = curves[i,1]
-            probe = (t[:-1,None]+np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
-            fit = make_interp_spline(t,np.c_[x,y],k=min(3,len(t)-1))
-            u,v = fit(probe).reshape(-1,2,2).transpose(1,0,2)
-            delta = sampler.evaluate(a,u)-sampler.evaluate(b,v)
-            if not np.all(np.linalg.norm(delta,axis=1)<=1.e-6):
+            if not within_tolerance(curves[i,0],curves[i,1]):
                 failed.add(i)
         return failed
 
@@ -1332,6 +1395,10 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
                 if not name.startswith('Face') or name not in get.angular:
                     continue
                 modes = [True]
+            elif any(traces[i][0]['kind']=='Cap' for i in ids):
+                if name not in get.spline_contacts:
+                    continue
+                modes = ['interior']
             elif any(traces[i][0]['kind']=='Smooth' for i in ids):
                 modes = ['oblique',False]
             else:
@@ -1354,8 +1421,16 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     # A dense graph can still miss a rapid change in contact time,
     # including on a transverse crossing. Use the time-refined chart
     # on affected cylinders and cones in the second pass.
-    rebuild(failed_pairs({'Smooth','Tangent'}), False)
-    rebuild(failed_pairs({'Smooth','Tangent','Crossing'}), True)
+    caps = failed_pairs({'Cap'})
+    for i in caps:
+        retry(i)
+    rebuild(failed_pairs({'Smooth','Tangent'}) |
+            {i for i in caps if not within_tolerance(curves[i,0],curves[i,1])}, False)
+    failed = failed_pairs({'Smooth','Tangent','Crossing'})
+    rebuild(failed, True)
+    for i in failed | caps:
+        if traces[i][0]['kind'] in ('Cap','Crossing') and not within_tolerance(curves[i,0],curves[i,1]):
+            retry(i)
     # The diagnostic mode isolates invalid panels for an incomplete
     # network. A complete network is checked with the actual shared
     # lifts in assemble(). Pinch candidates always need local validation

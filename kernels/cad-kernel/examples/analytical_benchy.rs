@@ -140,8 +140,8 @@ fn main() -> Result<(), String> {
     let net = env.resolve_branch_order(&mut paths, net)?;
     if net.vertices.len() != before || loose(&net) != 0 {
         eprintln!(
-            "{} new junctions, {} unresolved trim ends after branch ordering",
-            net.vertices.len() - before,
+            "{} net change in junctions, {} unresolved trim ends after branch ordering",
+            net.vertices.len() as isize - before as isize,
             loose(&net)
         );
     }

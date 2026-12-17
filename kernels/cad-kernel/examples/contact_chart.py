@@ -143,7 +143,7 @@ def strip(u,s,spans=4):
     return BSpline(knots,lower,3),width
 
 
-def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, spans=4):
+def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, spans=4, *, recover=False):
     a,b = np.sin(angle),np.cos(angle)
     x = (params-origin)/size
     s = b*x[:,1]-a*x[:,2]
@@ -258,12 +258,16 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, sp
     cu = make_interp_spline(u,world,k=k,t=us)
     cz = make_interp_spline(z0,cu.c.transpose(1,0,2),k=k,t=zs)
     result = (k,k,us,zs,cz.c.transpose(1,0,2),[]),np.c_[params[:,0],s]
-    if spans<=4:
+    if spans<=4 and not recover:
         return result
 
     def transform(q):
         x = (q-origin)/size
-        r = (b*x[:,1]-a*x[:,2]-lower(x[:,0]))/width(x[:,0])
+        r = b*x[:,1]-a*x[:,2]
+        if curved:
+            r = (r-lower(x[:,0]))/width(x[:,0])
+        else:
+            r -= slope*x[:,0]
         return np.c_[q[:,0],r]
 
     def cap(q):
@@ -281,10 +285,12 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, sp
                 return np.c_[q[:,0],v,q[:,2]]
         return None
 
-    return (*result,(transform,cap,size[0]/(spans*k)))
+    subdivisions = max(spans,32) if recover else spans
+    mapping = transform,cap,size[0]/(subdivisions*k)
+    return (*result,mapping,'cap') if spans<=4 else (*result,mapping)
 
 
-def oblique(data, params, fields, dense):
+def oblique(data, params, fields, dense, *, recover=False):
     c = profile(data, params)
     if c is None:
         return None
@@ -312,7 +318,7 @@ def oblique(data, params, fields, dense):
         directions = [(.1,0.,True),(0.,0.,True),(-.1,0.,True)]
     for addition,shear,curved in directions:
         direction = angle+addition*(gap.max()-np.pi)
-        chart = project(c,params,fields,dense,kv,origin,size,direction,shear,curved)
+        chart = project(c,params,fields,dense,kv,origin,size,direction,shear,curved,recover=recover)
         if chart is not None:
             return chart
     # For a profile with a short transition between narrow and

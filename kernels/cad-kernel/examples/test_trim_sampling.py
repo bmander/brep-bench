@@ -10,11 +10,22 @@ from OCP.TopoDS import TopoDS_Solid
 from OCP.gp import gp_Pnt
 
 import trim_sampling
-from trim_panels import bounded_step, report_crossings, surface, source_cycles
+from trim_panels import interior_profile, bounded_step, report_crossings, surface, source_cycles
 from sweep_solid import ShellRays, explore, infinity, solid_structure
 
 
 class ChartBoundary(unittest.TestCase):
+    def test_coedge_roundoff_at_repeated_knot(self):
+        from scipy.interpolate import BSpline
+        # Piecewise quadratic with a derivative jump at the middle.
+        curve = BSpline([0.,0.,0.,.5,.5,1.,1.,1.], [2.,1.,0.,2.,4.], 2)
+        self.assertIs(interior_profile(curve,.2,.8),curve)
+        for lo,hi,inside in [(.5-2.e-9,.9,.6),(.1,.5+2.e-9,.4)]:
+            chart = interior_profile(curve,lo,hi)
+            xs = np.linspace(min(.5,inside),max(.5,inside),17)
+            np.testing.assert_allclose(chart(xs),curve(xs),atol=1.e-12)
+            self.assertAlmostEqual(chart(.5,nu=1),curve(inside,nu=1))
+
     def test_skew_tangents_reoptimize_the_free_coordinate(self):
         # The unconstrained solution moves along u alone. At u = 1
         # the projection onto the v tangent still removes half the

@@ -88,6 +88,20 @@ class ContactChart(unittest.TestCase):
         self.assertTrue(np.all(lower(u)+width(u)>top))
         self.assertTrue(np.all(width(np.linspace(0.,1.,1001))>0))
 
+    def test_cap_recovery_in_a_sheared_chart(self):
+        # Verify that the shear used to build the chart is also
+        # applied to the newly solved cap coordinates.
+        samples = self.samples
+        projected = project(profile(self.data,samples), samples, self.fields, False,
+                            self.data[3], samples.min(0), np.ptp(samples,axis=0),
+                            .2, 1., False, recover=True)
+        (k,l,u,v,p,_),uv,(transform,cap,_),kind = projected
+        self.assertEqual(kind, 'cap')
+        np.testing.assert_allclose(transform(samples),uv,atol=1.e-12)
+        q = cap(np.array([[.3,.31,.4],[.7,.48,.4]]))
+        world = NdBSpline((u,v),p,(k,l))(transform(q))
+        np.testing.assert_allclose(world,[[.3,.8,.32],[.7,.8,.32]],atol=1.e-9)
+
     def test_cap_stations_follow_contact_after_projection(self):
         params = self.samples
         c = profile(self.data,params)
