@@ -288,8 +288,10 @@ def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
         world = np.empty_like(base)
         # Once a station converges more tightly than the batch criterion
         # it no longer needs surface second derivatives on subsequent steps.
+        # Near a turning contact a few stations can need more than 16
+        # clipped Newton steps. Only unresolved stations keep iterating.
         ids = np.arange(len(y))
-        for _ in range(16):
+        for _ in range(48):
             q = base[ids]+axis[ids]*guess[ids,None]
             p,g,d = evaluate(q)
             pivot = np.sum(d*axis[ids],axis=1)
