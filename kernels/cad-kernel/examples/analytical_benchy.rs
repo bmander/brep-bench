@@ -134,6 +134,17 @@ fn main() -> Result<(), String> {
             );
         }
     }
+    // Even a closed permutation can take the wrong branch at a
+    // diagonal return. Check before declaring the topology final.
+    let before = net.vertices.len();
+    let net = env.resolve_branch_order(&mut paths, net)?;
+    if net.vertices.len() != before || loose(&net) != 0 {
+        eprintln!(
+            "{} new junctions, {} unresolved trim ends after branch ordering",
+            net.vertices.len() - before,
+            loose(&net)
+        );
+    }
     if let Some(dir) = std::env::args().nth(3) {
         export_topology(&net, &dir).map_err(|e| e.to_string())?;
     }

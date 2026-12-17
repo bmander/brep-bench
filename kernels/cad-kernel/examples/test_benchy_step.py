@@ -1,4 +1,5 @@
 """Full analytical Benchy STEP regression. Requires the release tracer."""
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -43,6 +44,18 @@ class SweepDriver(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 sweep(path)
             self.assertEqual(path.read_bytes(), b'existing')
+
+
+class BenchyBranches(unittest.TestCase):
+    @unittest.skipUnless(tracer_path().is_file(), 'build the analytical_benchy release example')
+    def test_roll_past_one_turn(self):
+        # Both the cap/edge and the contact/edge returns used to
+        # cross their own wires even though the graph audit passed.
+        with patch.dict(os.environ, BENCHY_MOTION='361,180,90,0'):
+            native = sweep()
+        self.assertEqual(solid_structure(native), [6])
+        _, uses = topology_counts(native)
+        self.assertEqual(set(uses), {2})
 
 
 class BenchyStep(unittest.TestCase):

@@ -32,6 +32,22 @@ closed first tracing skips the additional passes. A partial tracing
 remains available for the topology audit. The native sweep rejects
 open wires and invalid solids.
 
+After continuation the tracer checks the local order of inverse visits
+even for closed trim networks. A cap return and a contact can cross
+in the same swept edge chart. An edge and incident face can also meet
+again at a different time before their apparent endpoint. For either
+case the tracer solves a new seam between two distinct visits and
+rebuilds the wire permutation. See `lean/BranchOrder.lean` in geomsolver.
+The 361° regression exercises both events in a complete native sweep.
+
+```sh
+cd examples
+python3 -m unittest test_benchy_step.BenchyBranches
+```
+
+The 80° yaw variation still leaves open trim chains. The variation
+driver returns a failure while any case remains invalid.
+
 The default run constructs the integration boat, traces the exposure
 network, builds and sews the trimmed surfaces and validates the resulting
 OpenCascade B-rep in memory. It uses 192 intervals and the 5e-7 mm inset

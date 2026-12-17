@@ -43,7 +43,14 @@ def audit(folder, traces):
         point = tuple(float(row[k]) for k in 'xyz')
         assert points.setdefault(v, point) == point
         vertices[key] = v
-    assert curves and len(vertices) == 2 * len(curves)
+    assert curves, 'empty sweep tracing'
+    ends = {(arc, last) for arc in curves for last in (False, True)}
+    missing = ends.difference(vertices)
+    extra = vertices.keys() - ends
+    assert not missing and not extra, (
+        f'{len(missing)} unresolved trim ends, {len(extra)} unexpected ends. '
+        f'First unresolved (arc, last) pairs {sorted(missing)[:8]}'
+    )
     rings = defaultdict(list)
     for row in read(folder / 'wires.csv'):
         assert row['closed'] == 'true'
