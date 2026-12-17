@@ -10,7 +10,7 @@ from OCP.TopoDS import TopoDS_Solid
 from OCP.gp import gp_Pnt
 
 import trim_sampling
-from trim_panels import interior_profile, bounded_step, report_crossings, surface, source_cycles
+from trim_panels import section_pair, lift_rings, interior_profile, bounded_step, report_crossings, surface, source_cycles
 from sweep_solid import ShellRays, explore, infinity, solid_structure
 
 
@@ -67,7 +67,56 @@ class WireDiagnostics(unittest.TestCase):
         self.assertRegex(log.getvalue(),r'Plane between arcs (0 2|2 0)')
 
 
+class CommonSection(unittest.TestCase):
+    def test_correct_both_supports_and_keep_original_visits(self):
+        from scipy.interpolate import make_interp_spline
+        # The intersection satisfies u = s + .8 s² and v = t = .5.
+        # The same space curve has different speeds on its two supports.
+        k = [0.,0.,1.,1.]
+        a = surface(1,1,k,k,[[[x,y,0.] for y in (0.,1.)] for x in (0.,2.)],[])
+        b = surface(2,1,[0.,0.,0.,1.,1.,1.],k,
+                    [[[x,y,y-.5] for y in (0.,1.)] for x in (0.,.5,1.8)],[])
+        s = np.array([0.,.01,.3,1.])
+        h = np.full_like(s,.5)
+        x,y = np.c_[(s+.8*s*s)/2,h],np.c_[s,h]
+        sampler = trim_sampling.TrimSampler()
+        left,right = section_pair((a,s,x),(b,s,y),sampler)
+        _,t,u = left
+        self.assertGreater(len(t),len(s))
+        np.testing.assert_array_equal(t,right[1])
+        for pair in np.c_[x,y]:
+            self.assertTrue((np.c_[u,right[2]]==pair).all(1).any())
+        probes = np.linspace(0.,1.,4097)
+        def lift(curve):
+            sheet,t,q = curve
+            return sampler.evaluate(sheet,make_interp_spline(t,q)(probes))
+        self.assertLess(np.linalg.norm(lift(left)-lift(right),axis=1).max(),1.e-6)
+
+
 class PeriodicLoops(unittest.TestCase):
+    def test_hole_on_swept_edge_uses_time_and_the_correct_period(self):
+        def ring(coords):
+            return [dict(kind='Crossing',u1=u,v1=0.,t1=t) for u,t in coords]
+        wires = {i:[dict(source='Edge(3)',arc=str(i),side='0',reversed='false')]
+                 for i in (0,1)}
+        # Outer and inner rings start on opposite sides of the cut.
+        # The inner ring is more than half a turn from the first vertex.
+        outer = [(6.,0.),(0.,0.),(4.,0.),(4.,1.),(0.,1.),(6.,1.),(6.,0.)]
+        inner = [(2.,.2),(3.,.2),(3.,.8),(2.,.8),(2.,.2)]
+        traces = {0:ring(outer),1:ring(inner)}
+        periods = {'Edge(3)':10.}
+        self.assertEqual(source_cycles(wires,traces,edge_periods=periods),([[0,1]],set()))
+        u = np.array([q[0] for q in outer+inner])
+        lift = lift_rings(u,10.,[len(outer)])
+        np.testing.assert_array_equal(lift[len(outer):],[12.,13.,13.,12.,12.])
+        traces[1] = ring([(u,t+1.) for u,t in inner])
+        self.assertEqual(source_cycles(wires,traces,edge_periods=periods),([],set()))
+
+    def test_winding_is_not_a_disk(self):
+        with self.assertRaisesRegex(ValueError,'unpaired winding'):
+            lift_rings(np.array([0.,4.,8.,0.]),10.)
+
+
     def test_rings_crossing_the_angular_cut(self):
         def ring(u, v):
             return [dict(kind='Boundary', u1=a % (2*np.pi), v1=b, t1=1.)

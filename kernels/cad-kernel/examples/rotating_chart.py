@@ -94,10 +94,17 @@ def rotate(data,params,fields,dense=False,pinches=()):
     evaluate = contact(data,params,fields)
     x = (params-origin)/size
     gradient = evaluate(params)[2]*size
-    for slope in slopes(x,gradient,turn_profile=data[1]>2)[:3]:
-        result = tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches)
-        if result is not None:
-            return result
+    # Always try physical time as a section parameter. It admits
+    # a predictor from opposite sides of the same contact section.
+    candidates = slopes(x,gradient,turn_profile=data[1]>2)[:3]
+    # The margin allows local reprojection near a clamped end. It
+    # may extend beyond the domain of a real contact root, so retry
+    # the exact extent. A pinch must keep its original boundary.
+    for pad in ((0.,) if pinches else (1.e-5,0.)):
+        for slope in dict.fromkeys([*candidates,(0.,0.)]):
+            result = tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches,pad)
+            if result is not None:
+                return result
     return None
 
 
@@ -145,7 +152,7 @@ def _fit(y, v, ys, vs, world, k):
     return k, k, ys, vs, cv.c.transpose(1, 0, 2), []
 
 
-def _refine(net, uv, target, by, bv, solve):
+def _refine(net, uv, target, by, bv, solve, extended=False):
     """Test intermediate sections and all trim stations against the contact."""
     k, _, ys, vs, poles, _ = net
     spline = NdBSpline((ys, vs), poles, (k, k))
@@ -179,6 +186,16 @@ def _refine(net, uv, target, by, bv, solve):
     # the endpoint spans if full displacement exceeds the trim budget.
     boundary = np.any((uv <= 1.e-10) | (uv >= 1.-1.e-10), axis=1)
     bad[:len(uv)] |= boundary & (np.linalg.norm(delta[:len(uv)], axis=1) > 5.e-7)
+    if extended:
+        # Tangential error can turn into a normal error on a curved
+        # strip. Check the residual after one bounded projection.
+        j = np.flatnonzero(np.linalg.norm(delta[:len(uv)],axis=1)>4.e-7)
+        if len(j):
+            a = uv[j]
+            jac = np.stack([spline(a,nu=d) for d in ((1,0),(0,1))],axis=2)
+            step = (np.linalg.pinv(jac)@delta[j,:,None]).squeeze(2)
+            new = np.clip(a-step,0.,1.)
+            bad[j] |= np.linalg.norm(spline(new)-target[j],axis=1)>4.e-7
     if not np.any(bad):
         return ()
 
@@ -192,16 +209,16 @@ def _refine(net, uv, target, by, bv, solve):
     return bisect(by, ybad), bisect(bv, vbad)
 
 
-def _adaptive(solve, by, bv, uv, target, k):
-    """Refine a turning strip while it costs fewer poles than the dense grid."""
+def _adaptive(solve, by, bv, uv, target, k, extended=False):
+    """Refine a turning strip with a larger budget for fixed-time sections."""
     def warped(y, v):
         return solve(y, _stretch(v))
 
     if _tensor_grid(warped, by, bv) is None:
         return None
     old = None
-    for _ in range(4):
-        if (len(by)-1)*(len(bv)-1) >= 96*36:
+    for _ in range(14 if extended else 4):
+        if (len(by)-1)*(len(bv)-1) >= (24000 if extended else 96*36):
             break
         y, ys = chart_nodes(by, k)
         v, vs = chart_nodes(bv, k)
@@ -209,7 +226,7 @@ def _adaptive(solve, by, bv, uv, target, k):
         if world is None:
             break
         net = _fit(y, v, ys, vs, world, k)
-        split = _refine(net, uv, target, by, bv, warped)
+        split = _refine(net, uv, target, by, bv, warped,extended)
         if split is None:
             break
         if not split:
@@ -219,11 +236,45 @@ def _adaptive(solve, by, bv, uv, target, k):
     return None
 
 
-def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
+def _section_seed(t, strip, r, y, v, guess):
+    """Interpolate the extreme visits of the projected trim at each time.
+
+    Nearest samples alone can switch branches inside the strip. Preserve
+    that fallback outside the trim and where both visits coincide. Newton
+    still has to solve the contact equation at every interpolation node.
+    """
+    levels,ids = np.unique(y,return_inverse=True)
+    left,right = np.full(len(levels),np.inf),np.full(len(levels),-np.inf)
+    a,b = np.zeros(len(levels)),np.zeros(len(levels))
+    for i in range(len(t)):
+        p,q = t[i-1],t[i]
+        if p==q:
+            continue
+        js = np.arange(np.searchsorted(levels,min(p,q)),
+                       np.searchsorted(levels,max(p,q),'right'))
+        if not len(js):
+            continue
+        w = (levels[js]-p)/(q-p)
+        u = strip[i-1]+(strip[i]-strip[i-1])*w
+        d = r[i-1]+(r[i]-r[i-1])*w
+        for extreme,value,sign in ((left,a,1),(right,b,-1)):
+            take = u*sign<extreme[js]*sign
+            extreme[js[take]] = u[take]
+            value[js[take]] = d[take]
+    good = (right-left>1.e-8)[ids]
+    j = ids[good]
+    weight = np.clip((v[good]-left[j])/(right[j]-left[j]),0.,1.)
+    guess[good] = a[j]+(b[j]-a[j])*weight
+    return guess
+
+
+def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches,pad=0.):
     tau = x[:,2]+x[:,:2]@slope
     low,span = tau.min(),np.ptp(tau)
     if span<=0:
         return None
+    low,span = low-pad,span+2*pad
+    fixed_time = tuple(slope)==(0.,0.)
     t = (tau-low)/span
     unit = gradient[:,:2].copy()
     unit -= np.outer(gradient[:,2],slope)
@@ -285,6 +336,8 @@ def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
         if min(h)<=0:
             return None
         guess = r[seed.query(np.c_[15*y,v])[1]]
+        if fixed_time:
+            guess = _section_seed(t,strip,r,y,v,guess)
         dr,ds = axes(y)
         foot = .5+ds*(lower(y)+v*h)[:,None]
         base = origin+size*np.c_[foot,low+y*span-foot@slope]
@@ -332,9 +385,14 @@ def tilted(evaluate,fields,x,gradient,origin,size,slope,dense,pinches):
     if dense and np.all((0. <= strip) & (strip <= 1.)):
         inverse = _inverse_strip
         s = inverse(strip)
-        q = origin+x*size
-        target = np.einsum('ij,ijk->ik', evaluate(q)[0], fields[1](q[:,2])) + fields[0](q[:,2])
-        net = _adaptive(solve, axis(72,t), axis(24,s), np.c_[t,s], target, k)
+        if fixed_time:
+            target = solve(t,strip)
+            if target is None:
+                return None
+        else:
+            q = origin+x*size
+            target = np.einsum('ij,ijk->ik', evaluate(q)[0], fields[1](q[:,2])) + fields[0](q[:,2])
+        net = _adaptive(solve, axis(72,t), axis(24,s), np.c_[t,s], target, k, extended=fixed_time)
     if net is None:
         inverse = np.asarray
         ny,nv = (96,36) if dense else (48,16)

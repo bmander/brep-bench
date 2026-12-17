@@ -10,6 +10,17 @@ from rotating_chart import contact, rotate
 from contact_chart import cap_chart, inverse_chart, equations, oblique, profile, project, strip
 
 
+class SectionSeed(unittest.TestCase):
+    def test_interpolate_visits_but_keep_fallback_outside_time_range(self):
+        from rotating_chart import _section_seed
+        t = np.array([0.,1.,1.,0.,0.])
+        v = np.array([0.,0.,1.,1.,0.])
+        y = np.array([.5,.25,.5,1.1])
+        q = np.array([.25,.5,.75,.5])
+        guess = _section_seed(t,v,t+2*v,y,q,np.full(len(y),-1.))
+        np.testing.assert_allclose(guess,[1.,1.25,2.,-1.])
+
+
 class ChartSampling(unittest.TestCase):
     def setUp(self):
         self.rng = np.random.default_rng(131)

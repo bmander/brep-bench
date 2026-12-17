@@ -86,6 +86,21 @@ def edge_period(kind, data):
             return knots[-1]-knots[0]
     return None
 
+def lift_rings(coord, period, starts=()):
+    """Lift closed loops separately, then align each hole to its outer loop."""
+    result = coord.copy()
+    for i,u in enumerate(np.split(result,starts)):
+        u += period*np.rint((np.unwrap(u,period=period)-u)/period)
+        if abs(u[-1]-u[0])>period*.5:
+            raise ValueError("unpaired winding")
+        mid = (u.min()+u.max())*.5
+        if i==0:
+            center = mid
+        else:
+            u += period*np.rint((center-mid)/period)
+    return result
+
+
 def trim_net(data,coord,period):
     # Lift a closed curve to consecutive periods, then restrict
     # the control net by knot insertion before applying the motion.
@@ -213,7 +228,7 @@ def read_supports(filename, sampler=None):
                 return p+np.outer(x[:,1],z), np.cross(b[:,:3]-p*b[:,3:],z)
         else:
             return None
-        def nodes(coords,knots):
+        def nodes(coords,knots,spans=6 if dense else 3):
             lo, hi = min(coords),max(coords)
             if hi <= lo:
                 raise ValueError("singular parameter range")
@@ -221,7 +236,7 @@ def read_supports(filename, sampler=None):
             k = 10 if dense else 7
             breaks = np.unique([lo,*inside,hi])
             widths = np.diff(breaks)
-            breaks = np.r_[lo,np.concatenate([np.linspace(a,a+d,int(np.ceil(d*(6 if dense else 3)/(hi-lo)))+1)[1:]
+            breaks = np.r_[lo,np.concatenate([np.linspace(a,a+d,int(np.ceil(d*spans/(hi-lo)))+1)[1:]
                                for a,d in zip(breaks,widths)])]
             # Keep clamped endpoints identical even when a + (hi - a)
             # rounds to a neighbour of hi. OCCT treats those as distinct knots.
@@ -286,8 +301,14 @@ def read_supports(filename, sampler=None):
             cu = make_interp_spline(u,world,k=k,t=us)
             ct = make_interp_spline(t,cu.c.transpose(1,0,2),k=l,t=ts)
             return chart_surface(k,l,us,ts,ct.c.transpose(1,0,2),[]),params[:,[0,2]]
-        u,du,ku = nodes(params[:,0],ku)
-        v,dv,kv = nodes(params[:,1],kv)
+        # A ruled patch can have a sharp turn of the contact time
+        # along its profile. Spend the extra spans along that axis.
+        if dense and kind=='spline' and dv==1:
+            u,du,ku = nodes(params[:,0],ku,120)
+            v,dv,kv = nodes(params[:,1],kv,8)
+        else:
+            u,du,ku = nodes(params[:,0],ku)
+            v,dv,kv = nodes(params[:,1],kv)
         uv = np.stack(np.meshgrid(u,v,indexing='ij'),axis=-1).reshape(-1,2)
         p,n = source(uv)
         m = np.cross(p,n)
@@ -324,14 +345,15 @@ def read_supports(filename, sampler=None):
         def velocity(t):
             return fields[2](t) + np.cross(fields[3](t), o)
         def axis(u):
-            return np.linspace(u.min(), u.max(), 49 if dense else (33 if np.ptp(t)>.07 else 17))
+            count = 49 if dense else (33 if np.ptp(t)>.07 else 17)
+            return np.linspace(u.min(), u.max(), 129 if extra_time else count)
         # Long branches near the minimum radial speed can require
         # more resolution in time even on a narrow axial interval.
         if extra_time:
             # A radial branch can rotate sharply near either endpoint.
             # Cluster the interpolation nodes there while keeping
             # physical trajectory time as the spline parameter.
-            angles = np.linspace(0., np.pi, 81)
+            angles = np.linspace(0., np.pi, 161)
             ts = t.min() + np.ptp(t) * (0.5 - 0.5*np.cos(angles))
             ts[0], ts[-1] = t.min(), t.max()
         else:
@@ -401,7 +423,7 @@ def read_supports(filename, sampler=None):
         return s, np.column_stack((coord,t)), True
 
 
-    def support(label, params, dense=False, profile=False, pinches=()):
+    def support(label, params, dense=False, profile=False, pinches=(), starts=()):
         name, n = label[:-1].split('(')
         key = ('edge' if name == 'Edge' else 'face', int(n))
         if key not in src:
@@ -460,9 +482,7 @@ def read_supports(filename, sampler=None):
         period = edge_period(kind,data)
         coord = params[:,0]
         if period:
-            coord=np.unwrap(coord,period=period)
-            if abs(coord[-1]-coord[0])>period*.5:
-                raise ValueError("unpaired winding")
+            coord = lift_rings(coord,period,starts)
         if kind == 'line':
             (lo, hi), p = data
             degree, u, w = 1, [lo, lo, hi, hi], []
@@ -500,6 +520,10 @@ def read_supports(filename, sampler=None):
     support.angular = {f'{prefix}({i})' for (category,i),data in src.items()
                        if category=='face' and data[0] in ('cylinder','cone')
                        for prefix in ('Start','End','Face')}
+    support.edge_periods = {f'Edge({i})':period for (category,i),data in src.items()
+                            if category=='edge' and (period:=edge_period(data[0],data[1:]))}
+    support.ruled = {f'Face({i})' for (category,i),data in src.items()
+                      if category=='face' and data[0]=='spline' and data[2]==1}
     support.original_sizes = {}
     support.mappings = {}
     support.cap_maps = {}
@@ -578,6 +602,12 @@ def material_stations(left,right,arc,mappings):
     return times,np.c_[x,y],crossing,False
 
 
+def surface_derivative(s, x):
+    p, u, v = gp_Pnt(), gp_Vec(), gp_Vec()
+    s.D1(*x, p, u, v)
+    return np.array(p.Coord()), np.array([u.Coord(), v.Coord()]).T
+
+
 def refine(left, right, target=5.e-7, material=None, *, sampler):
     # Common chord parameter, in increasing trace order. Correct each
     # new station simultaneously on both supports. Only take the
@@ -585,20 +615,19 @@ def refine(left, right, target=5.e-7, material=None, *, sampler):
     (a, t, ua), (b, _, ub) = left, right
     q = np.column_stack((ua, ub))
 
-    def diff(s, x):
-        p, u, v = gp_Pnt(), gp_Vec(), gp_Vec()
-        s.D1(*x, p, u, v)
-        return np.array(p.Coord()), np.array([u.Coord(), v.Coord()]).T
-
     smooth = material is not None and material[3]
 
     def correct(x,reach):
         nearest,best = x,np.inf
         start = x.copy()
         for k in range(10):
-            p, l = diff(a,x[:2])
-            z, r = diff(b,x[2:])
+            p, l = surface_derivative(a,x[:2])
+            z, r = surface_derivative(b,x[2:])
             err = p-z
+            # An extrapolated Newton trial can overflow a squared
+            # norm long before its coordinates become nonfinite.
+            if np.max(np.abs(err))>1.e150:
+                return start
             d = np.linalg.norm(err)
             if not np.isfinite(d) or not np.isfinite(l).all() or not np.isfinite(r).all():
                 return start
@@ -663,6 +692,61 @@ def refine(left, right, target=5.e-7, material=None, *, sampler):
     return (a,t,q[:,:2]), (b,t,q[:,2:])
 
 
+def section_pair(left, right, sampler, target=5.e-7):
+    """Subdivide an intersection in the product of its two parameter planes.
+
+    Cubic interpolation across unequal knot spans can double back before
+    Newton correction. Instead start at the midpoint of each failed chord
+    and solve A(u,v)=B(s,t) in the plane normal to that chord. Recompute
+    the common parameter from the corrected polygon. Original stations
+    are never moved. A singular section gives no replacement.
+    """
+    (a,t,x), (b,_,y) = left,right
+    q = np.column_stack((x,y))
+    size = np.ptp(q,axis=0)
+    scale = np.where(size>1.e-10,size,1.)
+
+    def midpoint(l,r):
+        x = .5*(l+r)
+        n = (r-l)/scale
+        for _ in range(15):
+            p,ja = surface_derivative(a,x[:2])
+            z,jb = surface_derivative(b,x[2:])
+            d = z-p
+            if np.linalg.norm(d)<target*.05:
+                return x
+            jac = np.column_stack((ja,-jb))*scale
+            try:
+                dx = np.linalg.solve(np.vstack((jac,n)),np.r_[d,0.])
+            except np.linalg.LinAlgError:
+                return None
+            x += scale*dx
+            if not np.isfinite(x).all() or np.linalg.norm((x-l)/scale)>2*np.linalg.norm(n):
+                return None
+        return None
+
+    for _ in range(30):
+        u = np.r_[0,np.cumsum(np.linalg.norm(np.diff(q/scale,axis=0),axis=1))]
+        if len(u)>1500 or not np.all(np.diff(u)>0):
+            return None
+        u *= t[-1]/u[-1]
+        fit = make_interp_spline(u,q,k=min(len(u)-1,3))
+        probes = (u[:-1,None]+np.diff(u)[:,None]*np.arange(1,8)/8).ravel()
+        xx = fit(probes)
+        gap = sampler.evaluate(a,xx[:,:2])-sampler.evaluate(b,xx[:,2:])
+        if not np.isfinite(gap).all():
+            return None
+        err = np.linalg.norm(gap,axis=1).reshape(-1,7)
+        ids = np.flatnonzero(err.max(1)>target)
+        if not len(ids):
+            return (a,u,q[:,:2]),(b,u,q[:,2:])
+        extra = [midpoint(q[j],q[j+1]) for j in ids]
+        if any(x is None for x in extra):
+            return None
+        q = np.insert(q,ids+1,extra,axis=0)
+    return None
+
+
 def bounded_step(uv, jac, delta, bounds):
     """Solve the two-variable linearized projection on a closed chart."""
     step = np.linalg.lstsq(jac,delta,rcond=1.e-8)[0]
@@ -694,7 +778,7 @@ def bounded_step(uv, jac, delta, bounds):
     return best
 
 
-def prepare(get,wire,traces,dense=False,profile=False):
+def prepare(get,wire,traces,dense=False,profile=False,*,starts=()):
     name = wire[0]['source']
     rows, args = [], []
     for row in wire:
@@ -707,7 +791,7 @@ def prepare(get,wire,traces,dense=False,profile=False):
     params = np.array(args)
     pinches = [int(sum(map(len,rows[:j]))) for j,r in enumerate(wire)
                if len(wire)>1 and r["arc"]==wire[j-1]["arc"]]
-    s = get(name,params,dense,profile,pinches)
+    s = get(name,params,dense,profile,pinches,starts)
     if s is None:
         if name.startswith('Face') and profile!='oblique':
             if not profile:
@@ -749,7 +833,12 @@ def prepare(get,wire,traces,dense=False,profile=False):
                     else:
                         step = np.linalg.lstsq(jac,p-origin.Coord(),rcond=1.e-8)[0]
                         q = np.clip(uv[i]+step,*bounds.T)
-                    if np.linalg.norm(q-[a,b])>1.e-4:
+                    # Oblique coordinates can be strongly compressed
+                    # in space. Permit a larger parameter correction
+                    # only if the physical tangent step stays local.
+                    travel = np.linalg.norm(q-[a,b])
+                    if travel>1.e-4 and (profile!='oblique' or travel>1.e-3
+                                          or np.linalg.norm(jac@(q-uv[i]))>4*error):
                         break
                     residual = s.Value(*q).Distance(gp_Pnt(*p))
                     if residual>=error:
@@ -774,7 +863,7 @@ def prepare(get,wire,traces,dense=False,profile=False):
                 raise ValueError('nonfinite surface station')
             worst = max(worst,error)
         if worst > 1.e-6:
-            if name.startswith('Face') and not dense and worst < 1.e-2:
+            if name.startswith('Face') and not dense and (worst < 1.e-2 or name in get.ruled):
                 return prepare(get,wire,traces,True,profile)
             if name.startswith('Face') and not profile:
                 return prepare(get,wire,traces,dense,True)
@@ -842,10 +931,12 @@ def panel(wire,curves,lift_tol=1.e-7,*,check_face=True,sampler=None,cache=None):
         raise ValueError('invalid panel')
     return edge_checks
 
-def source_cycles(wires,traces,angular=()):
+def source_cycles(wires,traces,angular=(),edge_periods=None):
     # Classify nested loops on the same source chart before constructing
     # faces. A hole may touch many generators around its perimeter.
     # A complete turn on an edge sheet cannot bound a disk by itself.
+    periods = {name:2*np.pi for name in angular}
+    periods.update(edge_periods or {})
     by_source = defaultdict(dict)
     pending = set()
     for i,wire in wires.items():
@@ -855,32 +946,42 @@ def source_cycles(wires,traces,angular=()):
                q['source2']==p['source2'] for q in
                (traces[int(r['arc'])][0] for r in wire)):
             pending.add(i)
-        if source.startswith('Edge'):
-            continue
         uv = np.array([[float(q[k+str(1+int(r['side']))]) for k in 'uvt']
                        for r in wire for q in traces[int(r['arc'])][
                            ::-1 if r['reversed']=='true' else 1]])
         # Comparing raw angles draws a false chord through the entire
         # chart at its periodic cut. Lift the ordered loop first.
-        if source in angular:
-            u = uv[:,0]
-            period = 2*np.pi
-            u += period*np.rint((np.unwrap(u)-u)/period)
-            u -= period*np.rint((u.max()+u.min())/(2*period))
+        if source.startswith('Edge'):
+            # An edge sheet is parameterized by edge position and
+            # trajectory time. The material v coordinate is unused.
+            uv = uv[:,[0,2]]
+        period = periods.get(source)
+        if period:
+            try:
+                uv[:,0] = lift_rings(uv[:,0],period)
+            except ValueError:
+                continue
         by_source[source][i] = uv
     groups = []
     for source,loops in by_source.items():
         if len(loops)<2:
             continue
+        period = periods.get(source)
         bounds = {i:(p.min(0),p.max(0)) for i,p in loops.items()}
         containers = defaultdict(list)
         for i,p in loops.items():
             a,b = bounds[i]
             for j,q in loops.items():
                 c,d = bounds[j]
-                if i==j or np.any(a<c) or np.any(b>d) or (np.array_equal(a,c) and np.array_equal(b,d)):
+                if i==j:
                     continue
-                if encloses(q[:,:2],p[:,:2]):
+                shift = np.zeros_like(a)
+                if period:
+                    shift[0] = period*np.rint(((c[0]+d[0])-(a[0]+b[0]))/(2*period))
+                if (np.any(a+shift<c) or np.any(b+shift>d)
+                        or (np.array_equal(a+shift,c) and np.array_equal(b+shift,d))):
+                    continue
+                if encloses(q[:,:2],(p+shift)[:,:2]):
                     containers[i].append(j)
         # Alternate outer and inner loops in order of containment. Look
         # for exactly one immediate parent. source_panel will also
@@ -919,7 +1020,8 @@ def ring_coordinates(wire,curves):
 def source_panel(get,group,traces):
     # Verify nesting again in the actual exchange chart. The support
     # residual check rejects incompatible time branches.
-    curves,error = prepare(get,[r for w in group for r in w],traces)
+    sizes = [sum(len(traces[int(r['arc'])]) for r in w) for w in group]
+    curves,error = prepare(get,[r for w in group for r in w],traces,starts=np.cumsum(sizes[:-1]))
     for i,wire in enumerate(group):
         uv = ring_coordinates(wire,curves)
         if i==0:
@@ -1266,7 +1368,7 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     checks = {}
     gap = 0.
     curves, prepared = {}, []
-    groups,pending = source_cycles(wires,traces,get.angular)
+    groups,pending = source_cycles(wires,traces,get.angular,get.edge_periods)
     holes = {}
     grouped = []
     for group in groups:
@@ -1431,6 +1533,23 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     for i in failed | caps:
         if traces[i][0]['kind'] in ('Cap','Crossing') and not within_tolerance(curves[i,0],curves[i,1]):
             retry(i)
+    # Revisit only the remaining mismatches, using the original
+    # stations so that unsuccessful projections do not accumulate.
+    for i in sorted(failed_pairs({'Smooth','Tangent','Crossing','Cap','Boundary'})):
+        left,right = original[i,0],original[i,1]
+        candidate = section_pair(left,right,sampler)
+        if candidate is None or not within_tolerance(*candidate):
+            # Tangent supports can lose rank in a normal section.
+            # Centripetal spacing reduces overshoot near short chords.
+            a,t,x = left
+            b,_,y = right
+            q = np.r_[0.,np.cumsum(np.sqrt(np.diff(t)))]
+            q *= t[-1]/q[-1]
+            if np.any(np.diff(q)<=0):
+                continue
+            candidate = refine((a,q,x),(b,q,y),sampler=sampler)
+        if within_tolerance(*candidate):
+            curves[i,0],curves[i,1] = candidate
     # The diagnostic mode isolates invalid panels for an incomplete
     # network. A complete network is checked with the actual shared
     # lifts in assemble(). Pinch candidates always need local validation
@@ -1466,13 +1585,20 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     next_id = max(traces)+1
     for wire,error in sorted(prepared,key=complexity,reverse=True):
         name = wire[0]['source']
-        try:
-            paired = check_panel(wire)
-            rings = [wire]
-        except ValueError as exc:
-            split = split_pinch(wire,curves,next_id) if str(exc)=='open wire' else None
-            if split is None:
+        # A returning coedge can close in space even though the
+        # two branches cannot form a seam on a nonperiodic support.
+        pinch = len(wire)>1 and any(r['arc']==wire[j-1]['arc'] for j,r in enumerate(wire))
+        if not pinch:
+            try:
+                paired = check_panel(wire)
+            except ValueError as exc:
                 rejected[str(exc)] += 1
+                continue
+            rings = [wire]
+        else:
+            split = split_pinch(wire,curves,next_id)
+            if split is None:
+                rejected['unresolved pinch'] += 1
                 continue
             rings,paired,added = split
             cuts.update(added)

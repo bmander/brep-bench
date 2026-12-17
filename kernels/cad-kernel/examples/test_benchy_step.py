@@ -48,6 +48,15 @@ class SweepDriver(unittest.TestCase):
 
 class BenchyBranches(unittest.TestCase):
     @unittest.skipUnless(tracer_path().is_file(), 'build the analytical_benchy release example')
+    def test_yaw_swept_edge_hole_and_returning_contacts(self):
+        with patch.dict(os.environ, BENCHY_MOTION='360,180,80,0'):
+            native = sweep()
+        self.assertEqual(solid_structure(native), [7])
+        wires, uses = topology_counts(native)
+        self.assertEqual(sum((n-1)*count for n,count in wires.items()), 22)
+        self.assertEqual(set(uses), {2})
+
+    @unittest.skipUnless(tracer_path().is_file(), 'build the analytical_benchy release example')
     def test_roll_past_one_turn(self):
         # Both the cap/edge and the contact/edge returns used to
         # cross their own wires even though the graph audit passed.

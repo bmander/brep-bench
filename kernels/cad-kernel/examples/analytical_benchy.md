@@ -16,6 +16,7 @@ point along Y. The default is `360,180,90,0`.
 
 ```sh
 BENCHY_MOTION=359,180,90,0 python3 examples/sweep_benchy.py
+BENCHY_MOTION=360,180,80,0 python3 examples/sweep_benchy.py
 BENCHY_MOTION=360,180,90,1 python3 examples/sweep_benchy.py
 python3 examples/check_benchy_variations.py
 ```
@@ -45,8 +46,12 @@ cd examples
 python3 -m unittest test_benchy_step.BenchyBranches
 ```
 
-The 80° yaw variation still leaves open trim chains. The variation
-driver returns a failure while any case remains invalid.
+The 80° yaw regression uses the global visibility checks in geomsolver
+to close a returning trim. It exercises a hole on a swept edge and two
+returning contact curves whose endpoints coincide in space. The native
+result has one outer shell and six cavity shells. This check needs a
+kernel with the global visibility repair. A closed graph alone cannot
+establish whether its loops bound separate faces or holes.
 
 The default run constructs the integration boat, traces the exposure
 network, builds and sews the trimmed surfaces and validates the resulting
@@ -99,6 +104,38 @@ g(u,v,t) = N · (velocity(t) + angular_velocity(t) × P) = 0.
 The other supports are the endpoint faces and swept source edges. Rust continues contact, source-boundary and intersection curves, clips buried portions, and assigns junction and coedge identities. The network records both material visits along each shared curve. The topology audit checks the cycles at vertices, opposing coedges, holes and Euler characteristics before exchange.
 
 To build the native B-rep, the sweep evaluates the contact equations in regular parameter charts and interpolates spline surfaces. The same surfaces feed optional STEP export. Straight, oblique and turning projections handle different folds. At a self-contact pinch the two visits may require different faces. Additional cuts share vertex and edge identities. No surface mesh, voxel field or spatial welding supplies the boundary.
+
+### Constructing the yaw solid
+
+An edge generates a surface with coordinates `(edge parameter, time)`.
+For periodic edges each ring is unwrapped independently. Its nearest
+periodic copy is tested against the enclosing ring. The builder then
+checks containment again on their common exchange surface. This avoids
+filling the same region twice, which could otherwise leave the cavity
+classifier testing vertices on the outer boundary.
+
+A section at fixed time can have multiple inverse visits. The rotating
+chart uses the two outer visits of the projected trim to predict the
+contact root across a strip. Interpolation nodes still require a solve
+of the contact equation. The fallback for a narrow ruled sheet spends
+more interpolation nodes along the profile than along its rulings.
+
+For stubborn shared curves, let `x = (u,v,s,t)` be the two surface
+parameters together and `D` a diagonal matrix of parameter ranges.
+Given adjacent stations `l,r`, solve
+
+```text
+A(u,v) - B(s,t) = 0
+dot(D⁻¹ (r-l), D⁻¹ (x-(l+r)/2)) = 0
+```
+
+The extra equation keeps each correction in the normal section of the
+scaled chord. The algorithm inserts points only on failed intervals
+and preserves both original visits. At rank loss it can retry with
+centripetal parameter spacing. Both routes must pass the same sampled
+gap checks and final solid validation. At a pinch, adjacent opposite
+uses of the same coedge trigger a chart cut even if the wire already
+closes in 3D.
 
 ## Interpreting the result
 

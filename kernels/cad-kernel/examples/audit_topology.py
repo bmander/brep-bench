@@ -9,7 +9,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-from trim_panels import source_cycles
+from trim_panels import read_supports, source_cycles
 
 
 def read(path):
@@ -55,7 +55,12 @@ def audit(folder, traces):
     for row in read(folder / 'wires.csv'):
         assert row['closed'] == 'true'
         rings[int(row['wire'])].append(row)
-    groups, pending = source_cycles(rings, curves)
+    supports = folder / 'supports.jsonl'
+    if supports.is_file():
+        charts = read_supports(supports)
+        groups, pending = source_cycles(rings, curves, charts.angular, charts.edge_periods)
+    else:
+        groups, pending = source_cycles(rings, curves)
     assert not pending.difference(i for g in groups for i in g)
     parent = {i: g[0] for g in groups for i in g[1:]}
     pairs = defaultdict(list)

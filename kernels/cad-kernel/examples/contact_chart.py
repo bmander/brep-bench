@@ -107,7 +107,7 @@ def equations(c, u, kv, fields, size):
     return evaluate
 
 
-def strip(u,s,spans=4):
+def strip(u,s,spans=4,monotone=True):
     # An enclosing rectangle with straight sides can include a fold
     # outside the panel. Bound the projected trim by two cubic splines.
     # Maximizing the sum of the lower control values (and minimizing
@@ -126,7 +126,7 @@ def strip(u,s,spans=4):
     lower,upper = bound(1),bound(-1)
     if lower is None or upper is None:
         return None
-    if spans>4:
+    if spans>4 and monotone:
         # Sparse constraints on a narrow branch can make the two
         # bounding splines oscillate between trim stations. Use a
         # monotone minorant on the widening side, preserving all
@@ -148,7 +148,7 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, sp
     x = (params-origin)/size
     s = b*x[:,1]-a*x[:,2]
     if curved:
-        band = strip(x[:,0],s,spans)
+        band = strip(x[:,0],s,spans,monotone=c.c.shape[-1]!=3)
         if band is None:
             return None
         lower,width = band
@@ -195,7 +195,7 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, sp
                              for l,r in zip(breaks,breaks[1:])])
     if curved:
         extra = origin[0]+size[0]*lower.t[4:-4]
-        if spans>4:
+        if spans>4 and not cubic:
             # A constant portion of the coordinate map adds no knots.
             # Resolve large changes in strip width along the profile.
             ends = np.unique(lower.t)
@@ -321,10 +321,15 @@ def oblique(data, params, fields, dense, *, recover=False):
         chart = project(c,params,fields,dense,kv,origin,size,direction,shear,curved,recover=recover)
         if chart is not None:
             return chart
+    if c.c.shape[-1]==3:
+        # A multispan cubic can turn on both sides of the strip.
+        # Give each bound independent degrees of freedom before
+        # giving up on the central transverse direction.
+        return project(c,params,fields,dense,kv,origin,size,angle,0.,True,8,recover=recover)
     # For a profile with a short transition between narrow and
     # wide portions, allow a strip break per source knot.
     spans = len(np.unique(data[2]))
-    if spans>4 and c.c.shape[-1]!=3:
+    if spans>4:
         return project(c,params,fields,dense,kv,origin,size,
                        angle+.2*(gap.max()-np.pi),0.,True,spans)
     return None
