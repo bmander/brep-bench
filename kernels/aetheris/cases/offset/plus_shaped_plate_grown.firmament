@@ -1,0 +1,11 @@
+Model GrownPlate {
+  units: mm
+  Static growth: Length = 1mm
+  Concept Struct Layout on XY {
+    Polygon2 Plan { points: [[3mm, 0mm], [6mm, 0mm], [6mm, 3mm], [9mm, 3mm], [9mm, 6mm], [6mm, 6mm],
+      [6mm, 9mm], [3mm, 9mm], [3mm, 6mm], [0mm, 6mm], [0mm, 3mm], [3mm, 3mm]] }
+  }
+  Profile Section using Layout { Loop Outer { Plan |> TraceLoop |> Outset(growth) } }
+  Compose Body { Base Stock { profile: Section; from: -growth; to: 2mm + growth } }
+  Modify Body { EdgeFinish<Fillet> Skin { target: ConvexEdges; radius: growth } }
+}

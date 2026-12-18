@@ -1,0 +1,2 @@
+Include "parallel-oval.firmament"
+Model EllipticCylinderShrunkPastItsCurvature = ParallelOval<shift: -2.5mm>

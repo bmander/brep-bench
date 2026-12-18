@@ -1,0 +1,15 @@
+Template<shrink: Length, heel: Length, crown: Length = 1.5mm> Model ErodedFrustum {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require RoundsGone => shrink >= heel && shrink >= crown
+  // Shift 2r + z = 12 inward before intersecting the two moved caps.
+  Require Remains => shrink < 3mm
+  Concept Struct Layout on XZ {
+    Polygon2 Section { points: [[0mm, shrink], [(12mm - Sqrt(5) * shrink - shrink) / 2, shrink],
+      [(12mm - Sqrt(5) * shrink - (6mm - shrink)) / 2, (6mm - shrink)], [0mm, (6mm - shrink)]] }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}

@@ -1,0 +1,2 @@
+Include "spheroid-wall.firmament"
+Model Prolate = SpheroidWall<equator: 3mm, pole: 6mm>

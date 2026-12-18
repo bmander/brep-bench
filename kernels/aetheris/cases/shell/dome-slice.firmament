@@ -1,0 +1,18 @@
+Template<t: Length> Model DomeRim {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Concept Struct Layout on XZ {
+    Point2 Center { position: [0mm, 0mm] }
+    Point2 Foot { position: [0mm, -t] }
+    Point2 Start { position: [Sqrt(25 - (t / 1mm) * (t / 1mm)) * 1mm, -t] }
+    Point2 End { position: [5mm, 0mm] }
+    Line2 Base { from: Foot; to: Start }
+    Arc2 Rim { from: Start; to: End; center: Center }
+    Line2 Top { from: End; to: Center }
+    Line2 AxisEdge { from: Center; to: Foot }
+  }
+  Profile Wall using Layout {
+    Loop Outer { Base |> Rim |> Top |> AxisEdge |> Close }
+  }
+  Revolve Body { profile: Wall; about: Z; angle: full }
+}

@@ -23,7 +23,7 @@ PATHS = ["/global.json", "/Directory.Build.props", "/LICENSE", "/docs/public/fie
          "/Aetheris.Cloth3D/", "/Aetheris.Collaboration/", "/Aetheris.Continuum/",
          "/Aetheris.Fields/", "/Aetheris.Firmament.SchemaGenerator/", "/Aetheris.Forge/",
          "/Aetheris.Geometry/", "/Aetheris.Humanoid/", "/Aetheris.Modules/",
-         "/Aetheris.Semantics/", "/Aetheris.SheetMetal/", "/Aetheris.Surfacing/"]
+         "/Aetheris.Semantics/", "/Aetheris.SheetMetal/", "/Aetheris.Sparse/", "/Aetheris.Surfacing/"]
 
 
 def git(*args):

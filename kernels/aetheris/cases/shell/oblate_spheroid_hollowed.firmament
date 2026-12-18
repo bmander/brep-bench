@@ -1,0 +1,2 @@
+Include "spheroid-wall.firmament"
+Model Oblate = SpheroidWall<equator: 6mm, pole: 3mm>

@@ -1,21 +1,2 @@
-// The two outward offsets meet at the sharp outer corner of the section.
-Model ThickenedAngle {
-  units: mm
-  Concept Struct layout on XZ {
-    Rect2 foot { center: [4.5mm, -0.5mm]; size: [11mm, 1mm] }
-    Rect2 upright { center: [-0.5mm, 4.5mm]; size: [1mm, 11mm] }
-    Point2 heel { position: [0mm, 0mm] }
-  }
-  Profile section using layout {
-    Loop Outer {
-      foot.Bottom
-        |> foot.Right as Toe
-        |> foot.Top to heel as FootSeat
-        |> upright.Right to upright.TopRight as UprightSeat
-        |> upright.Top as Crown
-        |> upright.Left
-        |> Close
-    }
-  }
-  Extrude body { profile: section; from: -8mm; to: 0mm }
-}
+Include "sharp-fold.firmament"
+Model Outside = SharpFold<angle: 90deg, shift: 1mm>

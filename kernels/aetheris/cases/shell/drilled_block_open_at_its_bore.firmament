@@ -1,0 +1,10 @@
+Model BoreOpening {
+  units: mm
+  Profile Stock = Square2 { center: [10mm, 10mm]; size: 20mm }
+  Profile Inset = Square2 { center: [10mm, 10mm]; size: 18mm }
+  Compose Body {
+    Base Blank { profile: Stock; from: 0mm; to: 10mm }
+    Remove Cavity { profile: Inset; from: 1mm; to: 9mm }
+    Hole<Shaft> Bore { on: Top; center: Point2(10mm, 10mm); diameter: 6mm; end: ThroughAll }
+  }
+}

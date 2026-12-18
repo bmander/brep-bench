@@ -1,0 +1,7 @@
+Template<equator: Length, pole: Length, wall: Length = 1mm> Model SpheroidWall {
+  units: mm
+  Ellipsoid<Hollow> Body {
+    radii: [equator, equator, pole]
+    wallThickness: wall
+  }
+}

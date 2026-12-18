@@ -1,0 +1,24 @@
+Model RoundedVessel {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Concept Struct Layout on XZ {
+    Path Section {
+      start: Point2(0mm, 0mm)
+      heading: 0deg
+      Line Base { length: (10.5 - 1.5 * Sqrt(5)) * 0.5mm }
+      Arc Heel { radius: 1.5mm; turn: 116.56505117707799deg }
+      Line Side { length: 1.5mm * Sqrt(5) }
+      Arc Shoulder { radius: 1.5mm; turn: 63.43494882292201deg }
+      Line Top { to: Point2(0mm, 6mm) }
+      Line Lid { to: Point2(0mm, 4mm) }
+      Line Ceiling { to: Point2((4 - Sqrt(5)) * 1mm, 4mm) }
+      Line Inside { to: Point2((5 - Sqrt(5)) * 1mm, 2mm) }
+      Line Floor { to: Point2(0mm, 2mm) }
+      Close Back
+    }
+  }
+  Profile Wall using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Wall; about: Z; angle: full }
+}

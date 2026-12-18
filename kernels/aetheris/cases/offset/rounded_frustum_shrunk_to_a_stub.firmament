@@ -1,0 +1,2 @@
+Include "eroded-frustum.firmament"
+Model RoundedFrustumShrunkToAStub = ErodedFrustum<shrink: 2.5mm, heel: 1.5mm>

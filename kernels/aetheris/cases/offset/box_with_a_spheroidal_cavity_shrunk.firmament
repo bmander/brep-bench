@@ -1,0 +1,2 @@
+Include "parallel-cavity.firmament"
+Model BoxWithASpheroidalCavityShrunk = ParallelCavity<shift: -1mm>

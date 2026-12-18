@@ -1,0 +1,2 @@
+Include "eroded-post.firmament"
+Model TurnedPostShrunkTwicePastItsRound = ErodedPost<shrink: 2mm>

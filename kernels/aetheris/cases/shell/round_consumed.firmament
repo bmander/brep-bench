@@ -1,0 +1,2 @@
+Include "rounded-tray-family.firmament"
+Model RoundConsumed = SharpInsideTray<wall: 3mm>

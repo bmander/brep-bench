@@ -1,10 +1,2 @@
-// The radial offset defines the meridian of a half sleeve.
-Model ThickenedHalfPipe {
-  units: mm
-  Axis spindle { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
-  Concept Struct layout on XZ {
-    Rect2 outline { center: [4mm, 5mm]; size: [2mm, 10mm] }
-  }
-  Profile section using layout { Loop Outer { outline |> TraceLoop } }
-  Revolve body { profile: section; about: spindle; angle: 180deg }
-}
+Include "pipe-wall.firmament"
+Model HalfPipe = PipeWall<radius: 5mm, height: 10mm, sweep: 180deg, inward: 2mm>

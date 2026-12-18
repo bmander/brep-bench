@@ -1,0 +1,21 @@
+Template<leg: Length, width: Length, bend: Length, thickness: Length> Model OutsideFlange {
+  units: mm
+  Require Positive => leg > 0mm && width > 0mm && bend > 0mm && thickness > 0mm
+  Concept Struct Layout on XZ {
+    Path Section {
+      start: Point2(-leg, -thickness)
+      heading: 0deg
+      Line Base { length: leg }
+      Arc Heel { radius: bend + thickness; turn: 90deg }
+      Line Outside { length: leg }
+      Line Lip { turn: 90deg; length: thickness }
+      Line Inside { turn: 90deg; length: leg }
+      Arc ReturnBend { radius: bend; turn: -90deg }
+      Line Floor { length: leg }
+      Close Toe
+    }
+  }
+  Profile Wall using Layout { Loop Outer { Section |> TraceLoop } }
+  Extrude Body { profile: Wall; from: -width; to: 0mm }
+}
+Model Result = OutsideFlange<leg: 10mm, width: 8mm, bend: 2mm, thickness: 1mm>

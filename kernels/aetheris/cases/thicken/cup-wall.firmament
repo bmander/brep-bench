@@ -1,0 +1,22 @@
+// Once the inside bend closes, the parallel floor and wall meet directly.
+Template<floorRadius: Length, bend: Length, height: Length, thickness: Length> Model CupWall {
+  units: mm
+  Require ClosedBend => thickness >= bend && bend > 0mm
+  Require OpenCup => floorRadius + bend > thickness && height > thickness
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Concept Struct Layout on XZ {
+    Path Section {
+      start: Point2(0mm, 0mm)
+      heading: 0deg
+      Line Base { length: floorRadius }
+      Arc Heel { turn: 90deg; radius: bend }
+      Line Outside { length: height - bend }
+      Line Lip { turn: 90deg; length: thickness }
+      Line Inside { turn: 90deg; length: height - thickness }
+      Line Floor { to: Point2(0mm, thickness) }
+      Close AxisEdge
+    }
+  }
+  Profile Wall using Layout { Loop Outer { Section |> TraceLoop } }
+  Revolve Body { profile: Wall; about: Z; angle: full }
+}

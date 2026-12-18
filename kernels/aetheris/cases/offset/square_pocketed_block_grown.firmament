@@ -1,0 +1,15 @@
+Model GrownPlate {
+  units: mm
+  Static growth: Length = 1mm
+  Concept Struct Layout on XY {
+    Square2 Blank { center: [10mm, 10mm]; size: 20mm }
+    Square2 Cut { center: [10mm, 10mm]; size: 8mm }
+  }
+  Profile Stock using Layout { Loop Outer { Blank |> TraceLoop |> Outset(growth) } }
+  Profile Opening using Layout { Loop Outer { Cut |> TraceLoop |> Inset(growth) } }
+  Compose Body {
+    Base Plate { profile: Stock; from: -growth; to: 6mm + growth }
+    Pocket Well { on: Top; profile: Opening; depth: 3mm }
+  }
+  Modify Body { EdgeFinish<Fillet> Skin { target: ConvexEdges; radius: growth } }
+}

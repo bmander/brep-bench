@@ -1,0 +1,2 @@
+Include "dome-slice.firmament"
+Model Slice = DomeRim<t: 0.5mm>

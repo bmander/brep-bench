@@ -1,0 +1,14 @@
+Template<shrink: Length, tip: Length = 1mm, height: Length = 12mm> Model ErodedCone {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require TipGone => shrink >= tip
+  // Move the generator 2r + z = height inward along its unit normal.
+  Require Remains => height > (1 + Sqrt(5)) * shrink
+  Concept Struct Layout on XZ {
+    Polygon2 Section { points: [[0mm, shrink], [((height - Sqrt(5) * shrink) - shrink) / 2, shrink], [0mm, (height - Sqrt(5) * shrink)]] }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}

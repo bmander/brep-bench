@@ -1,0 +1,8 @@
+// Aetheris uses an analytic sphere throughout. The source radius grows
+// along the radial normal, including at both poles. No NURBS net is built.
+Template<radius: Length, growth: Length> Model GrownBall {
+  units: mm
+  Require Positive => radius > 0mm && growth > 0mm
+  Sphere Body { radius: radius + growth }
+}
+Model Result = GrownBall<radius: 5mm, growth: 2mm>

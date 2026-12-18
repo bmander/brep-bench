@@ -1,0 +1,20 @@
+Template<leg: Length, width: Length, thickness: Length> Model RoundFold {
+  units: mm
+  Require Positive => leg > 0mm && width > 0mm && thickness > 0mm
+  Concept Struct Layout on XZ {
+    Path Section {
+      start: Point2(-thickness, 0mm)
+      heading: -90deg
+      Arc Heel { radius: thickness; turn: 90deg }
+      Line Base { length: leg }
+      Line Toe { turn: 90deg; length: thickness }
+      Line Floor { turn: 90deg; length: leg }
+      Line Inside { turn: -90deg; length: leg }
+      Line Lip { turn: 90deg; length: thickness }
+      Close Outside
+    }
+  }
+  Profile Wall using Layout { Loop Outer { Section |> TraceLoop } }
+  Extrude Body { profile: Wall; from: -width; to: 0mm }
+}
+Model Result = RoundFold<leg: 10mm, width: 8mm, thickness: 1mm>

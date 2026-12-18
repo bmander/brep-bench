@@ -1,0 +1,2 @@
+Include "grown-cut-cylinder.firmament"
+Model CylinderCutAtThirtyDegreesGrown = GrownCutCylinder<growth: 1mm, tilt: 30deg>
