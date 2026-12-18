@@ -1,0 +1,7 @@
+Model SolidFrustum {
+  units: mm
+  Static wall: Length = 3.5mm
+  // Moving the side inward lowers its apex by wall / sin(half angle).
+  Require Filled => 8mm - wall / 0.6 <= wall
+  Frustum Body { bottomRadius: 6mm; topRadius: 3mm; height: 4mm }
+}

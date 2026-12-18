@@ -1,6 +1,2 @@
-// Offset each of the six planar supports inward by 1 mm.
-Model ShrunkBox {
-  units: mm
-  Profile outline = Rect2 { center: [5mm, 4mm]; size: [8mm, 6mm] }
-  Extrude body { profile: outline; from: 1mm; to: 5mm }
-}
+Include "parallel-box.firmament"
+Model BoxShrunk = ParallelBox<length: 10mm, width: 8mm, height: 6mm, shift: -1mm>

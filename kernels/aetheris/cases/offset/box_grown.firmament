@@ -1,0 +1,2 @@
+Include "parallel-box.firmament"
+Model BoxGrown = ParallelBox<length: 10mm, width: 8mm, height: 6mm, shift: 1mm>

@@ -1,0 +1,21 @@
+Template<radius: Length, height: Length, growth: Length> Model GrownDrum {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require Positive => radius > 0mm && height > 0mm && growth > 0mm
+  Concept Struct Layout on XZ {
+    Path Section {
+      start: Point2(0mm, 0mm - growth)
+      heading: 0deg
+      Line Base { length: radius }
+      Arc Heel { radius: growth; turn: 90deg }
+      Line Side { to: Point2(radius + growth, height) }
+      Arc Shoulder { radius: growth; turn: 90deg }
+      Line Lid { to: Point2(0mm, height + growth) }
+      Close Back
+    }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}

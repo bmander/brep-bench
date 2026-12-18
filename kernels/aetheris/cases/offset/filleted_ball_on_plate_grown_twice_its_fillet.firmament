@@ -1,0 +1,2 @@
+Include "grown-ball-seat.firmament"
+Model FilletedBallOnPlateGrownTwiceItsFillet = GrownBallSeat<growth: 3mm, root: 1.5mm>

@@ -1,0 +1,33 @@
+// Once the neck closes its two root arcs meet on the midline.
+Template<shrink: Length> Struct Island {
+  Concept Struct Layout on XY {
+    Square2 Inset { center: [5mm, 5mm]; size: 10mm - 2 * shrink }
+    Point2 BottomCorner { position: [10mm, 4mm] }
+    Point2 TopCorner { position: [10mm, 6mm] }
+    Point2 Lower { position: [10mm - shrink, 4mm] }
+    Point2 Upper { position: [10mm - shrink, 6mm] }
+    Point2 Tip { position: [10mm - Sqrt((shrink / 1mm) * (shrink / 1mm) - 1) * 1mm, 5mm] }
+    Arc2 LowerRound { center: BottomCorner; from: Tip; to: Lower }
+    Arc2 UpperRound { center: TopCorner; from: Upper; to: Tip }
+  }
+  Profile Section using Layout {
+    Loop Outer {
+      Inset.Bottom |> Inset.Right to Lower as LowWall
+        |> Reverse LowerRound |> Reverse UpperRound
+        |> Inset.Right to Inset.TopRight as HighWall |> Inset.Top |> Inset.Left |> Close
+    }
+  }
+  Extrude Body { profile: Section; from: shrink; to: 6mm - shrink }
+}
+
+Assembly SplitPlate {
+  <Assembly SplitPlate>
+    <Part Left = Island<shrink: 1.5mm>>
+      Placement { from: Origin; to: World }
+    </Part>
+    <Part Right = Island<shrink: 1.5mm>>
+      Placement { from: Origin; to: World; translateLocal: [24mm, 10mm, 0mm]; rotateLocal: { axis: Z; angle: 180deg } }
+    </Part>
+  </Assembly>
+  anchor: SplitPlate;
+}

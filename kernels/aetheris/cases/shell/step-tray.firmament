@@ -1,0 +1,16 @@
+Template<inset: Length, outer: Length> Model OpenStep {
+  units: mm
+  Concept Struct Layout on XY {
+    Polygon2 Blank { points: [[outer, outer], [20mm - outer, outer], [20mm - outer, 20mm - outer],
+      [15mm + outer, 20mm - outer], [15mm + outer, 5mm], [outer, 5mm]] }
+    // Carry the opening past the stock, leaving the short return at the step.
+    Polygon2 Inset { points: [[inset, inset], [20mm - inset, inset], [20mm - inset, 20mm - inset],
+      [15mm + inset, 20mm - inset], [15mm + inset, 5mm], [15mm + outer, 5mm], [inset, 6mm]] }
+  }
+  Profile Outside using Layout { Loop Outer { Blank |> TraceLoop } }
+  Profile Inside using Layout { Loop Outer { Inset |> TraceLoop } }
+  Compose Body {
+    Base Stock { profile: Outside; from: outer; to: 20mm - outer }
+    Remove Cavity { profile: Inside; from: inset; to: 20mm - inset }
+  }
+}

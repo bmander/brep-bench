@@ -1,0 +1,28 @@
+Template<distance: Length> Model OffsetFlange {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require Overlap => distance > 0.8mm && distance < 2.2mm
+  Concept Struct Layout on XZ {
+    Point2 Base { position: [0mm, distance] }
+    Point2 A { position: [8mm - distance, distance] }
+    Point2 C { position: [8mm - distance, 2.2mm] }
+    Point2 D { position: [8mm - Sqrt((distance / 1mm) * (distance / 1mm) - 0.64) * 1mm, 3mm] }
+    Point2 E { position: [8mm - distance, 3.8mm] }
+    Point2 Lo { position: [8mm, 2.2mm] }
+    Point2 Hi { position: [8mm, 3.8mm] }
+    Point2 F { position: [8mm - distance, 6mm - distance] }
+    Point2 Top { position: [0mm, 6mm - distance] }
+    Line2 Bottom { from: Base; to: A }
+    Line2 Side { from: A; to: C }
+    Arc2 First { center: Lo; from: D; to: C }
+    Arc2 Second { center: Hi; from: E; to: D }
+    Line2 Wall { from: E; to: F }
+    Line2 Lid { from: F; to: Top }
+    Line2 Back { from: Top; to: Base }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Bottom |> Side |> Reverse First |> Reverse Second |> Wall |> Lid |> Back |> Close }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}
+Model Result = OffsetFlange<distance: 1mm>

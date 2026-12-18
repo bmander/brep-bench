@@ -1,0 +1,17 @@
+Template<shrink: Length> Model ShrunkRing {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require Remains => shrink < 3mm
+  Concept Struct Layout on XZ {
+    Point2 Outer { position: [13mm - shrink, 0mm] }
+    Point2 Inner { position: [7mm + shrink, 0mm] }
+    Point2 Center { position: [10mm, 0mm] }
+    Arc2 Upper { center: Center; from: Outer; to: Inner }
+    Arc2 Lower { center: Center; from: Inner; to: Outer }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Upper |> Lower |> Close }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}
+Model Result = ShrunkRing<shrink: 1.5mm>

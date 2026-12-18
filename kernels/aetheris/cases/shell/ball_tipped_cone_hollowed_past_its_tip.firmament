@@ -1,0 +1,21 @@
+Model HollowCone {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Concept Struct Layout on XZ {
+    Path Section {
+      start: Point2(0mm, 0mm)
+      heading: 0deg
+      Line Base { length: 6mm }
+      Line Side { to: Point2(2mm / Sqrt(5), 12mm - 4mm / Sqrt(5)) }
+      Arc Ball { radius: 1mm; turn: 63.43494882292201deg }
+      Line Roof { to: Point2(0mm, (12mm - 1.5mm * Sqrt(5))) }
+      Line Inside { to: Point2(((12mm - 1.5mm * Sqrt(5)) - 1.5mm) / 2, 1.5mm) }
+      Line Floor { to: Point2(0mm, 1.5mm) }
+      Close Back
+    }
+  }
+  Profile Wall using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Wall; about: Z; angle: full }
+}

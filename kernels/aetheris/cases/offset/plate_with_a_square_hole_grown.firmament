@@ -1,0 +1,15 @@
+Model GrownPlate {
+  units: mm
+  Static growth: Length = 1mm
+  Concept Struct Layout on XY {
+    Square2 Blank { center: [5mm, 5mm]; size: 10mm }
+    Square2 Cut { center: [5mm, 5mm]; size: 4mm }
+  }
+  Profile Stock using Layout { Loop Outer { Blank |> TraceLoop |> Outset(growth) } }
+  Profile Opening using Layout { Loop Outer { Cut |> TraceLoop |> Inset(growth) } }
+  Compose Body {
+    Base Plate { profile: Stock; from: -growth; to: 2mm + growth }
+    Remove Window { profile: Opening; from: -growth; to: 2mm + growth }
+  }
+  Modify Body { EdgeFinish<Fillet> Skin { target: ConvexEdges; radius: growth } }
+}

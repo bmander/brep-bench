@@ -1,0 +1,15 @@
+Template<shrink: Length, round: Length = 1mm> Model ErodedPost {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require RoundGone => shrink >= round
+  // Intersect shifted 4r + 3z = 38 with the shifted cylinder and cap.
+  Require Remains => shrink < 4mm
+  Concept Struct Layout on XZ {
+    Polygon2 Section { points: [[0mm, shrink], [5mm - shrink, shrink], [5mm - shrink, 6mm - shrink / 3],
+      [2mm - shrink / 2, 10mm - shrink], [0mm, 10mm - shrink]] }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}

@@ -1,0 +1,2 @@
+Include "ring-pipe.firmament"
+Model HalfRing = RingPipe<bend: 180deg>

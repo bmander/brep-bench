@@ -1,0 +1,2 @@
+Include "sharp-fold.firmament"
+Model Bracket = SharpFold<angle: 60deg, shift: 1mm>

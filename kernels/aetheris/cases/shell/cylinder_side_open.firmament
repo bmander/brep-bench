@@ -1,0 +1,15 @@
+Template<t: Length> Struct EndPlate {
+  Cylinder Disk { radius: 5mm; height: t }
+}
+
+Assembly EndPlates {
+  <Assembly EndPlates>
+    <Part Bottom = EndPlate<t: 1mm>>
+      Placement { from: Origin; to: World }
+    </Part>
+    <Part Top = EndPlate<t: 1mm>>
+      Placement { from: Origin; to: World; translateLocal: [0mm, 0mm, 9mm] }
+    </Part>
+  </Assembly>
+  anchor: EndPlates;
+}

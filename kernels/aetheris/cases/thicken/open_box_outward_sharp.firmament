@@ -1,6 +1,2 @@
-// An inward hollow of the outset envelope places the inner walls on the original sheet.
-Model ThickenedTray {
-  units: mm
-  Profile outline = Rect2 { center: [5mm, 5mm]; size: [12mm, 12mm] }
-  Extrude<Hollow> body { profile: outline; from: -1mm; to: 10mm; wallThickness: 1mm; openings: [Top] }
-}
+Include "sharp-tray.firmament"
+Model Tray = SharpTray<length: 10mm, width: 10mm, height: 10mm, outward: 1mm>

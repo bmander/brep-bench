@@ -1,0 +1,19 @@
+// Move both endpoints along the unit normal of the sloping generator.
+Template<baseRadius: Length, topRadius: Length, height: Length, slant: Length, thickness: Length>
+Model ConicalWall {
+  units: mm
+  Require Taper => baseRadius > topRadius && topRadius > 0mm && height > 0mm && thickness > 0mm && slant > 0mm
+  Require LengthCheck => Pow(height / 1mm, 2) + Pow((baseRadius - topRadius) / 1mm, 2) == Pow(slant / 1mm, 2)
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Concept Struct Layout on XZ {
+    Polygon2 Section {
+      points: [[baseRadius, 0mm],
+               [baseRadius + thickness * (height / slant), thickness * ((baseRadius - topRadius) / slant)],
+               [topRadius + thickness * (height / slant), height + thickness * ((baseRadius - topRadius) / slant)],
+               [topRadius, height]]
+    }
+  }
+  Profile Wall using Layout { Loop Outer { Section |> TraceLoop } }
+  Revolve Body { profile: Wall; about: Z; angle: full }
+}
+Model Result = ConicalWall<baseRadius: 6mm, topRadius: 3mm, height: 4mm, slant: 5mm, thickness: 1mm>

@@ -1,0 +1,17 @@
+Template<length: Length, width: Length, height: Length, inward: Length = 0mm, outward: Length = 0mm>
+Model SharpTray {
+  units: mm
+  Require Wall => inward >= 0mm && outward >= 0mm && inward + outward > 0mm
+  Require Open => length > 2 * inward && width > 2 * inward && height > inward
+  Profile Outside = Rect2 {
+    center: [length / 2, width / 2]
+    size: [length + 2 * outward, width + 2 * outward]
+  }
+  Extrude<Hollow> Body {
+    profile: Outside
+    from: -outward
+    to: height
+    wallThickness: inward + outward
+    openings: [Top]
+  }
+}

@@ -1,0 +1,21 @@
+Template<shrink: Length> Model ErodedBarrel {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require Remains => shrink < 3mm
+  Concept Struct Layout on XZ {
+    Point2 Base { position: [0mm, shrink - 3mm] }
+    Point2 A { position: [Sqrt((5 - shrink / 1mm) * (5 - shrink / 1mm) - (3 - shrink / 1mm) * (3 - shrink / 1mm)) * 1mm, shrink - 3mm] }
+    Point2 B { position: [Sqrt((5 - shrink / 1mm) * (5 - shrink / 1mm) - (3 - shrink / 1mm) * (3 - shrink / 1mm)) * 1mm, 3mm - shrink] }
+    Point2 Top { position: [0mm, 3mm - shrink] }
+    Point2 OriginPoint { position: [0mm, 0mm] }
+    Line2 Floor { from: Base; to: A }
+    Arc2 Belt { center: OriginPoint; from: A; to: B }
+    Line2 Lid { from: B; to: Top }
+    Line2 Back { from: Top; to: Base }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Floor |> Belt |> Lid |> Back |> Close }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}
+Model Result = ErodedBarrel<shrink: 1mm>

@@ -1,0 +1,2 @@
+Include "grown-cut-cylinder.firmament"
+Model SlantCutCylinderGrownPastItsEllipseCurvature = GrownCutCylinder<growth: 2.5mm>

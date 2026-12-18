@@ -1,0 +1,26 @@
+Template<growth: Length> Model GrownPost {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require RootGone => growth >= 2mm
+  Require Seat => 3mm + growth < 8mm
+  Concept Struct Layout on XZ {
+    Path Section {
+      start: Point2(0mm, -4mm - growth)
+      heading: 0deg
+      Line Base { length: 8mm }
+      Arc Heel { radius: growth; turn: 90deg }
+      Line Side { to: Point2(8mm + growth, 0mm) }
+      Arc Shoulder { radius: growth; turn: 90deg }
+      Line Seat { to: Point2(3mm + growth, growth) }
+      Line Post { to: Point2(3mm + growth, 8mm) }
+      Arc Crown { radius: growth; turn: 90deg }
+      Line Lid { to: Point2(0mm, 8mm + growth) }
+      Close Back
+    }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}
+Model Result = GrownPost<growth: 3mm>

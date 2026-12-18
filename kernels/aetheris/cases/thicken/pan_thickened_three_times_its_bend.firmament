@@ -1,0 +1,2 @@
+Include "cup-wall.firmament"
+Model Pan = CupWall<floorRadius: 5mm, bend: 1mm, height: 8mm, thickness: 3mm>

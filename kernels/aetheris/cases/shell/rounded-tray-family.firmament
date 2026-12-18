@@ -1,0 +1,10 @@
+Template<wall: Length> Model SharpInsideTray {
+  units: mm
+  Require RoundConsumed => wall >= 2mm
+  Profile Stock = RoundedRect2 { center: [10mm, 7mm]; size: [20mm, 14mm]; radius: 2mm }
+  Profile Well = Rect2 { center: [10mm, 7mm]; size: [20mm - 2 * wall, 14mm - 2 * wall] }
+  Compose Body {
+    Base Blank { profile: Stock; from: 0mm; to: 10mm }
+    Pocket Cavity { on: Top; profile: Well; depth: 10mm - wall }
+  }
+}

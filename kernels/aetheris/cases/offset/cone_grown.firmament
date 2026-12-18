@@ -1,0 +1,20 @@
+Template<growth: Length> Model GrownCone {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Concept Struct Layout on XZ {
+    Path Section {
+      start: Point2(0mm, -growth)
+      heading: 0deg
+      Line Base { length: 3mm }
+      Arc Heel { radius: growth; turn: 126.86989764584402deg }
+      Line Flank { length: 5mm }
+      Arc Tip { radius: growth; turn: 53.13010235415598deg }
+      Close Back
+    }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}
+Model Result = GrownCone<growth: 1mm>

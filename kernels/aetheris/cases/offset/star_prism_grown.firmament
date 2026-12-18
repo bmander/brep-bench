@@ -1,0 +1,19 @@
+Model GrownPlate {
+  units: mm
+  Static growth: Length = 0.5mm
+  Concept Struct Layout on XY {
+    Polygon2 Plan { points: [[10mm * Cos(90deg), 10mm * Sin(90deg)],
+      [5mm * Cos(126deg), 5mm * Sin(126deg)],
+      [10mm * Cos(162deg), 10mm * Sin(162deg)],
+      [5mm * Cos(198deg), 5mm * Sin(198deg)],
+      [10mm * Cos(234deg), 10mm * Sin(234deg)],
+      [5mm * Cos(270deg), 5mm * Sin(270deg)],
+      [10mm * Cos(306deg), 10mm * Sin(306deg)],
+      [5mm * Cos(342deg), 5mm * Sin(342deg)],
+      [10mm * Cos(378deg), 10mm * Sin(378deg)],
+      [5mm * Cos(414deg), 5mm * Sin(414deg)]] }
+  }
+  Profile Section using Layout { Loop Outer { Plan |> TraceLoop |> Outset(growth) } }
+  Compose Body { Base Stock { profile: Section; from: -growth; to: 2mm + growth } }
+  Modify Body { EdgeFinish<Fillet> Skin { target: ConvexEdges; radius: growth } }
+}

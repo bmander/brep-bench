@@ -1,0 +1,16 @@
+Template<length: Length, width: Length, height: Length, thickness: Length> Model RoundedTray {
+  units: mm
+  Require Positive => length > 0mm && width > 0mm && height > 0mm && thickness > 0mm
+  Profile Outside = RoundedRect2 {
+    center: [length / 2, width / 2]
+    size: [length + 2 * thickness, width + 2 * thickness]
+    radius: thickness
+  }
+  Profile Inside = Rect2 { center: [length / 2, width / 2]; size: [length, width] }
+  Compose Body {
+    Base Stock { profile: Outside; from: -thickness; to: height }
+    Pocket Cavity { on: Top; profile: Inside; depth: height }
+  }
+  Modify Body { EdgeFinish<Fillet> Heel { face: -Z; target: Boundary; radius: thickness } }
+}
+Model Result = RoundedTray<length: 10mm, width: 10mm, height: 10mm, thickness: 1mm>

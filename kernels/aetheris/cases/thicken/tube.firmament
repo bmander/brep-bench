@@ -1,6 +1,2 @@
-// The sheet at radius 5mm thickens outward by 1mm.
-Model ThickenedTube {
-  units: mm
-  Profile section = Circle2 { center: [0mm, 0mm]; radius: 6mm }
-  Extrude<Hollow> body { profile: section; from: 0mm; to: 10mm; wallThickness: 1mm; openings: [Top, Bottom] }
-}
+Include "pipe-wall.firmament"
+Model Tube = PipeWall<radius: 5mm, height: 10mm, sweep: 360deg, outward: 1mm>

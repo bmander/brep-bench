@@ -1,0 +1,16 @@
+// Positive shift grows outside the crease. Negative shift trims the two inside walls.
+Template<angle: Angle, shift: Length, leg: Length = 10mm, width: Length = 8mm> Model SharpFold {
+  units: mm
+  Require Valid => angle > 0deg && 180deg > angle && leg > 0mm && width > 0mm
+  Require Remains => leg + shift / Tan(angle / 2) > 0mm
+  Concept Struct Layout on XZ {
+    Polygon2 Section {
+      points: [[0mm, 0mm], [leg, 0mm], [leg, -shift],
+               [-shift / Tan(angle / 2), -shift],
+               [leg * Cos(angle) - shift * Sin(angle), leg * Sin(angle) + shift * Cos(angle)],
+               [leg * Cos(angle), leg * Sin(angle)]]
+    }
+  }
+  Profile Wall using Layout { Loop Outer { Section |> TraceLoop } }
+  Extrude Body { profile: Wall; from: -width; to: 0mm }
+}

@@ -1,6 +1,2 @@
-// An inward hollow of the original envelope gives the five thickened walls.
-Model ThickenedTray {
-  units: mm
-  Profile outline = Rect2 { center: [5mm, 5mm]; size: [10mm, 10mm] }
-  Extrude<Hollow> body { profile: outline; from: 0mm; to: 10mm; wallThickness: 1mm; openings: [Top] }
-}
+Include "sharp-tray.firmament"
+Model Tray = SharpTray<length: 10mm, width: 10mm, height: 10mm, inward: 1mm>

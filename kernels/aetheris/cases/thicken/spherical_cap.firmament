@@ -1,0 +1,2 @@
+Include "spherical-wall.firmament"
+Model Cap = SphericalWall<radius: 10mm, rise: 6mm, outward: 2mm>

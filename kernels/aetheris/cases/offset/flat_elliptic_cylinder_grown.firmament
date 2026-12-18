@@ -1,0 +1,2 @@
+Include "parallel-oval.firmament"
+Model FlatEllipticCylinderGrown = ParallelOval<shift: 1mm, a: 10mm, b: 2mm>

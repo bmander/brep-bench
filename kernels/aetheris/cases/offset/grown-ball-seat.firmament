@@ -1,0 +1,28 @@
+Template<growth: Length, root: Length> Model GrownBallSeat {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require RootGone => growth >= root && growth < 4mm
+  Concept Struct Layout on XZ {
+    Point2 Base { position: [0mm, -2mm - growth] }
+    Point2 Toe { position: [8mm, -2mm - growth] }
+    Point2 Bottom { position: [8mm, -2mm] }
+    Point2 Low { position: [8mm + growth, -2mm] }
+    Point2 High { position: [8mm + growth, 0mm] }
+    Point2 Top { position: [8mm, 0mm] }
+    Point2 Shoulder { position: [8mm, growth] }
+    Point2 Join { position: [Sqrt(8 + 8 * growth / 1mm) * 1mm, growth] }
+    Point2 Ball { position: [0mm, 1mm] }
+    Point2 Pole { position: [0mm, 4mm + growth] }
+    Line2 Floor { from: Base; to: Toe }
+    Arc2 Heel { center: Bottom; from: Toe; to: Low }
+    Line2 Side { from: Low; to: High }
+    Arc2 Round { center: Top; from: High; to: Shoulder }
+    Line2 Seat { from: Shoulder; to: Join }
+    Arc2 Dome { center: Ball; from: Join; to: Pole }
+    Line2 Back { from: Pole; to: Base }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Floor |> Heel |> Side |> Round |> Seat |> Dome |> Back |> Close }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}

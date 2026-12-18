@@ -1,0 +1,2 @@
+Include "parallel-oval.firmament"
+Model EllipticCylinderShrunk = ParallelOval<shift: -1mm>

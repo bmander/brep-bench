@@ -1,0 +1,2 @@
+Include "cup-wall.firmament"
+Model NarrowCup = CupWall<floorRadius: 3mm, bend: 2mm, height: 10mm, thickness: 4mm>
