@@ -1,0 +1,26 @@
+Template<growth: Length, root: Length> Model GrownBoss {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require RootGone => growth >= root
+  // The cone 2r + z = 8 moves along (2,1)/sqrt(5).
+  Require Seat => growth < 6mm
+  Concept Struct Layout on XZ {
+    Path Section {
+      start: Point2(0mm, -2mm - growth)
+      heading: 0deg
+      Line Base { length: 8mm }
+      Arc Heel { radius: growth; turn: 90deg }
+      Line Side { to: Point2(8mm + growth, 0mm) }
+      Arc Shoulder { radius: growth; turn: 90deg }
+      Line Seat { to: Point2((8mm + growth * (Sqrt(5) - 1)) / 2, growth) }
+      Line Flank { to: Point2(1mm + 2 * growth / Sqrt(5), 6mm + growth / Sqrt(5)) }
+      Arc Crown { radius: growth; turn: 63.43494882292201deg }
+      Line Lid { to: Point2(0mm, 6mm + growth) }
+      Close Back
+    }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}

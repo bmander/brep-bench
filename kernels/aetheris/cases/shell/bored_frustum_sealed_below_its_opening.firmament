@@ -1,0 +1,2 @@
+Include "bored-frustum.firmament"
+Model Cup = BoredFrustum<u: 1mm>

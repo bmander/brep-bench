@@ -1,0 +1,2 @@
+Include "eroded-cone.firmament"
+Model BallTippedConeShrunkPastItsTip = ErodedCone<shrink: 1.5mm>

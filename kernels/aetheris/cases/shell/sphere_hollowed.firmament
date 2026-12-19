@@ -1,0 +1,8 @@
+Model HollowBall {
+  units: mm
+  Concept Struct Layout {
+    Sphere Outside { center: [0mm, 0mm, 0mm]; radius: 5mm }
+    Sphere Cavity { center: [0mm, 0mm, 0mm]; radius: 4mm }
+  }
+  Compose Body { region: Except(Layout.Outside, Layout.Cavity) }
+}

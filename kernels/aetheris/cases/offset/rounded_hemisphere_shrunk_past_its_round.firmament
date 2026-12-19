@@ -1,0 +1,19 @@
+Template<shrink: Length> Model ErodedHemisphere {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require RoundGone => shrink >= 1mm && shrink < 2.5mm
+  Concept Struct Layout on XZ {
+    Point2 Base { position: [0mm, shrink] }
+    Point2 Rim { position: [Sqrt(25 - 10 * shrink / 1mm) * 1mm, shrink] }
+    Point2 Pole { position: [0mm, 5mm - shrink] }
+    Point2 Center { position: [0mm, 0mm] }
+    Line2 Floor { from: Base; to: Rim }
+    Arc2 Dome { center: Center; from: Rim; to: Pole }
+    Line2 Back { from: Pole; to: Base }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Floor |> Dome |> Back |> Close }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}
+Model Result = ErodedHemisphere<shrink: 1.5mm>

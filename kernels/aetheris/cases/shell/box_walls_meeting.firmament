@@ -1,0 +1,8 @@
+// Opposite 4 mm walls span the entire 8 mm width. No cavity survives.
+Model MeetingWalls {
+  units: mm
+  Static wall: Length = 4mm
+  Require Filled => 2 * wall >= 8mm
+  Profile Footprint = Rect2 { center: [5mm, 4mm]; size: [10mm, 8mm] }
+  Extrude Body { profile: Footprint; from: 0mm; to: 6mm }
+}

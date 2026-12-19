@@ -1,0 +1,19 @@
+Template<growth: Length> Model ClosedRing {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require Closed => 2mm + growth > 4mm
+  Concept Struct Layout on XZ {
+    Point2 South { position: [0mm, -Sqrt((2 + growth / 1mm) * (2 + growth / 1mm) - 16) * 1mm] }
+    Point2 North { position: [0mm, Sqrt((2 + growth / 1mm) * (2 + growth / 1mm) - 16) * 1mm] }
+    Point2 Outside { position: [6mm + growth, 0mm] }
+    Point2 AxisPoint { position: [4mm, 0mm] }
+    Arc2 Lower { center: AxisPoint; from: South; to: Outside }
+    Arc2 Upper { center: AxisPoint; from: Outside; to: North }
+    Line2 AxisLine { from: North; to: South }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Lower |> Upper |> AxisLine |> Close }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}
+Model Result = ClosedRing<growth: 3mm>

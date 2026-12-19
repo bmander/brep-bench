@@ -1,0 +1,14 @@
+Template<radius: Length, inward: Length> Model FilledDome {
+  units: mm
+  Require CenterReached => radius > 0mm && inward == radius
+  Concept Struct Layout {
+    Sphere Skin { center: [0mm, 0mm, 0mm]; radius: radius }
+    Plane Equator { origin: [0mm, 0mm, 0mm]; normal: [0, 0, 1] }
+    Circle3 Rim { intersection: [Skin, Equator] }
+  }
+  Compose Body {
+    Face Dome { trace: Layout.Skin; trim: Layout.Rim; keep: Above(Layout.Equator) }
+    Face Base { trace: Layout.Equator; trim: Layout.Rim; keep: Inside(Layout.Skin); orientation: Reverse }
+  }
+}
+Model Result = FilledDome<radius: 5mm, inward: 5mm>

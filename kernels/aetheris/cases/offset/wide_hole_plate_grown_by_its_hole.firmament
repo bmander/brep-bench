@@ -1,0 +1,2 @@
+Include "grown-plate.firmament"
+Model WideHolePlateGrownByItsHole = GrownPlate<growth: 20mm, bore: 20mm, halfWidth: 30mm>

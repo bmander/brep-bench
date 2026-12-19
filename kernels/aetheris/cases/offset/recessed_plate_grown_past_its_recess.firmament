@@ -1,0 +1,2 @@
+Include "blind_bored_block_grown.firmament"
+Model ShallowRecess = BlindBoredBlockGrown<height: 4mm, depth: 1mm, growth: 4mm>

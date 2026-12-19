@@ -1,0 +1,2 @@
+Include "grown-boss.firmament"
+Model FilletedConeBossGrownPastItsFillet = GrownBoss<growth: 2mm, root: 1mm>

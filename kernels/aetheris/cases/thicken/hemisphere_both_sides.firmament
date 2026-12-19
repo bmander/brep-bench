@@ -1,0 +1,2 @@
+Include "spherical-wall.firmament"
+Model Dome = SphericalWall<radius: 5mm, rise: 0mm, inward: 1mm, outward: 1mm>

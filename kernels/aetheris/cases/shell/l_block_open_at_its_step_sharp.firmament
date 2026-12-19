@@ -1,0 +1,2 @@
+Include "step-tray.firmament"
+Model InwardStep = OpenStep<outer: 0mm, inset: 1mm>

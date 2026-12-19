@@ -1,0 +1,2 @@
+Include "spherical-shell.firmament"
+Model Pinhole = SphericalShell<cut: 3.9999mm>

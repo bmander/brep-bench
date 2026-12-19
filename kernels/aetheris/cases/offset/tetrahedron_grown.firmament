@@ -1,0 +1,10 @@
+Model GrownTetrahedron {
+  units: mm
+  Static growth: Length = 1mm
+  // Move each support plane out by growth. Its distance from the origin is a / sqrt(3).
+  Static a: Length = 3mm + growth * Sqrt(3)
+  ConvexHull Body {
+    points: [Point3(a, a, a), Point3(a, -a, -a), Point3(-a, a, -a), Point3(-a, -a, a)]
+  }
+  Modify Body { EdgeFinish<Fillet> Skin { target: AllEdges; radius: growth } }
+}

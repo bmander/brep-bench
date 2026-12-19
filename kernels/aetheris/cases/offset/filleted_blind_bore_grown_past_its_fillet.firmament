@@ -1,0 +1,25 @@
+Template<growth: Length> Model GrownBlindBore {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  Require FloorRoundGone => growth >= 2mm && growth < 5mm
+  Concept Struct Layout on XZ {
+    Path Section {
+      start: Point2(0mm, 0mm - growth)
+      heading: 0deg
+      Line Base { length: 10mm }
+      Arc Heel { radius: growth; turn: 90deg }
+      Line Side { to: Point2(10mm + growth, 8mm) }
+      Arc Shoulder { radius: growth; turn: 90deg }
+      Line Top { to: Point2(5mm, 8mm + growth) }
+      Arc Lip { radius: growth; turn: 90deg }
+      Line Bore { to: Point2(5mm - growth, 2mm + growth) }
+      Line Floor { to: Point2(0mm, 2mm + growth) }
+      Close Back
+    }
+  }
+  Profile Meridian using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Meridian; about: Z; angle: full }
+}
+Model Result = GrownBlindBore<growth: 3mm>

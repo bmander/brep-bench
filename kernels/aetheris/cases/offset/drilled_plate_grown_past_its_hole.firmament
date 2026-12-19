@@ -1,0 +1,2 @@
+Include "grown-plate.firmament"
+Model DrilledPlateGrownPastItsHole = GrownPlate<growth: 4mm>

@@ -1,0 +1,31 @@
+Model Dumbbell {
+  units: mm
+  Plane Mid { origin: [12mm, 0mm, 0mm]; normal: [1, 0, 0]; up: [0, 0, 1] }
+  Concept Struct Layout on XY {
+    Polygon2 Outline { points: [[0mm, 0mm], [10mm, 0mm], [10mm, 4mm], [14mm, 4mm],
+      [14mm, 0mm], [24mm, 0mm], [24mm, 10mm], [14mm, 10mm], [14mm, 6mm],
+      [10mm, 6mm], [10mm, 10mm], [0mm, 10mm]] }
+    Square2 Inset { center: [5mm, 5mm]; size: 7mm }
+    Point2 BottomCorner { position: [10mm, 4mm] }
+    Point2 TopCorner { position: [10mm, 6mm] }
+    Point2 Lower { position: [8.5mm, 4mm] }
+    Point2 Upper { position: [8.5mm, 6mm] }
+    Point2 Tip { position: [10mm - Sqrt(5) * 0.5mm, 5mm] }
+    Arc2 LowerRound { center: BottomCorner; from: Tip; to: Lower }
+    Arc2 UpperRound { center: TopCorner; from: Upper; to: Tip }
+  }
+  Profile Stock using Layout { Loop Outer { Outline |> TraceLoop } }
+  Profile Well using Layout {
+    Loop Outer {
+      Inset.Bottom |> Inset.Right to Lower as LowWall
+        |> Reverse LowerRound |> Reverse UpperRound
+        |> Inset.Right to Inset.TopRight as HighWall |> Inset.Top |> Inset.Left |> Close
+    }
+  }
+  Mirrored Profile Opposite from Well { across: Mid }
+  Compose Body {
+    Base Blank { profile: Stock; from: 0mm; to: 6mm }
+    Pocket West { on: Top; profile: Well; depth: 4.5mm }
+    Pocket East { on: Top; profile: Opposite; depth: 4.5mm }
+  }
+}

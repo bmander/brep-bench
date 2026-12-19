@@ -1,0 +1,15 @@
+Template<baseRadius: Length, height: Length, thickness: Length> Model SealedFrustum {
+  units: mm
+  Axis Z { origin: [0mm, 0mm, 0mm]; direction: [0, 0, 1] }
+  // The normal offset of a 3:4 flank reduces the radial intercept by 5/4 of the wall.
+  Require Hollow => baseRadius > 2 * thickness
+  Require Sealed => height * 0.75 > baseRadius - thickness * 1.25
+  Concept Struct Layout on XZ {
+    Polygon2 Section { points: [[0mm, 0mm], [baseRadius, 0mm], [baseRadius - height * 0.75, height],
+      [0mm, height], [0mm, (baseRadius - thickness * 1.25) / 0.75], [baseRadius - 2 * thickness, thickness], [0mm, thickness]] }
+  }
+  Profile Wall using Layout {
+    Loop Outer { Section |> TraceLoop }
+  }
+  Revolve Body { profile: Wall; about: Z; angle: full }
+}

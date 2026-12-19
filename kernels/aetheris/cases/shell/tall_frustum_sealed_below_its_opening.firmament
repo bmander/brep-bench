@@ -1,0 +1,2 @@
+Include "sealed-frustum.firmament"
+Model TallCup = SealedFrustum<baseRadius: 7mm, height: 8mm, thickness: 2mm>

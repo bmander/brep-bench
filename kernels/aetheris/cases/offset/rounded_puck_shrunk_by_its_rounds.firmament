@@ -1,0 +1,2 @@
+Include "eroded-puck.firmament"
+Model RoundedPuckShrunkByItsRounds = ErodedPuck<shrink: 2mm>

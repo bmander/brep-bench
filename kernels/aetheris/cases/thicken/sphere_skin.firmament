@@ -1,0 +1,10 @@
+Template<radius: Length, thickness: Length> Model SphericalSkin {
+  units: mm
+  Require Positive => radius > 0mm && thickness > 0mm
+  Concept Struct Layout {
+    Sphere Sheet { center: [0mm, 0mm, 0mm]; radius: radius }
+    Sphere Outside { center: [0mm, 0mm, 0mm]; radius: radius + thickness }
+  }
+  Compose Body { region: Except(Layout.Outside, Layout.Sheet) }
+}
+Model Result = SphericalSkin<radius: 5mm, thickness: 1mm>

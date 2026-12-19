@@ -1,0 +1,23 @@
+Model OffsetBore {
+  units: mm
+  Concept Struct Layout on XY {
+    Square2 Inset { center: [10mm, 10mm]; size: 18mm }
+    Point2 Center { position: [15.5mm, 10mm] }
+    Point2 Lower { position: [19mm, 10mm - Sqrt(15) * 0.5mm] }
+    Point2 Upper { position: [19mm, 10mm + Sqrt(15) * 0.5mm] }
+    Arc2 Skin { center: Center; from: Upper; to: Lower }
+  }
+  Profile Stock = Square2 { center: [10mm, 10mm]; size: 20mm }
+  Profile Well using Layout {
+    Loop Outer {
+      Inset.Bottom |> Inset.Right to Lower as LowWall
+        |> Reverse Skin to Upper
+        |> Inset.Right to Inset.TopRight as HighWall |> Inset.Top |> Inset.Left |> Close
+    }
+  }
+  Compose Body {
+    Base Blank { profile: Stock; from: 0mm; to: 10mm }
+    Pocket Cavity { on: Top; profile: Well; depth: 9mm }
+    Hole<Shaft> Bore { on: Top; center: Point2(15.5mm, 10mm); diameter: 6mm; end: ThroughAll }
+  }
+}

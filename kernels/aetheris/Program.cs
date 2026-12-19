@@ -251,26 +251,8 @@ static class Runner
                 .Select(diagnostic => (diagnostic.Code, diagnostic.Message)));
         }
 
-        // The STEP grader measures each solid entity once. Export each resolved part in world
-        // coordinates so repeated definitions contribute at every actual placement.
-        var ir = compilation.Ir!;
-        var worldBodies = compilation.Geometry!.InstanceBodies;
-        var identity = AssemblyTransform.Identity.Matrix;
-        var definitions = new List<Step242AssemblyDefinition>(worldBodies.Count);
-        var occurrences = new List<Step242AssemblyOccurrence>(worldBodies.Count + 1)
-        {
-            new(ir.RootInstanceStableId, ir.Name, null, null, identity),
-        };
-        foreach (var part in ir.Instances.Where(item => item.Kind == AssemblyInstanceKind.Part)
-                     .OrderBy(item => item.StableId, StringComparer.Ordinal))
-        {
-            if (!worldBodies.TryGetValue(part.StableId, out var body))
-                throw new Refused($"Assembly part '{part.Path}' has no resolved geometry.");
-            var definitionId = "placed:" + part.StableId;
-            definitions.Add(new(definitionId, part.Path.ToString(), body));
-            occurrences.Add(new(part.StableId, part.Path.Segments.Last(), ir.RootInstanceStableId, definitionId, identity));
-        }
-        var exported = Step242AssemblyExporter.Export(new(ir.Name, ir.RootInstanceStableId, definitions, occurrences));
+        // The harness follows AP242 occurrences, including repeated uses of a definition.
+        var exported = AssemblyIrAp242Exporter.Export(compilation);
         if (!exported.IsSuccess)
             throw new Refused(string.Join("; ", exported.Diagnostics.Select(diagnostic => diagnostic.Message)));
         return exported.Value;

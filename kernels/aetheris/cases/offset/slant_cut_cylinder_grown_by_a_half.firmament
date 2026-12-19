@@ -1,0 +1,2 @@
+Include "grown-cut-cylinder.firmament"
+Model SlantCutCylinderGrownByAHalf = GrownCutCylinder<growth: 0.5mm>

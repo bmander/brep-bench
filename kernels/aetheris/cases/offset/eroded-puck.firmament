@@ -1,0 +1,7 @@
+Template<shrink: Length, round: Length = 2mm, radius: Length = 6mm, height: Length = 10mm> Model ErodedPuck {
+  units: mm
+  Require RoundsGone => shrink >= round
+  Require Remains => radius > shrink && height > 2 * shrink
+  Profile Disc = Circle2 { center: [0mm, 0mm]; radius: radius - shrink }
+  Extrude Body { profile: Disc; from: shrink; to: height - shrink }
+}
