@@ -17,8 +17,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 UPSTREAM = os.path.join(HERE, "upstream")
 REPOSITORY = "https://github.com/bmander/geomsolver"
-TAG = "v0.1.63"
-COMMIT = "5c07e5d3ae5c13040feac6ba566ad5f3281869d6"
+TAG = "v0.1.64"
+COMMIT = "9f2bd1ac12a4b5df530c0848104e587a74fbbd4f"
 # where the runner finds the compiler, and the tag it names in --version
 BINARY = os.path.join(HERE, "bin", "solventc")
 
