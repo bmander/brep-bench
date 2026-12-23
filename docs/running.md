@@ -161,7 +161,8 @@ kernels/<kernel>/elegance.toml     its implementations that stand out as elegant
 harness/                           build, run and grade, draw, and render the site
 harness/draw/                      the program that draws the cases (Rust)
 harness/mass/                      the measurer of a STEP file's solid (Rust)
-harness/web/                       the board's pages, which read the site's board.json, and its icons
+harness/web/                       the board's pages, which read the site's board.json, its icons, and
+                                   social.png, the picture its links are previewed by
 results/<kernel>.json              the last results
 docs/                              these notes
 ```
