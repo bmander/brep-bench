@@ -40,6 +40,7 @@ from run import FROM_MESH, STEP_KEPT, STEP_SUFFIX, STL_KEPT, keep_file  # noqa: 
 from suite import ROOT, cases as read_cases, kernels as read_kernels, source  # noqa: E402
 SITE = os.path.join(ROOT, "site")
 REPO = "https://github.com/bmander/brep-bench"
+HOME = "https://brepbench.org"
 WEB = os.path.join(ROOT, "harness", "web")
 OUTCOMES = ["pass", "built", "refused", "wrong", "crashed", "timeout", "missing"]
 # an outcome's letter in board.json
@@ -55,6 +56,24 @@ PAGES = [("index.html", "brep-bench"), ("explore.html", "Cases"),
          ("performance.html", "Performance"), ("applications.html", "Applications")]
 
 
+def card(title, description):
+    """The tags a page's link is previewed by where it is shared: its title, its description and
+    the bench's picture, harness/web/social.png (also the repository's, set in GitHub's settings),
+    whose address must be whole."""
+    return "\n".join([
+        "<meta property=og:type content=website>",
+        "<meta property=og:site_name content=brep-bench>",
+        f"<meta property=og:title content='{html.escape(title)}'>",
+        f"<meta property=og:description content='{html.escape(description)}'>",
+        f"<meta property=og:image content='{HOME}/social.png'>",
+        "<meta property=og:image:width content=1280>",
+        "<meta property=og:image:height content=640>",
+        "<meta property=og:image:alt content='brep-bench: hard test cases for B-rep kernels, "
+        "among drawings of its solids'>",
+        "<meta name=twitter:card content=summary_large_image>",
+    ])
+
+
 def head(title, description, depth, v="", here=None):
     """A page's head and its nav; `here` the address of the board's page it is, marked current."""
     up = "../" * depth
@@ -65,6 +84,7 @@ def head(title, description, depth, v="", here=None):
         "<meta name=viewport content='width=device-width, initial-scale=1'>",
         f"<title>{html.escape(title)}</title>",
         f"<meta name=description content='{html.escape(description)}'>",
+        card(title, description),
         f"<link rel=stylesheet href='{up}style.css{v}'>",
         f"<link rel=icon href='{up}favicon.ico' sizes=32x32>",
         f"<link rel=icon href='{up}favicon.svg' type='image/svg+xml'>",
@@ -2153,8 +2173,9 @@ def applications_page(apps, v="", starred=None):
 
 
 def web(data):
-    """Copy harness/web/ into site/, each address of a script, of the style sheet or of
-    board.json given a version (`?v=` and a hash of harness/web/'s files and of `data`,
+    """Copy harness/web/ into site/, each page given its link's preview (`card`, of its own title
+    and description), and each address of a script, of the style sheet or of
+    board.json a version (`?v=` and a hash of harness/web/'s files and of `data`,
     board.json's bytes). GitHub Pages lets a browser keep a file for ten minutes, so without it
     a browser can pair a deploy's pages with the last deploy's scripts, style sheet or
     board.json, and draw nothing.  Returns the version, for the case pages' addresses."""
@@ -2175,6 +2196,10 @@ def web(data):
         if name.endswith(".html"):
             text = re.sub(r"src='(\w+\.js)'", rf"src='\1{v}'", text)
             text = text.replace("href='style.css'", f"href='style.css{v}'")
+            title = re.search(r"<title>(.*?)</title>", text)[1]
+            described = re.search(r"<meta name=description content=(['\"])(.*?)\1>", text)
+            text = text.replace(described[0], described[0] + "\n" + card(
+                html.unescape(title), html.unescape(described[2])), 1)
         else:
             text = re.sub(r"from '\./(\w+\.js)'", rf"from './\1{v}'", text)
         with open(dest, "w", encoding="utf-8") as f:
