@@ -2,8 +2,8 @@
 //! z axis centred on the origin, the circle through its tube's centres of radius 6, its tube of
 //! radius 2.
 //!
-//! next.BREP has no sweep of a solid along a line. A wheel slid square to its axis farther than its
-//! hole is wide follows by elementary geometry (`solids::sweep::torus_slid_up`, proved there): the
+//! next.BREP's sweep of a solid takes no ring slid past its hole. A wheel slid square to its axis
+//! farther than its hole is wide follows by elementary geometry (`solids::sweep::torus_slid_up`, proved there): the
 //! wheel with its hole filled where it starts and where it stops, and between them its outline
 //! seen along the slide slid from the start to the stop. That helper slides a wheel whose axis is
 //! along y up the z axis; the rotation (x, y, z) ↦ (z, x, y) carries its axis onto z and its slide

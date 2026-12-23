@@ -2,7 +2,7 @@
 //! (everything within 1 of the box from (1, 1, 1) to (9, 5, 3)) passes through as it slides
 //! without turning along (8, 5, 3).
 //!
-//! next.BREP has no sweep of a solid along a line. The rounded block is the inner box grown by 1,
+//! next.BREP's sweep of a solid slides no rounded block. The rounded block is the inner box grown by 1,
 //! and growing commutes with sliding (a point within 1 of the inner box at some place of the slide
 //! is within 1 of the inner box's sweep, and back), so the sweep is the inner box's sweep grown
 //! by 1. The inner box's sweep is, by elementary geometry (`solids::swept::polyhedron_slid`), the
