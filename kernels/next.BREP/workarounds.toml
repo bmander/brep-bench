@@ -1,2 +1,5 @@
 # The cases next.BREP builds by working around a feature it lacks, and what that is
 # (SPEC.md, "A workaround is flagged").
+"fillet/polynomial-round-with-zero-end-curvature" = "no fillet with a section of the user's own"
+"fillet/spherical-octant-variable-round" = "no rolling-ball fillet whose ball grows"
+"offset/box-grown-by-oblate-spheroid" = "no sum with a spheroid"
