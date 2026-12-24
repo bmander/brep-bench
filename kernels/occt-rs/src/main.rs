@@ -106,6 +106,7 @@ impl_refusal_from!(
     occt_shapeupgrade::Error,
     occt_io::IoError,
     occt_gprop::Error,
+    occt_solidsweep::SweepError,
 );
 
 #[allow(dead_code, unused_imports)]
