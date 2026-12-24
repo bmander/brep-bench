@@ -635,6 +635,87 @@ pub fn thicken_both_sides(sheet: &Shape, below: f64, above: f64) -> Result<Shape
     Ok(maker.shape().clone())
 }
 
+/// The sheet of flat faces swept by the polyline `pts` (open) pushed along `v`: one face per segment,
+/// sharing the edges swept by the inner points.
+pub fn creased_sheet(pts: &[Pnt], v: Vec3) -> Result<Shape, Refusal> {
+    let mut edges = Vec::with_capacity(pts.len().saturating_sub(1));
+    for w in pts.windows(2) {
+        edges.push(MakeEdge::from_points(&w[0], &w[1])?.edge()?.clone());
+    }
+    let wire = MakeWire::from_edges(&edges)?.wire()?.clone();
+    extrude(wire.as_shape(), v)
+}
+
+/// The normal of the sheet's flat face whose plane holds `p`, as the face is oriented (so the side
+/// a positive thickening moves it to).
+pub fn flat_face_normal_at(sheet: &Shape, p: Pnt) -> Result<Dir, Refusal> {
+    let mut ex = occt_topo::Explorer::find(sheet, ShapeEnum::Face);
+    while ex.more() {
+        let f = Face::from_shape_unchecked(ex.current().clone());
+        ex.next();
+        let (Some(hs), loc) = bt::surface(&f) else {
+            continue;
+        };
+        let Surface::Plane(pl) = hs.as_ref() else {
+            continue;
+        };
+        let pln = Pln::new(*pl.position()).transformed(loc.transformation());
+        if pln.distance(&p) > 1e-9 {
+            continue;
+        }
+        let n = *pln.axis().direction();
+        return Ok(if f.orientation() == occt_topo::Orientation::Reversed {
+            n.reversed()
+        } else {
+            n
+        });
+    }
+    Err("no flat face of the sheet holds the point".into())
+}
+
+/// A sheet thickened by `distance` along its normals (against them when negative) by the general offset
+/// engine (`BRepOffset_MakeOffset` in its thickening mode, arc join, no complete intersection): its faces
+/// moved, tubes rolled along the creases the move opens, the moved faces cut where they cross, walls built
+/// between the sheet's free boundary and its moved copy.
+pub fn thicken_by_arc(sheet: &Shape, distance: f64) -> Result<Shape, Refusal> {
+    let mut eng = occt_offset::engine::OffsetEngine::new(
+        sheet,
+        distance,
+        1e-7,
+        false,
+        occt_offset::JoinType::Arc,
+        true,
+    );
+    let solid = eng.perform()?;
+    positive_solid(solid)
+}
+
+/// A solid offset by `distance` by the general offset engine (`BRepOffset_MakeOffset`, arc join) in its
+/// complete intersection mode: every pair of moved faces is cut, so faces whose offset turns inside out
+/// (a fillet or round of a radius below the distance) drop out and their neighbours meet.
+pub fn offset_complete_by_arc(solid: &Shape, distance: f64) -> Result<Shape, Refusal> {
+    let mut eng = occt_offset::engine::OffsetEngine::new(
+        solid,
+        distance,
+        1e-7,
+        true,
+        occt_offset::JoinType::Arc,
+        false,
+    );
+    let out = eng.perform()?;
+    positive_solid(out)
+}
+
+fn positive_solid(s: Shape) -> Result<Shape, Refusal> {
+    if s.shape_type() != occt_topo::ShapeEnum::Solid {
+        return Err(format!("the offset engine gave a {:?}, not a solid", s.shape_type()).into());
+    }
+    match occt_gprop::volume_properties(&s, false, false) {
+        Ok(vp) if vp.mass() < 0.0 => Ok(s.reversed()),
+        _ => Ok(s),
+    }
+}
+
 /// A sheet thickened by `distance` along its normals (against them when negative) with the kernel's simple
 /// thickening: its faces moved by their offset surfaces, walls ruled between the boundaries. Only a sheet
 /// whose faces meet tangent (no crease to join) and whose offsets keep their shape.
