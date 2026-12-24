@@ -589,3 +589,37 @@ pub fn box_sides(
     }
     pts.into_iter().map(|p| face_through(solid, p)).collect()
 }
+
+/// The solid hollowed to a wall `thickness` thick with no opening: the solid less its inner parallel body,
+/// one solid bounded by the outside and a closed cavity facing in.
+pub fn hollow_closed(solid: &Shape, thickness: f64) -> Result<Shape, Refusal> {
+    let mut maker = MakeThickSolid::new();
+    maker.make_closed_hollow_by_join(solid, -thickness, 1e-7, true, false, JoinType::Arc);
+    if !maker.is_done() {
+        return Err("MakeThickSolid declined the closed hollow".into());
+    }
+    Ok(maker.shape().clone())
+}
+
+/// The solid spheroid (x^2 + y^2)/equator^2 + z^2/pole^2 <= 1, turned about z from a half ellipse.
+pub fn spheroid(equator: f64, pole: f64) -> Result<Shape, Refusal> {
+    use occt_geom::{Curve, Ellipse, Plane, Surface};
+    use occt_gp::{Ax2, Ax3, Dir};
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    use std::sync::Arc;
+    let o = Pnt::new(0.0, 0.0, 0.0);
+    // The half on x >= 0: the major axis along z (prolate) or x (oblate).
+    let (frame, major, minor, a, b) = if pole >= equator {
+        (Ax2::new(o, Dir::DY, Dir::DZ)?, pole, equator, 0.0, PI)
+    } else {
+        (Ax2::new(o, Dir::new(0.0, -1.0, 0.0)?, Dir::DX)?, equator, pole, -FRAC_PI_2, FRAC_PI_2)
+    };
+    let el = Arc::new(Curve::Ellipse(Ellipse::new(frame, major, minor)?));
+    let arc = MakeEdge::curve_params(&el, a, b)?.edge()?.clone();
+    let (p0, p1) = (occt_geom::GeomCurve::value(el.as_ref(), a)?, occt_geom::GeomCurve::value(el.as_ref(), b)?);
+    let axis = MakeEdge::from_points(&p1, &p0)?.edge()?.clone();
+    let wire = MakeWire::from_edges(&[arc, axis])?.wire()?.clone();
+    let xz = Arc::new(Surface::Plane(Plane::new(Ax3::from_ax2(&Ax2::new(o, Dir::DY, Dir::DZ)?))));
+    let face = MakeFace::surface_wire(&xz, &wire, true)?.face_result()?.clone();
+    crate::sweep::outward(&revolve(face.as_shape(), occt_gp::gp::OZ, TAU)?)
+}
