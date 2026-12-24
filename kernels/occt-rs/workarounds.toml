@@ -24,6 +24,7 @@
 "chamfer/wide-sector-rim-distance-1-angle-45" = "no exact cone from a distance-angle chamfer on a ball (a fitted B-spline); the solid is cut by the chamfer's cone"
 "chamfer/wide-sector-rim-distance-2-angle-30" = "no exact cone from a distance-angle chamfer on a ball (a fitted B-spline); the solid is cut by the chamfer's cone"
 "chamfer/wide-sector-rim-distance-3-angle-20" = "no exact cone from a distance-angle chamfer on a ball (a fitted B-spline); the solid is cut by the chamfer's cone"
+"cnc/t-slot-round-a-corner" = "no sweep of a solid"
 "fillet/conic-edge" = "no conic blend"
 "fillet/elliptic-section-cylinder-rim" = "no asymmetric (elliptic) round"
 "fillet/g2-edge" = "no curvature-continuous blend"
