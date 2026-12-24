@@ -3,8 +3,11 @@
 This development example uses the integration boat from the cad-kernel runner. Run it from the runner's `kernels/cad-kernel` directory with a Python environment with NumPy, SciPy and cadquery-ocp.
 
 The draft pins the kernel revision from [geomsolver#1287](https://github.com/bmander/geomsolver/pull/1287).
-This analytical example is separate from the scoreboard case in
-`src/cases/swept/tumbling_benchy.rs`, which uses the coverage sweep.
+The scoreboard case, `src/cases/swept/tumbling_benchy.rs`, needs none of
+what follows: it makes one kernel call, `swept::shell::sweep`, which does
+in Rust and without Open CASCADE what this example does in two programs.
+Through the bench's own harness on four cores it takes 89 s and writes a
+31 MB STEP stating 1 µm. This example stays as the independent route.
 
 Build both release examples, then time the native sweep from the command line.
 
