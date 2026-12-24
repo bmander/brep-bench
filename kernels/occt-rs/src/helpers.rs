@@ -697,3 +697,188 @@ pub fn prism_from_to(
     mp.perform_from_until(from, until)?;
     feature_result(&mp)
 }
+
+/// The solid hollowed to a wall `thickness` thick with no opening: the solid less its inner parallel body,
+/// one solid bounded by the outside and a closed cavity facing in.
+pub fn hollow_closed(solid: &Shape, thickness: f64) -> Result<Shape, Refusal> {
+    let mut maker = MakeThickSolid::new();
+    maker.make_closed_hollow_by_join(solid, -thickness, 1e-7, true, false, JoinType::Arc);
+    if !maker.is_done() {
+        return Err("MakeThickSolid declined the closed hollow".into());
+    }
+    Ok(maker.shape().clone())
+}
+
+/// The solid spheroid (x^2 + y^2)/equator^2 + z^2/pole^2 <= 1, turned about z from a half ellipse.
+pub fn spheroid(equator: f64, pole: f64) -> Result<Shape, Refusal> {
+    use occt_geom::{Curve, Ellipse, Plane, Surface};
+    use occt_gp::{Ax2, Ax3, Dir};
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    use std::sync::Arc;
+    let o = Pnt::new(0.0, 0.0, 0.0);
+    // The half on x >= 0: the major axis along z (prolate) or x (oblate).
+    let (frame, major, minor, a, b) = if pole >= equator {
+        (Ax2::new(o, Dir::DY, Dir::DZ)?, pole, equator, 0.0, PI)
+    } else {
+        (Ax2::new(o, Dir::new(0.0, -1.0, 0.0)?, Dir::DX)?, equator, pole, -FRAC_PI_2, FRAC_PI_2)
+    };
+    let el = Arc::new(Curve::Ellipse(Ellipse::new(frame, major, minor)?));
+    let arc = MakeEdge::curve_params(&el, a, b)?.edge()?.clone();
+    let (p0, p1) = (occt_geom::GeomCurve::value(el.as_ref(), a)?, occt_geom::GeomCurve::value(el.as_ref(), b)?);
+    let axis = MakeEdge::from_points(&p1, &p0)?.edge()?.clone();
+    let wire = MakeWire::from_edges(&[arc, axis])?.wire()?.clone();
+    let xz = Arc::new(Surface::Plane(Plane::new(Ax3::from_ax2(&Ax2::new(o, Dir::DY, Dir::DZ)?))));
+    let face = MakeFace::surface_wire(&xz, &wire, true)?.face_result()?.clone();
+    crate::sweep::outward(&revolve(face.as_shape(), occt_gp::gp::OZ, TAU)?)
+}
+
+/// The sheet thickened by `below` against its normals and `above` along them (the kernel's simple
+/// thickening: faces moved by offset surfaces, walls ruled between the rims).
+pub fn thicken_both_sides(sheet: &Shape, below: f64, above: f64) -> Result<Shape, Refusal> {
+    let mut maker = MakeThickSolid::new();
+    maker.make_thick_solid_by_simple_both_sides(sheet, below, above);
+    if !maker.is_done() {
+        return Err("MakeThickSolid declined to thicken the sheet".into());
+    }
+    Ok(maker.shape().clone())
+}
+
+/// The sheet of flat faces swept by the polyline `pts` (open) pushed along `v`: one face per segment,
+/// sharing the edges swept by the inner points.
+pub fn creased_sheet(pts: &[Pnt], v: Vec3) -> Result<Shape, Refusal> {
+    let mut edges = Vec::with_capacity(pts.len().saturating_sub(1));
+    for w in pts.windows(2) {
+        edges.push(MakeEdge::from_points(&w[0], &w[1])?.edge()?.clone());
+    }
+    let wire = MakeWire::from_edges(&edges)?.wire()?.clone();
+    extrude(wire.as_shape(), v)
+}
+
+/// The normal of the sheet's flat face whose plane holds `p`, as the face is oriented (so the side
+/// a positive thickening moves it to).
+pub fn flat_face_normal_at(sheet: &Shape, p: Pnt) -> Result<Dir, Refusal> {
+    let mut ex = occt_topo::Explorer::find(sheet, ShapeEnum::Face);
+    while ex.more() {
+        let f = Face::from_shape_unchecked(ex.current().clone());
+        ex.next();
+        let (Some(hs), loc) = bt::surface(&f) else {
+            continue;
+        };
+        let Surface::Plane(pl) = hs.as_ref() else {
+            continue;
+        };
+        let pln = Pln::new(*pl.position()).transformed(loc.transformation());
+        if pln.distance(&p) > 1e-9 {
+            continue;
+        }
+        let n = *pln.axis().direction();
+        return Ok(if f.orientation() == occt_topo::Orientation::Reversed {
+            n.reversed()
+        } else {
+            n
+        });
+    }
+    Err("no flat face of the sheet holds the point".into())
+}
+
+/// A sheet thickened by `distance` along its normals (against them when negative) by MakeOffset's
+/// thickening (`BRepOffset_MakeOffset`, arc join): its faces moved, tubes rolled along the creases the
+/// move opens, the moved faces cut where they cross (all pairs of them when cutting only neighbours leaves
+/// no solid, as past a bend's radius), walls built between the sheet's free boundary and its moved copy.
+pub fn thicken_by_arc(sheet: &Shape, distance: f64) -> Result<Shape, Refusal> {
+    thicken_joined(sheet, distance, JoinType::Arc)
+}
+
+/// A cup turned a whole turn about the z axis: a flat floor, the disk of radius `floor` in z = 0; a bend,
+/// the quarter torus of tube radius `bend` from the floor's edge out and up to the circle of radius
+/// `floor + bend` at z = `bend`; a wall, the cylinder of that radius up to z = `top`.
+pub fn cup_sheet(floor: f64, bend: f64, top: f64) -> Result<Shape, Refusal> {
+    let ny = Dir::new(0.0, -1.0, 0.0)?;
+    let circle = Circle::new(Ax2::new(Pnt::new(floor, 0.0, bend), ny, Dir::DX)?, bend)?;
+    let edges = [
+        MakeEdge::from_points(&Pnt::new(0.0, 0.0, 0.0), &Pnt::new(floor, 0.0, 0.0))?.edge()?.clone(),
+        MakeEdge::curve_params(&Arc::new(Curve::Circle(circle)), 1.5 * std::f64::consts::PI, std::f64::consts::TAU)?
+            .edge()?
+            .clone(),
+        MakeEdge::from_points(&Pnt::new(floor + bend, 0.0, bend), &Pnt::new(floor + bend, 0.0, top))?.edge()?.clone(),
+    ];
+    let profile = MakeWire::from_edges(&edges)?.wire()?.clone();
+    let oz = Ax1::new(Pnt::new(0.0, 0.0, 0.0), Dir::DZ);
+    Ok(MakeRevol::full(profile.as_shape(), &oz, true)?.shape().clone())
+}
+
+/// A cup thickened by `thickness` to its inside (up from the floor, in from the wall) by MakeOffset's
+/// thickening with the arc join.
+pub fn cup_thickened_inside(floor: f64, bend: f64, top: f64, thickness: f64) -> Result<Shape, Refusal> {
+    let sheet = cup_sheet(floor, bend, top)?;
+    let n = flat_face_normal_at(&sheet, Pnt::new(0.5 * floor, 0.0, 0.0))?;
+    thicken_by_arc(&sheet, if n.z() > 0.0 { thickness } else { -thickness })
+}
+
+/// A sheet thickened by `distance` with MakeOffset's thickening and the given join at its creases.
+pub fn thicken_joined(sheet: &Shape, distance: f64, join: JoinType) -> Result<Shape, Refusal> {
+    let mut mk = MakeOffset::new();
+    mk.initialize(sheet, distance, 1e-7, OffsetMode::Skin, false, false, join, true, false);
+    mk.make_offset_shape();
+    if !mk.is_done() {
+        return Err(Refusal(format!("MakeOffset did not thicken the sheet: {:?}", mk.error())));
+    }
+    positive_solid(mk.shape().clone())
+}
+
+/// A solid offset by `distance` by the general offset engine (`BRepOffset_MakeOffset`, arc join) in its
+/// complete intersection mode: every pair of moved faces is cut, so faces whose offset turns inside out
+/// (a fillet or round of a radius below the distance) drop out and their neighbours meet.
+pub fn offset_complete_by_arc(solid: &Shape, distance: f64) -> Result<Shape, Refusal> {
+    // a boolean's result is a compound holding the solid: MakeOffset closes its result into a solid
+    // only when it is given a solid
+    let solids = occt_topo::Explorer::find(solid, ShapeEnum::Solid);
+    let solid = if solid.shape_type() == ShapeEnum::Compound && solids.more() {
+        let one = solids.current().clone();
+        let mut rest = occt_topo::Explorer::find(solid, ShapeEnum::Solid);
+        rest.next();
+        if rest.more() {
+            return Err("the offset engine takes one solid".into());
+        }
+        one
+    } else {
+        solid.clone()
+    };
+    let solid = &solid;
+    let mut eng = occt_offset::engine::OffsetEngine::new(
+        solid,
+        distance,
+        1e-7,
+        true,
+        occt_offset::JoinType::Arc,
+        false,
+    );
+    let out = eng.perform()?;
+    positive_solid(out)
+}
+
+fn positive_solid(s: Shape) -> Result<Shape, Refusal> {
+    if s.shape_type() != occt_topo::ShapeEnum::Solid {
+        return Err(format!("the offset engine gave a {:?}, not a solid", s.shape_type()).into());
+    }
+    match occt_gprop::volume_properties(&s, false, false) {
+        Ok(vp) if vp.mass() < 0.0 => Ok(s.reversed()),
+        _ => Ok(s),
+    }
+}
+
+/// A sheet thickened by `distance` along its normals (against them when negative) with the kernel's simple
+/// thickening: its faces moved by their offset surfaces, walls ruled between the boundaries. Only a sheet
+/// whose faces meet tangent (no crease to join) and whose offsets keep their shape.
+pub fn thicken(sheet: &Shape, distance: f64) -> Result<Shape, Refusal> {
+    let mut maker = MakeThickSolid::new();
+    maker.make_thick_solid_by_simple(sheet, distance);
+    if !maker.is_done() {
+        return Err(format!("MakeThickSolid declined to thicken the sheet by {distance}").into());
+    }
+    let solid = maker.shape().clone();
+    match occt_gprop::volume_properties(&solid, false, false) {
+        Ok(vp) if vp.mass() < 0.0 => Ok(solid.reversed()),
+        _ => Ok(solid),
+    }
+}
