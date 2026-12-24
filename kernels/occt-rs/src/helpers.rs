@@ -4,7 +4,7 @@ use crate::Refusal;
 use occt_bop::{Common, Cut, Defeaturing, Fuse};
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
 use occt_brepbuilder2::modifier::Transform;
-use occt_fillet::{MakeChamfer, MakeFillet};
+use occt_fillet::{BlendSection, MakeChamfer, MakeFillet};
 use occt_geom::{Circle, Curve, GeomCurve, GeomSurface, Plane, Surface};
 use occt_gp::{Ax1, Ax2, Ax3, Dir, Pln, Pnt, Pnt2d, Trsf, Vec3};
 use occt_offset::{DraftAngle, JoinType, MakeOffset, MakeOffsetShape, MakeThickSolid, OffsetMode};
@@ -191,6 +191,37 @@ pub fn fillet_edges(shape: &Shape, edges: &[Edge], r: f64) -> Result<Shape, Refu
     f.build();
     if !f.is_done() {
         return Err(Refusal("MakeFillet not done".into()));
+    }
+    Ok(f.shape()?.clone())
+}
+
+/// The one edge of `shape` whose midpoint satisfies `pred`.
+pub fn edge_with_midpoint(shape: &Shape, pred: impl Fn(&Pnt) -> bool) -> Result<Edge, Refusal> {
+    let found: Vec<Edge> = all_edges(shape)
+        .into_iter()
+        .filter(|e| !bt::degenerated(e) && edge_midpoint(e).is_some_and(|p| pred(&p)))
+        .collect();
+    match <[Edge; 1]>::try_from(found) {
+        Ok([e]) => Ok(e),
+        Err(v) => Err(Refusal(format!("expected 1 edge, found {}", v.len()))),
+    }
+}
+
+/// `MakeFillet::add_section` on one edge: setback `d1` on `ref_face` (the edge's first face when
+/// `None`) and `d2` on the other.
+pub fn section_blend(
+    shape: &Shape,
+    edge: &Edge,
+    section: BlendSection,
+    d1: f64,
+    d2: f64,
+    ref_face: Option<&Face>,
+) -> Result<Shape, Refusal> {
+    let mut f = MakeFillet::new(shape.clone());
+    f.add_section(section, d1, d2, edge, ref_face)?;
+    f.build();
+    if !f.is_done() {
+        return Err(Refusal(format!("MakeFillet could not blend the edge: {:?}", f.last_error())));
     }
     Ok(f.shape()?.clone())
 }
@@ -588,4 +619,81 @@ pub fn box_sides(
         pts.push(Pnt::new(x0 + k, y1 - k, zm));
     }
     pts.into_iter().map(|p| face_through(solid, p)).collect()
+}
+
+/// The faces given, as one shape (a compound), for a feature's From or Until.
+pub fn faces_compound(faces: &[Face]) -> Result<Shape, Refusal> {
+    let b = occt_topo::Builder;
+    let c = b.make_compound();
+    for f in faces {
+        b.add(c.as_shape(), f.as_shape())?;
+    }
+    Ok(c.into_shape())
+}
+
+/// What the prism feature gave, or why it gave nothing.
+fn feature_result(mp: &occt_feat::MakePrism) -> Result<Shape, Refusal> {
+    if mp.is_done() {
+        Ok(mp.shape().clone())
+    } else {
+        Err(Refusal(format!(
+            "prism feature not done ({:?} / {:?})",
+            mp.current_status_error(),
+            mp.prism_status()
+        )))
+    }
+}
+
+/// BRepFeat_MakePrism: `profile` (on `sketch`, a face of `base`, if any) extruded along `dir` up to `until`, fused
+/// with `base` (`fuse`) or cut from it.
+pub fn prism_up_to(
+    base: &Shape,
+    profile: &Face,
+    sketch: Option<&Face>,
+    dir: Dir,
+    fuse: bool,
+    until: &Shape,
+) -> Result<Shape, Refusal> {
+    let mut mp = occt_feat::MakePrism::new(base, profile.as_shape(), sketch, &dir, fuse as i32, false);
+    mp.perform_until(until)?;
+    feature_result(&mp)
+}
+
+/// BRepFeat_MakeRevol: `profile` (on `sketch`, a face of `base`, if any) turned about `axis` until it meets
+/// `until`, fused with `base` (`fuse`) or cut from it.
+pub fn revol_up_to(
+    base: &Shape,
+    profile: &Face,
+    sketch: Option<&Face>,
+    axis: Ax1,
+    fuse: bool,
+    until: &Shape,
+) -> Result<Shape, Refusal> {
+    let mut mr = occt_feat::MakeRevol::new(base, profile.as_shape(), sketch, &axis, fuse as i32, false);
+    mr.perform_until(until)?;
+    if mr.is_done() {
+        Ok(mr.shape().clone())
+    } else {
+        Err(Refusal(format!(
+            "revolved feature not done ({:?} / {:?})",
+            mr.current_status_error(),
+            mr.revol_status()
+        )))
+    }
+}
+
+/// BRepFeat_MakePrism: `profile` extruded along `dir` from `from` up to `until`, fused with `base` (`fuse`) or cut
+/// from it.
+pub fn prism_from_to(
+    base: &Shape,
+    profile: &Face,
+    sketch: Option<&Face>,
+    dir: Dir,
+    fuse: bool,
+    from: &Shape,
+    until: &Shape,
+) -> Result<Shape, Refusal> {
+    let mut mp = occt_feat::MakePrism::new(base, profile.as_shape(), sketch, &dir, fuse as i32, false);
+    mp.perform_from_until(from, until)?;
+    feature_result(&mp)
 }
