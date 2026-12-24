@@ -20,12 +20,9 @@ fn die(sign: f64) -> Result<Shape, Refusal> {
         .map(|(&r, dz)| Pnt::new(r, 0.0, 2.0 + sign * dz / 15.0))
         .collect();
     let curve: HCurve = Arc::new(Curve::Bezier(BezierCurve::new(poles)?));
-    // The two roofs have third-order contact. Put a vertex on each
-    // meridian at t=0 so the intersection is already an edge of both dies.
-    let mut edges = Vec::new();
-    for (lo, hi) in [(0.0, 0.5), (0.5, 1.0)] {
-        edges.push(MakeEdge::curve_params(&curve, lo, hi)?.edge()?.clone());
-    }
+    // The two roofs have third-order contact at t = 0 (the middle of the Bezier); the union finds the
+    // crossing from the meridians, so the roof is one edge.
+    let mut edges = vec![MakeEdge::curve_params(&curve, 0.0, 1.0)?.edge()?.clone()];
     let corners = [
         curve.value(1.0)?,
         Pnt::new(24.0 / 5.0, 0.0, 0.0),

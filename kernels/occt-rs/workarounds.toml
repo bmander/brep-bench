@@ -113,7 +113,6 @@
 "swept/two-beads-slid-through-rod" = "no sweep of a solid"
 "swept/v-bit-engraving-stopped" = "no sweep of a solid"
 "swept/v-wheel-slid-across-block" = "no sweep of a solid"
-"tangent/annular-dies-crossing-at-equal-curvature" = "the unsplit union misses the high-order crossing. Both meridians are split at the specified contact before fusion"
 "thicken/catenoid-both-ways" = "no thickening to both sides. Offset the meridian in both directions before revolving"
 "thicken/hemisphere-both-sides" = "no thickening to both sides"
 "thicken/plate-with-holes" = "no thickening to both sides"
