@@ -24,8 +24,26 @@ use std::process::ExitCode;
 #[allow(dead_code)]
 mod solids;
 
-/// A case's implementation: the solid it builds, or why it was not built.
-type Build = fn() -> Result<BrepSolid, Refusal>;
+/// A case's implementation: the solid it builds (or the solids, where the case describes several
+/// separate ones), or why it was not built.
+type Build = fn() -> Result<Vec<BrepSolid>, Refusal>;
+
+/// What a case's `build` may return: one solid or several.
+trait Bodies {
+    fn bodies(self) -> Vec<BrepSolid>;
+}
+
+impl Bodies for BrepSolid {
+    fn bodies(self) -> Vec<BrepSolid> {
+        vec![self]
+    }
+}
+
+impl Bodies for Vec<BrepSolid> {
+    fn bodies(self) -> Vec<BrepSolid> {
+        self
+    }
+}
 
 /// Why a case was not built: the kernel's refusal, in its own words, or a case that refuses in its
 /// own because the kernel has no operation for what it describes.
@@ -60,7 +78,7 @@ mod params;
 
 /// One module per case file, and `CASES`, written by `build.rs`.
 mod cases {
-    use super::{Build, Refusal};
+    use super::{Bodies, Build, Refusal};
     include!(concat!(env!("OUT_DIR"), "/cases.rs"));
 }
 
@@ -181,12 +199,12 @@ fn ascii_stl(points: &[[f64; 3]], indices: &[u32]) -> Vec<u8> {
     text.into_bytes()
 }
 
-/// With `out_step`, `solid` written there as STEP; why the kernel's writer would not, if it would not.
-fn step(solid: &BrepSolid, out_step: Option<&str>, case: &str) -> Option<String> {
+/// With `out_step`, `bodies` written there as STEP; why the kernel's writer would not, if it would not.
+fn step(bodies: &[BrepSolid], out_step: Option<&str>, case: &str) -> Option<String> {
     if let Some(path) = out_step {
         // the body is in millimetres, the unit the file is labelled with; no time stamp, so the
         // same case writes the same file
-        match export_step(std::slice::from_ref(solid), case, "millimeter", "") {
+        match export_step(bodies, case, "millimeter", "") {
             Ok(step) => std::fs::write(path, step).expect("the STEP file writes"),
             Err(e) => return Some(e),
         }
@@ -194,16 +212,19 @@ fn step(solid: &BrepSolid, out_step: Option<&str>, case: &str) -> Option<String>
     None
 }
 
-/// The measures, face kinds and validity of `solid`, its triangles written to `out`; with
-/// `out_step`, the solid written there as STEP (`step`). A STEP written is the whole answer:
-/// nothing is then measured or meshed.
-fn report(solid: &BrepSolid, out: &str, out_step: Option<&str>, case: &str) -> Result<Value, Refusal> {
+/// The measures, face kinds and validity of the one solid in `bodies`, its triangles written to `out`; with
+/// `out_step`, the bodies written there as STEP (`step`). A STEP written is the whole answer:
+/// nothing is then measured or meshed. Several solids are answered only so.
+fn report(bodies: &[BrepSolid], out: &str, out_step: Option<&str>, case: &str) -> Result<Value, Refusal> {
     // given OUT.step, the solid written there is the whole answer (SPEC.md, "A runner"): nothing
     // measured or meshed; only where the writer declines does the runner go on to its triangles
-    let declined = step(solid, out_step, case);
+    let declined = step(bodies, out_step, case);
     if out_step.is_some() && declined.is_none() {
         return Ok(json!({"status": "ok"}));
     }
+    let [solid] = bodies else {
+        return Err(declined.unwrap_or_else(|| "several solids are answered as STEP".to_owned()).into());
+    };
     let props = solid_mass_properties(solid).map_err(|e| format!("not measured: {e}"))?;
     let mut faces: BTreeMap<&str, usize> = BTreeMap::new();
     for face in solid.shells.iter().flat_map(|s| &s.faces) {
@@ -341,7 +362,7 @@ fn main() -> ExitCode {
     load();
     pause();
     let clock = Clock::start();
-    let reply = match build().and_then(|solid| report(&solid, out, out_step, case)) {
+    let reply = match build().and_then(|bodies| report(&bodies, out, out_step, case)) {
         Ok(reply) => reply,
         Err(e) => {
             clock.stop();

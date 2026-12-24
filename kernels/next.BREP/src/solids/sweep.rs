@@ -6,8 +6,8 @@ use super::*;
 use crate::Refusal;
 use brep_kernel::{
     extrude_profile_brep, face_from_surface, face_from_surface_trimmed, make_arc, make_line,
-    make_plane, revolve_profile_brep, solid_from_sheets, transform_brep, AffineTransform, BrepSolid,
-    NurbsCurve, NurbsSurface, Vec3, Vec4,
+    make_plane, revolve_profile_brep, solid_from_sheets, sweep_profile_twisted_within, transform_brep,
+    AffineTransform, BrepSolid, NurbsCurve, NurbsSurface, SectionPlacement, Vec3, Vec4,
 };
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -29,6 +29,73 @@ pub fn rational_bezier(points: &[Vec3], weights: &[f64]) -> Result<NurbsCurve, S
     let knots = [vec![0.0; degree + 1], vec![1.0; degree + 1]].concat();
     let poles = points.iter().zip(weights).map(|(&q, &w)| Vec4::from_point(q, w)).collect();
     NurbsCurve::new(degree, knots, poles)
+}
+
+/// The closed `section`, drawn in a plane square to z, carried up the z axis from `foot` by `rise`
+/// while it turns about that axis by `turn` (radians, right-handed) in proportion: the kernel's twisted
+/// sweep with the section kept where it is drawn (`sweep_profile_twisted` puts its centroid on the
+/// axis, which moves a section not centred there).
+pub fn twisted_up(section: &[NurbsCurve], foot: f64, rise: f64, turn: f64) -> Result<BrepSolid, Refusal> {
+    let axis = make_line(p(0.0, 0.0, foot), p(0.0, 0.0, foot + rise))?;
+    Ok(sweep_profile_twisted_within(section, &axis, turn, None, SectionPlacement::Rigid, None, None)?.solid)
+}
+
+/// The Bézier curve of `degree` equal to `curve` on [0, 1], where `curve` is a polynomial of at most
+/// that degree: its control points solved from as many of its points.
+pub fn bezier_of(degree: usize, curve: impl Fn(f64) -> Vec3) -> Result<NurbsCurve, String> {
+    let rows = bernstein_poles(degree, |t| { let q = curve(t); [q.x, q.y, q.z, 1.0] });
+    bezier(&rows.iter().map(|q| p(q[0], q[1], q[2])).collect::<Vec<_>>())
+}
+
+/// The curve (X, Y, Z)/W from `from` to `to` (less than a whole turn), X, Y, Z and W trigonometric
+/// polynomials of `degree` in the angle: a rational Bézier curve of twice that degree. With
+/// s = tan((t − m)/2) about the middle m, each times (1 + s²)^degree is a polynomial of that degree in s.
+pub fn trigonometric_arc(degree: usize, curve: impl Fn(f64) -> [f64; 4], from: f64, to: f64)
+    -> Result<NurbsCurve, String> {
+    let (middle, reach) = (0.5 * (from + to), (0.25 * (to - from)).tan());
+    let poles = bernstein_poles(2 * degree, |k| {
+        let s = reach * (2.0 * k - 1.0);
+        let scale = (1.0 + s * s).powi(degree as i32);
+        curve(middle + 2.0 * s.atan()).map(|x| x * scale)
+    });
+    let knots = [vec![0.0; 2 * degree + 1], vec![1.0; 2 * degree + 1]].concat();
+    let poles = poles.iter().map(|q| Vec4 { x: q[0], y: q[1], z: q[2], w: q[3] }).collect();
+    NurbsCurve::new(2 * degree, knots, poles)
+}
+
+/// The Bernstein coefficients over [0, 1] of the polynomials `of` of `degree`: the linear system of
+/// its values at degree + 1 points, by elimination with pivoting.
+fn bernstein_poles(degree: usize, of: impl Fn(f64) -> [f64; 4]) -> Vec<[f64; 4]> {
+    let n = degree + 1;
+    let mut rows: Vec<Vec<f64>> = (0..n)
+        .map(|i| {
+            // Chebyshev points and both ends, which are poles themselves
+            let t = 0.5 - 0.5 * (PI * i as f64 / degree as f64).cos();
+            let mut choose = 1.0;
+            let mut row: Vec<f64> = (0..n)
+                .map(|k| {
+                    let term = choose * t.powi(k as i32) * (1.0 - t).powi((degree - k) as i32);
+                    choose = choose * (degree - k) as f64 / (k + 1) as f64;
+                    term
+                })
+                .collect();
+            row.extend(of(t));
+            row
+        })
+        .collect();
+    for k in 0..n {
+        let pivot = (k..n).max_by(|&a, &b| rows[a][k].abs().total_cmp(&rows[b][k].abs())).unwrap();
+        rows.swap(k, pivot);
+        for i in 0..n {
+            if i != k {
+                let factor = rows[i][k] / rows[k][k];
+                for j in k..n + 4 {
+                    rows[i][j] -= factor * rows[k][j];
+                }
+            }
+        }
+    }
+    (0..n).map(|k| std::array::from_fn(|j| rows[k][n + j] / rows[k][k])).collect()
 }
 
 /// The rigid motion turning by `angle` (radians, right-handed) about the z axis, then moving by
