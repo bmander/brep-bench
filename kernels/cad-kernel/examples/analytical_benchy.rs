@@ -51,6 +51,9 @@ fn main() -> Result<(), String> {
         Some("align-insets") => align_insets(b, allowance)?,
         Some(_) => return Err("expected align-insets".into()),
     };
+    if let Some(file) = std::env::var_os("BENCHY_DUMP") {
+        std::fs::write(file, cad_kernel::swept::dump::write(&b)?).map_err(|e| e.to_string())?;
+    }
     let (turns, offset) = match std::env::var("BENCHY_MOTION") {
         Err(std::env::VarError::NotPresent) => ([TAU, PI, FRAC_PI_2], 0.),
         Err(e) => return Err(e.to_string()),
