@@ -24,3 +24,38 @@ pub fn tumble(centre: [f64; 3], r: f64, lean_deg: f64, alpha_deg: f64, h: f64, k
     let motion = CompoundMotion::new().turn([2.0, 0.0, 0.0], [0.0, 0.0, 1.0], ka).turn(q, u, kb);
     Ok(sweep_canal(&tool, &motion, deg0.to_radians(), deg1.to_radians())?)
 }
+
+/// Which set operation [`crossed`] applies to the crossed pair.
+pub enum Crossed {
+    Union,
+    Intersection,
+    /// The forward sweep less the reverse one.
+    Difference,
+}
+
+/// The crossed pair of the cases `swept/tumbling-torus-crossed-*`: the forward and reverse
+/// sweeps (second turn by −t and by +t), each swept on its own, then combined by `op`.
+// 0.7071 is the cases' own number, not 1/√2
+#[allow(clippy::approx_constant)]
+pub fn crossed(op: Crossed) -> Result<Shape, Refusal> {
+    let a = tumble([3.0, 0.0, 2.0], 0.22, 45.0, 20.0, 0.7071, 0.7, -1.0, -100.0, 100.0)?;
+    let b = tumble([3.0, 0.0, 2.0], 0.22, 45.0, 20.0, 0.7071, 0.7, 1.0, -100.0, 100.0)?;
+    let out = match op {
+        Crossed::Union => {
+            let mut f = occt_bop::Fuse::new(a, b);
+            f.build();
+            (f.is_done() && !f.has_errors()).then(|| f.shape().clone())
+        }
+        Crossed::Intersection => {
+            let mut f = occt_bop::Common::new(a, b);
+            f.build();
+            (f.is_done() && !f.has_errors()).then(|| f.shape().clone())
+        }
+        Crossed::Difference => {
+            let mut f = occt_bop::Cut::new(a, b);
+            f.build();
+            (f.is_done() && !f.has_errors()).then(|| f.shape().clone())
+        }
+    };
+    out.ok_or_else(|| Refusal("the Boolean operation on the two torus sweeps failed".into()))
+}
