@@ -693,10 +693,17 @@ fn trace(
     let mut junction_errors = 0;
     for pass in 0..6 {
         let items = std::mem::take(&mut groups).into_iter().collect::<Vec<_>>();
-        let batch = util::par::indices(items.len(), |i| {
+        // Take the pairs with most starts first, so that none of them is
+        // left to run alone at the end.
+        let mut order = (0..items.len()).collect::<Vec<_>>();
+        order.sort_by_key(|&i| std::cmp::Reverse(items[i].1.len()));
+        let mut batch = util::par::map(&order, |&i| {
             let (key, seeds) = &items[i];
-            follow(env, seeds, known.get(key).cloned().unwrap_or_default(), cfg)
+            let near = known.get(key).cloned().unwrap_or_default();
+            (i, follow(env, seeds, near, cfg))
         });
+        batch.sort_by_key(|&(i, _)| i);
+        let batch = batch.into_iter().map(|(_, b)| b).collect::<Vec<_>>();
         let mut endpoints = Vec::new();
         for ((key, _), (paths, _)) in items.iter().zip(&batch) {
             for path in paths {
@@ -1070,36 +1077,40 @@ fn recover(
                     s.kind as u8,
                 ))
         });
-        let batch = util::par::indices(starts.len(), |i| {
+        // The two directions from a start do not depend on each other.
+        let arms = util::par::indices(2 * starts.len(), |i| {
             let mut errors = 0;
-            let seed = starts[i];
-            let mut v = vec![seed];
-            for dir in [-1., 1.] {
-                let mut s = seed;
-                let mut ds = cfg.branch[0];
-                for _ in 0..1200 {
-                    match env.advance(s, dir * ds) {
-                        Ok(Some(q)) => {
-                            if norm(sub(q.point, seed.point)) < 0.4 * ds {
-                                break;
-                            }
-                            s = q;
-                            v.push(q);
-                            ds = (1.5 * ds).min(cfg.branch[1]);
-                        }
-                        _ if ds > cfg.branch[2] => ds *= 0.5,
-                        Err(_) => {
-                            errors += 1;
+            let seed = starts[i / 2];
+            let dir = [-1., 1.][i % 2];
+            let mut v = Vec::new();
+            let mut s = seed;
+            let mut ds = cfg.branch[0];
+            for _ in 0..1200 {
+                match env.advance(s, dir * ds) {
+                    Ok(Some(q)) => {
+                        if norm(sub(q.point, seed.point)) < 0.4 * ds {
                             break;
                         }
-                        Ok(None) => break,
+                        s = q;
+                        v.push(q);
+                        ds = (1.5 * ds).min(cfg.branch[1]);
                     }
-                }
-                if dir < 0. {
-                    v.reverse()
+                    _ if ds > cfg.branch[2] => ds *= 0.5,
+                    Err(_) => {
+                        errors += 1;
+                        break;
+                    }
+                    Ok(None) => break,
                 }
             }
             (v, errors)
+        });
+        let batch = arms.chunks_exact(2).zip(&starts).map(|(arms, &seed)| {
+            let (back, ahead) = (&arms[0], &arms[1]);
+            let mut v = back.0.iter().rev().copied().collect::<Vec<_>>();
+            v.push(seed);
+            v.extend(&ahead.0);
+            (v, back.1 + ahead.1)
         });
         let mut added = 0;
         for (v, errors) in batch {
