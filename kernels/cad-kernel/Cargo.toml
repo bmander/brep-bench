@@ -7,8 +7,8 @@ description = "The brep-bench runner for cad-kernel: one cad-kernel program per 
 publish = false
 
 [dependencies]
-# Build the analytical sweep example against the matching geomsolver checkout.
-cad-kernel = { path = "../../../geomsolver/rust/cad-kernel" }
+# WIP dependency for geomsolver#1287. Restore a release pin before merging.
+cad-kernel = { git = "https://github.com/bmander/geomsolver.git", rev = "67283290b86253c27c5e4a9dc8cb1986d1a42baa" }
 
 [features]
 # what needs the kernel's next release (built against it by a path dependency until it is out)

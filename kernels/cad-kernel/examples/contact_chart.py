@@ -143,6 +143,62 @@ def strip(u,s,spans=4,monotone=True):
     return BSpline(knots,lower,3),width
 
 
+def longitudinal_grid(c, kv, us, z0, zs, k, origin, size, slope, fit, solve, fields, params, s):
+    """Solve regular straight oblique charts directly on a lower-order basis."""
+    from scipy.interpolate import NdBSpline
+    from moving_projection import distance
+    breaks = np.unique(us)
+    if len(breaks)<96:
+        return None
+    knots,counts = np.unique(c.t,return_counts=True)
+    creases = knots[counts>=c.k]
+
+    def world(u,y):
+        uu = (u[:,None]-origin[0])/size[0]
+        sol = solve(u,y+slope*uu,fit[0]+fit[1]*uu+fit[2]*y)
+        if sol is None:
+            raise ValueError('contact fold')
+        p,t = sol
+        return np.einsum('uvj,uvjk->uvk',p,fields[1](t))+fields[0](t)
+
+    # Check every source knot and midspan on transverse lines between
+    # interpolation nodes. Include the two transverse boundaries.
+    x = np.sort(np.r_[breaks,.5*(breaks[1:]+breaks[:-1])])
+    b = np.unique(zs)
+    y = np.r_[b,(b[:-1,None]+np.diff(b)[:,None]*np.array([.17,.45,.71,.97])).ravel()]
+    probe = world(x,y)
+    uv = np.c_[params[:,0],s]
+    h = c(params[:,0])
+    t = params[:,2]
+    v = (params[:,1:2]-kv[0])/(kv[-1]-kv[0])
+    g = (1-v)**2*h[:,0]+2*v*(1-v)*h[:,1]+v**2*h[:,2]
+    target = np.einsum('ij,ijk->ik',g[:,:3]/g[:,3:],fields[1](t))+fields[0](t)
+
+    # A simple knot of a cubic source admits matching first contact
+    # derivatives on a regular branch (ContactJet.lean). The quintic
+    # Greville interpolant proposes higher continuity. Preserve C0
+    # breaks and check positions independently before accepting it.
+    order = 5
+    repeat = np.where(np.isin(breaks,creases),order,1)
+    repeat[[0,-1]] = order+1
+    ku = np.repeat(breaks,repeat)
+    u = np.lib.stride_tricks.sliding_window_view(ku[1:-1],order).mean(axis=1)
+    u[[0,-1]] = breaks[[0,-1]]
+    p = world(u,z0)
+    cu = make_interp_spline(u,p,k=order,t=ku)
+    cz = make_interp_spline(z0,cu.c.transpose(1,0,2),k=k,t=zs)
+    approx = BSpline(ku,cz(y).transpose(1,0,2),order)(x)
+    err = np.max(np.linalg.norm(approx-probe,axis=-1))
+    if not err < .00075:
+        return None
+    poles = cz.c.transpose(1,0,2)
+    net = NdBSpline((ku,zs),poles,(order,k))
+    gap,raw = distance(net,uv,target)
+    if np.max(gap)<2.e-7 and np.max(raw)<.00019:
+        return order,k,ku,zs,poles,[]
+    return None
+
+
 def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, spans=4, *, recover=False):
     a,b = np.sin(angle),np.cos(angle)
     x = (params-origin)/size
@@ -250,14 +306,23 @@ def project(c, params, fields, dense, kv, origin, size, angle, shear, curved, sp
     # Reject a failed projection before solving all interior nodes.
     if solve(u[::k],z[::k,::k],r[::k,::k]) is None:
         return None
-    solution = solve(u,z,r)
-    if solution is None:
-        return None
-    p,t = solution
-    world = np.einsum('uvj,uvjk->uvk',p,fields[1](t))+fields[0](t)
-    cu = make_interp_spline(u,world,k=k,t=us)
-    cz = make_interp_spline(z0,cu.c.transpose(1,0,2),k=k,t=zs)
-    result = (k,k,us,zs,cz.c.transpose(1,0,2),[]),np.c_[params[:,0],s]
+    direct = None
+    if not curved and c.k==3 and c.c.shape[1:]==(3,4):
+        try:
+            direct = longitudinal_grid(c,kv,us,z0,zs,k,origin,size,slope,fit,solve,fields,params,s)
+        except (ValueError,ArithmeticError,np.linalg.LinAlgError):
+            pass
+    if direct is not None:
+        result = direct,np.c_[params[:,0],s]
+    else:
+        solution = solve(u,z,r)
+        if solution is None:
+            return None
+        p,t = solution
+        world = np.einsum('uvj,uvjk->uvk',p,fields[1](t))+fields[0](t)
+        cu = make_interp_spline(u,world,k=k,t=us)
+        cz = make_interp_spline(z0,cu.c.transpose(1,0,2),k=k,t=zs)
+        result = (k,k,us,zs,cz.c.transpose(1,0,2),[]),np.c_[params[:,0],s]
     if spans<=4 and not recover:
         return result
 
@@ -432,7 +497,7 @@ def inverse_chart(data,params,fields,dense):
     return (k,k,zs,ys,cv.c.transpose(1,0,2),[]),np.c_[s,t]
 
 
-def cap_chart(data,params,fields,dense):
+def cap_chart(data,params,fields,dense,*,adaptive=False):
     """Use distance in time from the endpoint on an inverse contact graph."""
     from scipy.optimize import linprog
     from scipy.spatial import cKDTree
@@ -479,6 +544,30 @@ def cap_chart(data,params,fields,dense):
     width = BSpline(knots,min((np.maximum.accumulate(co),
                                np.maximum.accumulate(co[::-1])[::-1]),key=np.sum),3)
     s = depth/width(v)
+    if adaptive:
+        # Keep the cap straight while bisecting only those cells
+        # that miss the independent interior or trim probes.
+        from rotating_chart import _inverse_strip, _adaptive
+        near = cKDTree(params[:,1:]/size[1:])
+
+        def eval_contact(r,q):
+            z = min(v)+size[1]*r
+            time = offset+sign*q*width(z)
+            guess = u[near.query(np.c_[z,time]/size[1:])[1]]
+            root = solve(0,z,time,guess,tol=5.e-11)
+            if root is None:
+                return None
+            return np.einsum('ij,ijk->ik',root[1],fields[1](time))+fields[0](time)
+
+        uv = np.c_[(v-min(v))/size[1],_inverse_strip(s)]
+        target = eval_contact(uv[:,0],s)
+        if target is None:
+            return None
+        fit = _adaptive(eval_contact,np.linspace(-.000001,1.000001,19),
+                        np.linspace(-.0001,1.,8),uv,target,8,True)
+        if fit is None:
+            return None
+        return fit,uv
     k = 8
     nv,nt = (36,12) if dense else (18,7)
     y,ys = chart_nodes(np.linspace(-.0001,1.,nt+1),k)

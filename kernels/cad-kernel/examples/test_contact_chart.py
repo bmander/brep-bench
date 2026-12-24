@@ -90,6 +90,36 @@ class ContactChart(unittest.TestCase):
             a,b,_ = (weights@self.samples).T
             np.testing.assert_allclose(chart(weights@uv),np.c_[a,2*b,2*b*b],atol=1.e-10,rtol=0.)
 
+    def long_profile(self):
+        # Reproduce u exactly on a nonuniform cubic spline. The repeated
+        # material knot has the same position but only C0 continuity is
+        # promised by the input.
+        knots = np.sort(np.r_[np.zeros(3),np.linspace(0.,1.,101),.5,.5,np.ones(3)])
+        u = np.lib.stride_tricks.sliding_window_view(knots[1:-1],3).mean(axis=1)
+        p = [[[x,0,0],[x,.5,0],[x,1,1]] for x in u]
+        return [3,2,knots.tolist(),self.data[3],p,[]]
+
+    def test_long_profile_direct_chart(self):
+        data = self.long_profile()
+        for dense in (False,True):
+            (k,l,u,v,p,_),uv = oblique(data,self.samples,self.fields,dense)
+            self.assertEqual(k,5)
+            self.assertLess(len(p),120)
+            self.assertEqual(np.count_nonzero(u==.5),k)
+            chart = NdBSpline((u,v),p,(k,l))
+            weights = np.random.default_rng(16).dirichlet(np.ones(4),120)
+            x,y,_ = (weights@self.samples).T
+            np.testing.assert_allclose(chart(weights@uv),np.c_[x,2*y,2*y*y],
+                                       atol=1.e-10,rtol=0.)
+
+    def test_long_profile_failure_retries_original_grid(self):
+        with patch('contact_chart.longitudinal_grid',side_effect=ValueError('contact fold')):
+            (k,l,u,v,p,_),uv = oblique(self.long_profile(),self.samples,self.fields,False)
+        self.assertEqual(k,8)
+        chart = NdBSpline((u,v),p,(k,l))
+        x,y,_ = self.samples.T
+        np.testing.assert_allclose(chart(uv),np.c_[x,2*y,2*y*y],atol=1.e-10,rtol=0.)
+
     def test_strip_encloses_both_branches(self):
         u = np.linspace(0.,1.,81)
         base = .45*(u-.4)**2

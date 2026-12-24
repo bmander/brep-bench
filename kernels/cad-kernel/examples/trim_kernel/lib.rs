@@ -1,7 +1,38 @@
 //! Local tensor contractions for analytical trim probes. The Python
 //! exporter owns all buffers. No OCCT handles or global mutable state.
 use std::slice;
+mod atlas;
+mod adaptive;
+mod circular;
 mod contact;
+mod correspondence;
+mod correction;
+mod degrees;
+mod complexity;
+mod folds;
+mod graph_sew;
+mod seam;
+mod tensor;
+mod transport;
+mod eliminate;
+mod grouped;
+mod paired_gram;
+mod fit_blocks;
+mod removal_projection;
+mod curve_guard;
+mod inlay;
+mod rim;
+mod natural;
+mod partition;
+mod probes;
+mod profile;
+mod projection;
+mod ruling;
+mod sections;
+mod surgery;
+mod trimmed;
+mod transverse;
+mod wire;
 
 const MAX: usize = 25; // maximum OCCT B-spline degree
 

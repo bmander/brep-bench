@@ -21,8 +21,8 @@ class RotatingMap(NamedTuple):
     cap: Callable
 
 
-def contact(data,params,fields):
-    """Evaluate the contact equation and gradient in material space-time."""
+def material_surface(data,params):
+    """Select the material spline, including the intended side of repeated knots."""
     du,dv,ku,kv,p,w = data
     c = profile(data,params)
     if c is not None and c.c.shape[-1]==4:
@@ -31,7 +31,12 @@ def contact(data,params,fields):
         p = np.asarray(p)
         w = np.asarray(w) if len(w) else np.ones(p.shape[:-1])
         net = np.concatenate([p*w[...,None],w[...,None]],axis=-1)
-    spline = NdBSpline((ku,kv),net,(du,dv))
+    return NdBSpline((ku,kv),net,(du,dv))
+
+
+def contact(data,params,fields):
+    """Evaluate the contact equation and gradient in material space-time."""
+    spline = material_surface(data,params)
     native = Motion(fields).contact(spline)
     if native is not None:
         return native

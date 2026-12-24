@@ -5,20 +5,20 @@ use super::Axis;
 
 type Vec3 = [f64; 3];
 
-fn cross([a, b, c]: Vec3, [x, y, z]: Vec3) -> Vec3 {
+pub(super) fn cross([a, b, c]: Vec3, [x, y, z]: Vec3) -> Vec3 {
     [b * z - c * y, c * x - a * z, a * y - b * x]
 }
-fn dot(a: Vec3, b: Vec3) -> f64 {
+pub(super) fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
-fn add(a: Vec3, b: Vec3) -> Vec3 {
+pub(super) fn add(a: Vec3, b: Vec3) -> Vec3 {
     std::array::from_fn(|i| a[i] + b[i])
 }
 
 impl Axis<'_> {
     // The degree p-2 triangle is common to all three rows. The
     // derivative replaces a blend by its signed knot difference.
-    fn rows<const N: usize>(&self, x: f64, second: bool) -> (usize, [[f64; N]; 3]) {
+    pub(super) fn rows<const N: usize>(&self, x: f64, second: bool) -> (usize, [[f64; N]; 3]) {
         let p = self.degree;
         let t = self.knots;
         let offset = t[p + 1..self.count].partition_point(|&k| k <= x);

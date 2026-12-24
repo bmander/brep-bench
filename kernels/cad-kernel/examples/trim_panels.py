@@ -16,9 +16,11 @@ from time import perf_counter
 
 import numpy as np
 from compact_chart import compact
+from panel_atlas import Crossing, annuli, basis, crossing_keys, separated
 from sweep_solid import assemble, solid_structure, topology_counts
 from trim_sampling import TrimSampler
-from chart_sampling import Motion
+from trim_accel import correction, simple_wire
+from chart_sampling import Motion, profile_grid, reference_profile
 from rotating_chart import rotate, RotatingMap
 from scipy.interpolate import BSpline, make_interp_spline
 from OCP.BRep import BRep_Builder, BRep_Tool
@@ -58,6 +60,19 @@ def knots(values):
     return array(TColStd_Array1OfReal, k, float), array(TColStd_Array1OfInteger, m, int)
 
 def surface(du, dv, u, v, poles, weights):
+    if not len(weights) and len(poles)*len(poles[0]) >= 16384:
+        try:
+            from pole_transfer import transfer
+            bulk = transfer(du, dv, u, v, np.asarray(poles), _surface_by_row)
+        except (ImportError, AttributeError, RuntimeError, TypeError):
+            # Bindings without a compatible BinTools stream interface.
+            bulk = None
+        if bulk is not None:
+            return bulk
+    return _surface_by_row(du, dv, u, v, poles, weights)
+
+
+def _surface_by_row(du, dv, u, v, poles, weights):
     # SetValue copies each point. Reuse its Python wrapper and convert
     # one row at a time, avoiding a NumPy view per control point.
     p = TColgp_Array2OfPnt(1, len(poles), 1, len(poles[0]))
@@ -164,6 +179,30 @@ def interior_profile(c, lo, hi):
     return c
 
 
+def periodic_net(data, params, starts=()):
+    """Lift a circuit crossing the cut of a closed, clamped u spline.
+
+    Concatenate two copies with multiplicity degree at their common
+    end row. Retain the full original profile, including rational weights.
+    """
+    du, dv, ku, kv, p, w = data
+    u = params[:,0]
+    period = ku[-1]-ku[0]
+    if (not np.any(abs(np.diff(u)) > period*.5) or
+            ku[du]!=ku[0] or ku[-1-du]!=ku[-1] or
+            not np.allclose(p[0],p[-1],rtol=0,atol=1.e-12) or
+            (len(w) and not np.allclose(w[0],w[-1],rtol=8*np.finfo(float).eps,atol=0.))):
+        return data, params
+    lifted = lift_rings(u,period,starts)
+    if np.ptp(lifted)>=period:
+        return data, params
+    offset = period*np.floor((min(lifted)-ku[0])/period)
+    knots = np.r_[ku[:-1],np.asarray(ku[du+1:])+period]+offset
+    pts = np.concatenate([p,p[1:]])
+    weights = np.concatenate([w,w[1:]]) if len(w) else []
+    return (du,dv,knots.tolist(),kv,pts,weights),np.c_[lifted,params[:,1:]]
+
+
 def read_supports(filename, sampler=None):
     def registered_surface(*args):
         sheet = surface(*args)
@@ -200,7 +239,7 @@ def read_supports(filename, sampler=None):
             support.original_sizes[result] = count
         return result
 
-    def implicit(kind, data, params, dense, profile=False):
+    def implicit(kind, data, params, dense, profile=False, signed=False):
         # On each regular time branch solve g(u,v,t)=0. Keep the
         # original source knots in the exchange surface. Rigid body
         # contact separates into a spatial and a temporal 6-vector.
@@ -241,9 +280,9 @@ def read_supports(filename, sampler=None):
             # Keep clamped endpoints identical even when a + (hi - a)
             # rounds to a neighbour of hi. OCCT treats those as distinct knots.
             breaks[-1] = hi
-            knots = np.r_[lo,np.repeat(breaks,k),hi]
-            grid = .5-.5*np.cos(np.arange(1,k+1)*np.pi/k)
-            return np.r_[lo,(breaks[:-1,None]+np.outer(np.diff(breaks),grid)).ravel()],k,knots
+            from contact_chart import chart_nodes
+            grid, knots = chart_nodes(breaks,k)
+            return grid,k,knots
         if profile:
             # If g_t changes sign, a regular contact can still be a
             # graph in (u,t). A quadratic rational profile gives a
@@ -258,73 +297,67 @@ def read_supports(filename, sampler=None):
             times = params[:,2]
             n = max(3,int(np.ceil(np.ptp(times)/(.019 if dense else .042))))
             t,l,ts = nodes(times,np.linspace(times.min(),times.max(),n+1))
-            h0,h1,h2 = c(u).transpose(1,0,2)[:,:,None,:]
-            a0,a1,a2 = c(u,nu=1).transpose(1,0,2)[:,:,None,:]
+            h, a = c(u), c(u,nu=1)
             speed,omega = fields[2](t), fields[3](t)
             fit = np.linalg.lstsq(np.c_[np.ones(len(params)),params[:,[0,2]]],
                                   (params[:,1]-lo)/(hi-lo),rcond=None)[0]
             v = (fit[0]+fit[1]*u[:,None]+fit[2]*t)[...,None]
-            def evaluate(v):
-                def quad(a,b,c):
-                    return (1-v)**2*a+2*v*(1-v)*b+v**2*c
-                def diff(a,b,c):
-                    return 2*((1-v)*(b-a)+v*(c-b))
-                h = quad(h0,h1,h2)
-                p = h[...,:3]/h[...,3:]
-                def project(a):
-                    return a[...,:3]-p*a[...,3:]
-                hu = quad(a0,a1,a2)
-                hv = diff(h0,h1,h2)
-                a,b = project(hu),project(hv)
-                dv = b/h[...,3:]
-                normal = np.cross(a,b)
-                dn = np.cross(project(diff(a0,a1,a2)),b) + np.cross(a,
-                     project(2*(h0-2*h1+h2))-dv*hv[...,3:])
-                w = speed+np.cross(omega,p)
-                def dot(x,y):
-                    return np.sum(x*y,axis=-1,keepdims=True)
-                d = dot(dn,w)+dot(normal,np.cross(omega,dv))
-                g = dot(normal,w)
-                return p,g/d,d
-            with np.errstate(invalid='ignore',divide='ignore'):
-                for _ in range(12):
-                    p,delta,d = evaluate(v)
-                    if np.max(abs(delta))<1.e-11:
-                        break
-                    v -= np.clip(delta,-.25,.25)
-                else:
+            p = profile_grid(h,a,speed,omega,v)
+            if p is None:
+                p = reference_profile(h,a,speed,omega,v)
+                if p is None:
                     return None
-            if (not np.isfinite(p).all() or d.min()*d.max()<=0
-                    or v.min() < -1 or v.max()>2):
-                return None
             world = np.einsum('utj,tjk->utk',p,fields[1](t))+fields[0](t)
             cu = make_interp_spline(u,world,k=k,t=us)
             ct = make_interp_spline(t,cu.c.transpose(1,0,2),k=l,t=ts)
             return chart_surface(k,l,us,ts,ct.c.transpose(1,0,2),[]),params[:,[0,2]]
-        # A ruled patch can have a sharp turn of the contact time
-        # along its profile. Spend the extra spans along that axis.
-        if dense and kind=='spline' and dv==1:
-            u,du,ku = nodes(params[:,0],ku,120)
-            v,dv,kv = nodes(params[:,1],kv,8)
+        if signed:
+            # A single branch needs a common time derivative sign along
+            # the trim. A zero or sign change calls for another chart.
+            point,normal = source(params[:,:2])
+            _,rate = body.sample(params[:,2])
+            jac = np.sum(normal*rate[:,:3]+np.cross(point,normal)*rate[:,3:],axis=1)
+            orientation = np.sign(jac[0])
+            if not np.all(orientation*jac>0):
+                return None
+            u,du,ku = nodes(params[:,0],ku)
+            v,dv,kv = nodes(params[:,1],kv,10)
+        elif dense and kind=='spline' and dv==1:
+            # Spend extra spans along a rapidly turning ruled profile.
+            # The inverse trim can extend just outside the sampled
+            # parameter box on a nearly tangent join. Stay within the
+            # original knot domain when giving the projection room.
+            def padded(x, knots):
+                margin = min(.0001,.002*np.ptp(x))
+                return [min(x),max(x),max(knots[0],min(x)-margin),
+                        min(knots[-1],max(x)+margin)]
+            u,du,ku = nodes(padded(params[:,0],ku),ku,120)
+            v,dv,kv = nodes(padded(params[:,1],kv),kv,8)
         else:
             u,du,ku = nodes(params[:,0],ku)
             v,dv,kv = nodes(params[:,1],kv)
         uv = np.stack(np.meshgrid(u,v,indexing='ij'),axis=-1).reshape(-1,2)
         p,n = source(uv)
         m = np.cross(p,n)
-        fit = np.linalg.lstsq(np.c_[np.ones(len(params)),params[:,:2]],params[:,2],rcond=None)[0]
-        t = fit[0]+uv@fit[1:]
-        def speed(twist):
-            return np.sum(n*twist[:, :3]+m*twist[:, 3:],axis=1)
-        for _ in range(10):
-            twist, rate = body.sample(t)
-            delta = speed(twist)/speed(rate)
-            t -= np.clip(delta,-.05,.05)
-            if np.max(np.abs(delta))<1.e-13:
-                break
-        if (not np.isfinite(t).all() or min(t)<-.15 or max(t)>1.15 or
-                np.max(np.abs(delta))>1.e-10):
-            return None
+        if signed:
+            from contact_sections import signed_times
+            t = signed_times(body,n,m,params[:,2],orientation)
+            if t is None:
+                return None
+        else:
+            fit = np.linalg.lstsq(np.c_[np.ones(len(params)),params[:,:2]],params[:,2],rcond=None)[0]
+            t = fit[0]+uv@fit[1:]
+            def speed(twist):
+                return np.sum(n*twist[:, :3]+m*twist[:, 3:],axis=1)
+            for _ in range(10):
+                twist, rate = body.sample(t)
+                delta = speed(twist)/speed(rate)
+                t -= np.clip(delta,-.05,.05)
+                if np.max(np.abs(delta))<1.e-13:
+                    break
+            if (not np.isfinite(t).all() or min(t)<-.15 or max(t)>1.15 or
+                    np.max(np.abs(delta))>1.e-10):
+                return None
         pts = np.einsum('ij,ijk->ik',p,fields[1](t))+fields[0](t)
         cu = make_interp_spline(u,pts.reshape(len(u),len(v),3),k=du,t=ku)
         cv = make_interp_spline(v,cu.c.transpose(1,0,2),k=dv,t=kv)
@@ -429,7 +462,30 @@ def read_supports(filename, sampler=None):
         if key not in src:
             return None
         kind, *data = src[key]
+        if kind=='spline' and name!='Edge':
+            data,params = periodic_net(data,params,starts)
+        if profile is True and name=='Face' and kind=='extrusion':
+            from ruled_chart import extrusion
+            chart = extrusion(data,params,fields,time_scale,dense)
+            if chart is None:
+                return None
+            net, coords = chart
+            return registered_surface(*net), coords, 'generator'
+        if profile=='adaptive':
+            from contact_chart import cap_chart
+            chart = cap_chart(data,params,fields,True,adaptive=True)
+            if chart is None:
+                return None
+            net,coords = chart
+            return chart_surface(*net),coords
         if profile=='oblique':
+            if name=='Face' and kind=='cylinder':
+                from ruled_chart import cylinder
+                chart = cylinder(data,params,fields,time_scale)
+                if chart is None:
+                    return None
+                net,coords = chart
+                return registered_surface(*net),coords,True
             if name!='Face' or kind!='spline':
                 return None
             from contact_chart import oblique, inverse_chart, cap_chart
@@ -441,7 +497,17 @@ def read_supports(filename, sampler=None):
             if chart is None:
                 chart = rotate(data,params,fields,dense,pinches)
             if chart is None:
-                return None
+                signed = implicit(kind,data,params,True,signed=True)
+                if signed is not None:
+                    return signed
+                from contact_folds import folded_chart
+                chart = folded_chart(data,params,fields)
+                if chart is None:
+                    return None
+                net,uv,mapping = chart
+                exchange = registered_surface(*net)
+                support.cap_maps[exchange] = mapping
+                return exchange,uv,'generator'
             net,uv,*mapping = chart
             exchange = chart_surface(*net)
             if mapping:
@@ -455,6 +521,13 @@ def read_supports(filename, sampler=None):
                 return contact(kind, data, params, dense, extra_time=True)
             return implicit(kind,data,params,dense,profile) if name=='Face' and kind=='spline' else None
         if name == 'Face':
+            if kind in ('sphere','torus'):
+                from round_chart import round_chart
+                chart = round_chart(kind,data,params,fields,dense,time_scale,lift_rings,starts)
+                if chart is None:
+                    return None
+                net, coords = chart
+                return registered_surface(*net), coords, True
             return contact(kind, data, params, dense)
         if name != 'Edge':
             index = 0 if name == 'Start' else -1
@@ -468,7 +541,7 @@ def read_supports(filename, sampler=None):
                 return registered_surface(degree,1,knots,np.repeat(v,2),poles,w)
             if kind == 'spline':
                 du, dv, u, v, p, w = data
-                return registered_surface(du, dv, u, v, p @ rotation + origin, w)
+                return registered_surface(du, dv, u, v, p @ rotation + origin, w),params[:,:2]
             o, z, x = data[0]
             axes = gp_Ax3(gp_Pnt(*(o @ rotation + origin)), gp_Dir(*(z @ rotation)),
                           gp_Dir(*(x @ rotation)))
@@ -517,6 +590,16 @@ def read_supports(filename, sampler=None):
         if len(w):
             w = np.repeat(np.array(w)[:, None], len(motion.c), axis=1)
         return registered_surface(degree, motion.k, u, motion.t*time_scale, poles, w), np.c_[coord,t*time_scale]
+    def polar(label,params):
+        from contact_sections import polar_chart
+        _,*data = src['face',int(label[5:-1])]
+        net,uv = polar_chart(data,params,fields)
+        sheet = registered_surface(*net)
+        sheet.SetUPeriodic()
+        return sheet,uv
+    support.polar = polar
+    support.tori = {f'Face({i})' for (category,i),data in src.items()
+                    if category=='face' and data[0]=='torus'}
     support.angular = {f'{prefix}({i})' for (category,i),data in src.items()
                        if category=='face' and data[0] in ('cylinder','cone')
                        for prefix in ('Start','End','Face')}
@@ -525,10 +608,38 @@ def read_supports(filename, sampler=None):
     support.ruled = {f'Face({i})' for (category,i),data in src.items()
                       if category=='face' and data[0]=='spline' and data[2]==1}
     support.original_sizes = {}
+    support.material = src,fields
+    support.time_scale = time_scale
+    support.extrusions = {f'Face({i})' for (category,i),data in src.items()
+                          if category=='face' and data[0]=='extrusion'}
+    support.rulings = {}
+    support.aligned = {}
     support.mappings = {}
     support.cap_maps = {}
     support.spline_contacts = {f'Face({i})' for (category,i),data in src.items()
                                if category=='face' and data[0]=='spline'}
+    def resolve_turn(arc):
+        row = arc[0]
+        if row['kind']=='Crossing':
+            for side in (1,2):
+                a,b = row['source'+str(side)],row['source'+str(3-side)]
+                if a in support.tori and b in support.spline_contacts:
+                    from round_chart import crossing_stations
+                    def data(label):
+                        return src['face',int(label[5:-1])][1:]
+                    try:
+                        with np.errstate(invalid='raise',divide='raise',over='raise'):
+                            return crossing_stations(arc,side,data(a),data(b),fields)
+                    except (ValueError,ArithmeticError,np.linalg.LinAlgError):
+                        return arc
+        return arc
+    support.resolve_turn = resolve_turn
+    support.crease_knots = {}
+    for (category,i),data in src.items():
+        if category=='face' and data[0]=='spline':
+            degree,knots = data[1],data[3]
+            u,m = np.unique(knots,return_counts=True)
+            support.crease_knots[f'Face({i})'] = u[m==degree]
     return support
 
 def rotating_stations(left,right,arc,mappings,cap):
@@ -608,7 +719,7 @@ def surface_derivative(s, x):
     return np.array(p.Coord()), np.array([u.Coord(), v.Coord()]).T
 
 
-def refine(left, right, target=5.e-7, material=None, *, sampler):
+def refine(left, right, target=5.e-7, material=None, *, sampler, extended=False, redistribute=False, wide=False):
     # Common chord parameter, in increasing trace order. Correct each
     # new station simultaneously on both supports. Only take the
     # minimum displacement normal to the local branch.
@@ -648,21 +759,35 @@ def refine(left, right, target=5.e-7, material=None, *, sampler):
             if np.linalg.norm(step)>limit*2:
                 step = np.linalg.lstsq(jac/lengths, err, rcond=.1)[0]
             x = x-step/lengths
-        return nearest if material is not None else (x if k<9 else start)
+        return nearest if extended or material is not None else (x if k<9 else start)
 
+    batch = correction(sampler,a,b,target,smooth,extended or material is not None,correct)
     if material is not None:
         t,q,crossing,_ = material
         if crossing:
             # The interpolants above are Newton seeds only.
-            for j in range(1,len(t)-1):
-                q[j] = correct(q[j],t[j+1]-t[j-1])
+            if len(t)>2:
+                q[1:-1] = batch(q[1:-1],t[2:]-t[:-2])
     best = (np.inf,t,q)
-    for _ in range(20):
+    probes = np.arange(1,8)/8 if redistribute else np.array([.25,.5,.75])
+    if redistribute:
+        scale = np.maximum(np.ptp(q,axis=0),1.e-6)
+    for _ in range(32 if extended else 20):
+        if redistribute:
+            # A short spatial chord can straddle a long inverse turn.
+            # Recompute the product-space lengths after *each* correction
+            # so clustered inserts do not create an artificial cubic spike.
+            sizes = np.linalg.norm(np.diff(q/scale,axis=0),axis=1)
+            if not np.all(sizes>0):
+                break
+            t = np.r_[0,np.cumsum(sizes)]*(left[1][-1]/sum(sizes))
+            if not np.all(np.diff(t)>0):
+                break
         c = make_interp_spline(t, q, k=min(3,len(t)-1))
-        u = t[:-1,None]+np.diff(t)[:,None]*np.array([.25,.5,.75])
+        u = t[:-1,None]+np.diff(t)[:,None]*probes
         loc = c(u.ravel())
         delta = sampler.evaluate(a,loc[:,:2]) - sampler.evaluate(b,loc[:,2:])
-        dist = np.linalg.norm(delta,axis=1).reshape(-1,3)
+        dist = np.linalg.norm(delta,axis=1).reshape(-1,len(probes))
         # A few ulps can break ties between two refinement iterations
         # on a stationary branch. Keep the original OCCT ordering for
         # competing maxima and points very close to the split threshold.
@@ -675,15 +800,15 @@ def refine(left, right, target=5.e-7, material=None, *, sampler):
             maximum = float(dist.max())
         # A cubic projection can run outside a tiny source knot span.
         # Stop a divergent refinement and allow the chart retry.
-        if not np.isfinite(maximum) or maximum > max(.01,1000*best[0]):
+        if not np.isfinite(maximum) or maximum > max(50. if wide else .01,1000*best[0]):
             break
         if maximum < best[0]:
             best = (maximum,t,q)
         ids = np.flatnonzero(dist.max(axis=1)>target)
-        if not len(ids) or len(t)>(2400 if material is not None else 400):
+        if not len(ids) or len(t)>(9000 if wide else 4096 if extended else 2400 if material is not None else 400):
             break
-        extra = u[ids,1]
-        new = np.array([correct(x,r) for x,r in zip(c(extra), np.diff(t)[ids])])
+        extra = u[ids,len(probes)//2]
+        new = batch(c(extra),np.diff(t)[ids])
         t = np.r_[t,extra]
         order = np.argsort(t)
         t = t[order]
@@ -692,7 +817,48 @@ def refine(left, right, target=5.e-7, material=None, *, sampler):
     return (a,t,q[:,:2]), (b,t,q[:,2:])
 
 
-def section_pair(left, right, sampler, target=5.e-7):
+def cap_pair(left, right, arc, maps, sampler, target=5.e-7):
+    """Follow a regular cap branch in its free source coordinate.
+
+    Sampling the common spatial chord can make the source parameter
+    double back. Bisect in material u and recover v at the fixed end
+    time. Every inserted pair must agree on the two exchange supports.
+    """
+    (a,t,x), (b,_,y) = left,right
+    if b not in maps or not arc[0]['source1'].startswith(('Start','End')):
+        return None
+    transform, solve = maps[b][:2]
+    direction = np.sign(x[-1,0]-x[0,0])
+    if not np.all(direction*np.diff(x[:,0]) > 0):
+        return None
+    q = np.c_[x,y]
+    for _ in range(24):
+        u = t[-1]*(q[:,0]-q[0,0])/(q[-1,0]-q[0,0])
+        if len(q)>4096 or not np.all(np.diff(u)>0):
+            return None
+        fit = make_interp_spline(u,q,k=min(len(q)-1,3))
+        probes = u[:-1,None]+np.diff(u)[:,None]*np.arange(1,8)/8
+        xx = fit(probes.ravel())
+        delta = sampler.evaluate(a,xx[:,:2])-sampler.evaluate(b,xx[:,2:])
+        err = np.linalg.norm(delta,axis=1).reshape(-1,7)
+        if not np.isfinite(err).all():
+            return None
+        ids = np.flatnonzero(err.max(1)>target)
+        if not len(ids):
+            return (a,u,q[:,:2]),(b,u,q[:,2:])
+        mid = .5*(q[ids,:2]+q[ids+1,:2])
+        roots = solve(np.c_[mid,np.full(len(ids),float(arc[0]['t1']))])
+        if roots is None:
+            return None
+        extra = np.c_[roots[:,:2],transform(roots)]
+        delta = sampler.evaluate(a,extra[:,:2])-sampler.evaluate(b,extra[:,2:])
+        if not np.all(np.linalg.norm(delta,axis=1)<=target):
+            return None
+        q = np.insert(q,ids+1,extra,axis=0)
+    return None
+
+
+def section_pair(left, right, sampler, target=5.e-7, *, metric=None, boundary=False):
     """Subdivide an intersection in the product of its two parameter planes.
 
     Cubic interpolation across unequal knot spans can double back before
@@ -704,20 +870,30 @@ def section_pair(left, right, sampler, target=5.e-7):
     (a,t,x), (b,_,y) = left,right
     q = np.column_stack((x,y))
     size = np.ptp(q,axis=0)
+    fixed = (size<1.e-6) if boundary else np.zeros(4,dtype=bool)
     scale = np.where(size>1.e-10,size,1.)
+    scale[fixed] = 1.
+    if metric=='native':
+        scale[:] = 1.
 
     def midpoint(l,r):
         x = .5*(l+r)
         n = (r-l)/scale
-        for _ in range(15):
+        frame = basis(n,fixed) if metric else None
+        for _ in range(30 if metric else 15):
             p,ja = surface_derivative(a,x[:2])
             z,jb = surface_derivative(b,x[2:])
             d = z-p
-            if np.linalg.norm(d)<target*.05:
+            if np.linalg.norm(d)<target*(.08 if metric else .05):
                 return x
             jac = np.column_stack((ja,-jb))*scale
             try:
-                dx = np.linalg.solve(np.vstack((jac,n)),np.r_[d,0.])
+                if frame is None:
+                    dx = np.linalg.solve(np.vstack((jac,n)),np.r_[d,0.])
+                else:
+                    if not frame.size or not np.isfinite(jac).all():
+                        return None
+                    dx = frame@np.linalg.lstsq(jac@frame,d,rcond=1.e-9)[0]
             except np.linalg.LinAlgError:
                 return None
             x += scale*dx
@@ -727,7 +903,7 @@ def section_pair(left, right, sampler, target=5.e-7):
 
     for _ in range(30):
         u = np.r_[0,np.cumsum(np.linalg.norm(np.diff(q/scale,axis=0),axis=1))]
-        if len(u)>1500 or not np.all(np.diff(u)>0):
+        if len(u)>(4000 if metric else 1500) or not np.all(np.diff(u)>0):
             return None
         u *= t[-1]/u[-1]
         fit = make_interp_spline(u,q,k=min(len(u)-1,3))
@@ -778,8 +954,7 @@ def bounded_step(uv, jac, delta, bounds):
     return best
 
 
-def prepare(get,wire,traces,dense=False,profile=False,*,starts=()):
-    name = wire[0]['source']
+def wire_parameters(wire,traces):
     rows, args = [], []
     for row in wire:
         side = str(1 + int(row['side']))
@@ -788,15 +963,52 @@ def prepare(get,wire,traces,dense=False,profile=False,*,starts=()):
             samples = samples[::-1]
         rows.append(samples)
         args.extend([[float(q[k+side]) for k in 'uvt'] for q in samples])
-    params = np.array(args)
+    return rows,np.array(args)
+
+
+def polar_groups(todo,errors,traces):
+    """Pair only isolated opposite windings. A contractible circuit stands alone."""
+    by_face = {}
+    for i,wire in todo:
+        if i not in errors:
+            continue
+        _,params = wire_parameters(wire,traces)
+        angle = np.unwrap(params[:,0])
+        winding = (angle[-1]-angle[0])/(2*np.pi)
+        if abs(winding)<1.e-8:
+            yield [(i,wire,params)]
+        elif abs(abs(winding)-1)<1.e-8:
+            by_face.setdefault(wire[0]['source'],[]).append((winding,(i,wire,params)))
+    for group in by_face.values():
+        if len(group)==2 and group[0][0]*group[1][0]<0:
+            yield [row for _,row in group]
+
+
+def polar_retry(get,group,traces):
+    label = group[0][1][0]['source']
+    sheet,uv = get.polar(label,np.vstack([p for _,_,p in group]))
+    results = {}
+    start = 0
+    for i,wire,p in group:
+        part = uv[start:start+len(p)].copy()
+        start += len(p)
+        results[i] = prepare(lambda *_: (sheet,part,True),wire,traces,True,'polar')
+    return results
+
+
+def prepare(get,wire,traces,dense=False,profile=False,*,starts=()):
+    name = wire[0]['source']
+    rows,params = wire_parameters(wire,traces)
     pinches = [int(sum(map(len,rows[:j]))) for j,r in enumerate(wire)
                if len(wire)>1 and r["arc"]==wire[j-1]["arc"]]
     s = get(name,params,dense,profile,pinches,starts)
     if s is None:
+        if profile=='adaptive':
+            raise ValueError('surface residual')
         if name.startswith('Face') and profile!='oblique':
             if not profile:
-                return prepare(get,wire,traces,dense,True)
-            return prepare(get,wire,traces,dense,'oblique')
+                return prepare(get,wire,traces,dense,True,starts=starts)
+            return prepare(get,wire,traces,dense,'oblique',starts=starts)
         raise ValueError('unsupported '+name.split('(')[0])
     explicit_contact = False
     if isinstance(s,tuple):
@@ -820,7 +1032,8 @@ def prepare(get,wire,traces,dense=False,profile=False,*,starts=()):
         start += len(samples)
         for i,(p,(a,b)) in enumerate(zip(pts,uv)):
             error = s.Value(a,b).Distance(gp_Pnt(*p))
-            if (profile=='oblique' or (dense and name.startswith('Face'))) and 1.e-8 < error < 2.e-4:
+            generator = explicit_contact == 'generator'
+            if (profile=='oblique' or generator or (dense and name.startswith('Face'))) and 1.e-8 < error < (1.e-3 if generator else 2.e-4):
                 # At a smooth join each face has its own time root.
                 # Project the common 3D station onto this local chart.
                 origin,du,dv = gp_Pnt(),gp_Vec(),gp_Vec()
@@ -837,7 +1050,7 @@ def prepare(get,wire,traces,dense=False,profile=False,*,starts=()):
                     # in space. Permit a larger parameter correction
                     # only if the physical tangent step stays local.
                     travel = np.linalg.norm(q-[a,b])
-                    if travel>1.e-4 and (profile!='oblique' or travel>1.e-3
+                    if travel>1.e-4 and ((profile!='oblique' and not generator) or travel>1.e-3
                                           or np.linalg.norm(jac@(q-uv[i]))>4*error):
                         break
                     residual = s.Value(*q).Distance(gp_Pnt(*p))
@@ -863,12 +1076,14 @@ def prepare(get,wire,traces,dense=False,profile=False,*,starts=()):
                 raise ValueError('nonfinite surface station')
             worst = max(worst,error)
         if worst > 1.e-6:
-            if name.startswith('Face') and not dense and (worst < 1.e-2 or name in get.ruled):
-                return prepare(get,wire,traces,True,profile)
+            if name.startswith('Face') and not dense and (worst < 1.e-2 or name in get.ruled or name in get.tori):
+                return prepare(get,wire,traces,True,profile,starts=starts)
             if name.startswith('Face') and not profile:
-                return prepare(get,wire,traces,dense,True)
+                return prepare(get,wire,traces,dense,True,starts=starts)
             if name.startswith('Face') and profile is True:
-                return prepare(get,wire,traces,dense,'oblique')
+                return prepare(get,wire,traces,dense,'oblique',starts=starts)
+            if profile=='oblique' and name in get.spline_contacts and worst < .01:
+                return prepare(get,wire,traces,True,'adaptive',starts=starts)
             raise ValueError('surface residual')
         chord = np.linalg.norm(np.diff(pts, axis=0),axis=1)
         if min(chord) < 1.e-9:
@@ -885,11 +1100,14 @@ def pcurve(t, uv):
     return c, Geom2d_BSplineCurve(poles, *knots(c.t), c.k)
 
 
-def panel(wire,curves,lift_tol=1.e-7,*,check_face=True,sampler=None,cache=None):
+def panel(wire,curves,lift_tol=1.e-7,*,check_face=True,sampler=None,cache=None,screen=False):
     # Check connectivity and paired samples even when full geometric
     # validation is deferred to the solid with shared spatial edges.
     builder = BRepBuilderAPI_MakeWire()
     edge_checks = {}
+    ring = []
+    chart = None
+    edges = {}
     for row in wire:
         key = int(row["arc"]),int(row["side"])
         s,t,uv = curves[key]
@@ -897,6 +1115,11 @@ def panel(wire,curves,lift_tol=1.e-7,*,check_face=True,sampler=None,cache=None):
         # traversal only, so the probes and the final lift use the same
         # clamped pcurve even if shell orientation changes later.
         c, pc = pcurve(t,uv)
+        if screen:
+            if chart is None:
+                chart = s
+            screen = chart is s and not s.IsUPeriodic() and not s.IsVPeriodic()
+            ring.append((c,row["reversed"]=="true"))
         probes = (t[:-1,None] + np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
         xy = c(probes)
         xyz = (sampler.evaluate(s,xy) if sampler is not None else
@@ -905,7 +1128,7 @@ def panel(wire,curves,lift_tol=1.e-7,*,check_face=True,sampler=None,cache=None):
             raise ValueError('nonfinite trim sample')
         edge_checks[key] = xyz
         if cache is not None:
-            cache[key] = pc
+            cache[key] = (curves[key],pc,None)
         edge = BRepBuilderAPI_MakeEdge(pc, s)
         if not edge.IsDone():
             raise ValueError('edge construction')
@@ -913,12 +1136,15 @@ def panel(wire,curves,lift_tol=1.e-7,*,check_face=True,sampler=None,cache=None):
         if row["reversed"] == "true":
             use.Reverse()
         builder.Add(use)
+        edges[key] = builder.Edge()
         if not builder.IsDone():
             raise ValueError('wire connectivity')
     w = builder.Wire()
     if not w.Closed():
         raise ValueError('open wire')
-    if not check_face:
+    # Only the initial crossing search on a complete network may
+    # defer this lift. Trial repairs and the final sewing stay strict.
+    if not check_face or (screen and simple_wire(ring)):
         return edge_checks
     face = BRepBuilderAPI_MakeFace(s,w,True).Face()
     if not BRepLib.BuildCurves3d_s(face, lift_tol):
@@ -927,8 +1153,18 @@ def panel(wire,curves,lift_tol=1.e-7,*,check_face=True,sampler=None,cache=None):
         # At a pinch the standard spatial lift can fail the
         # same-parameter check. Rebuild before rejecting the chart.
         if lift_tol>1.e-8:
-            return panel(wire,curves,1.e-8)
-        raise ValueError('invalid panel')
+            return panel(wire,curves,1.e-8,sampler=sampler,cache=cache)
+        raise Crossing(crossing_keys(face,edges))
+    # Retain only fully checked standard lifts. A seam, a tighter cut,
+    # or a replacement pcurve must go through the ordinary shared lift.
+    if cache is not None and lift_tol==1.e-7:
+        for key,edge in edges.items():
+            lift = BRep_Tool.Curve_s(edge,0.,0.)
+            curve,pc,_ = cache[key]
+            if (isinstance(lift,Geom_BSplineCurve) and not lift.IsPeriodic()
+                    and (lift.FirstParameter(),lift.LastParameter())==BRep_Tool.Range_s(edge)
+                    and BRep_Tool.Tolerance_s(edge)<=1.e-6):
+                cache[key] = (curve,pc,lift)
     return edge_checks
 
 def source_cycles(wires,traces,angular=(),edge_periods=None):
@@ -1027,6 +1263,8 @@ def source_panel(get,group,traces):
         if i==0:
             outer = uv
         elif not encloses(outer,uv):
+            if separated(group,curves):
+                return curves,error,True
             raise ValueError('contact rings on different branches')
         x,y = uv.T
         area = np.sum(x[:-1]*y[1:]-x[1:]*y[:-1])
@@ -1036,7 +1274,7 @@ def source_panel(get,group,traces):
             wire.reverse()
             for row in wire:
                 row['reversed'] = str(row['reversed']!='true').lower()
-    return curves,error
+    return curves,error,False
 
 def cut_support(surface,ring,curves):
     # Restrict only at existing knots enclosing the convex hull of all
@@ -1089,6 +1327,124 @@ def crosses_trim(first, last, curves):
         if ((active>1.e-10) & (active<length-1.e-10)).all(1).any():
             return True
     return False
+
+
+def tangent_pinches(prepared, traces, original, curves, sampler, next_id, grouped=()):
+    """Split a tangent trim through a rank-one return on an edge sheet.
+
+    The return has two opposite uses meeting at the singular station.
+    When the generator velocity runs along the source edge it is also
+    tangent to the incident source face. In this case a straight cut
+    across the chart would cross the boundary. Split the tangent edge
+    on both panels and use the existing return vertex on both pieces.
+    """
+    from scipy.optimize import least_squares
+    owners = {}
+    # The adjacent tangent can belong to an outer ring with holes.
+    # Split it before any ring has entered the OCCT edge cache.
+    circuits = [wire for wire,_ in prepared]
+    circuits.extend(wire for rings,_ in grouped for wire in rings)
+    for wire in circuits:
+        for row in wire:
+            owners[int(row['arc']), int(row['side'])] = wire
+    cuts = {}
+    result = []
+    for wire, error in prepared:
+        returns = [j for j,r in enumerate(wire) if r['arc']==wire[j-1]['arc']]
+        if len(wire)<3 or len(returns)!=1 or not wire[0]['source'].startswith('Edge'):
+            result.append((wire,error))
+            continue
+        j = returns[0]
+        ring = wire[j:]+wire[:j]
+        tip = ring[0]
+        arc, side = int(tip['arc']),int(tip['side'])
+        sheet, _, visits = original[arc,side]
+        end = -1 if tip['reversed']=='true' else 0
+        p = visits[end]
+        if (traces[arc][0]['kind']!='Crossing' or
+                not np.array_equal(p,original[arc,1-side][2][end])):
+            result.append((wire,error))
+            continue
+        target, jac = surface_derivative(sheet,p)
+        scale = np.linalg.norm(jac,axis=0)
+        if np.any(scale==0) or np.linalg.norm(np.cross(*jac.T))>1.e-7*np.prod(scale):
+            result.append((wire,error))
+            continue
+        candidates = []
+        for pos,row in enumerate(ring[1:-1],1):
+            i, k = int(row['arc']),int(row['side'])
+            if i in cuts or traces[i][0]['kind']!='Tangent':
+                continue
+            other = owners.get((i,1-k))
+            if not other or not other[0]['source'].startswith('Face'):
+                continue
+            _,_,uv = original[i,k]
+            # Require a unique, interior material bracket on the
+            # incident tangent. Never identify nearby points by XYZ.
+            for n,(a,b) in enumerate(zip(uv,uv[1:]),1):
+                if np.all((p-a)*(p-b)<0):
+                    step = (b-a)*scale
+                    fraction = ((p-a)*scale)@step/(step@step)
+                    if np.linalg.norm((p-a)*scale-fraction*step)<.05*np.linalg.norm(step):
+                        candidates.append((pos,i,k,other,n,fraction))
+        if len(candidates)!=1:
+            result.append((wire,error))
+            continue
+        pos,i,k,other,n,fraction = candidates[0]
+        _,_,uv = original[i,k]
+        face,_,xy = original[i,1-k]
+        l,r = xy[n-1:n+1]
+        root = least_squares(lambda q: surface_derivative(face,q)[0]-target,
+                             l+fraction*(r-l),jac=lambda q: surface_derivative(face,q)[1],
+                             gtol=1.e-13,xtol=1.e-13)
+        if (not root.success or np.linalg.norm(root.fun)>1.e-8 or
+                np.any((root.x-l)*(root.x-r)>0)):
+            result.append((wire,error))
+            continue
+
+        def halves(row):
+            pieces = [row,dict(row,arc=str(next_id))]
+            return pieces[::-1] if row['reversed']=='true' else pieces
+
+        first,last = halves(ring[pos])
+        children = [ring[:pos]+[first],[last]+ring[pos+1:]]
+        neighbor = [q for row in other for q in
+                    (halves(row) if int(row['arc'])==i else [row])]
+        trial = curves.copy()
+        segments = [(np.vstack([uv[:n],p]), np.vstack([xy[:n],root.x])),
+                    (np.vstack([p,uv[n:]]), np.vstack([root.x,xy[n:]]))]
+        try:
+            for index,(x,y) in zip((i,next_id),segments):
+                xyz = sampler.evaluate(sheet,x)
+                chord = np.linalg.norm(np.diff(xyz,axis=0),axis=1)
+                if min(chord)<1.e-9:
+                    raise ValueError('degenerate tangent split')
+                t = np.r_[0.,np.cumsum(chord)]
+                trial[index,k],trial[index,1-k] = refine((sheet,t,x),(face,t,y),sampler=sampler)
+            # Each child carries one use of the returning edge. OCCT
+            # distinguishes their two pcurves by support identity.
+            for child in children:
+                copy = sheet.Copy()
+                for use in child:
+                    key = int(use['arc']),int(use['side'])
+                    _,t,x = trial[key]
+                    trial[key] = copy,t,x
+            checks = {key:x for part in [*children,neighbor]
+                      for key,x in panel(part,trial,sampler=sampler).items()}
+            if any(np.max(np.linalg.norm(checks[a,0]-checks[a,1],axis=1))>1.e-6
+                   for a in (i,next_id,arc)):
+                raise ValueError('inconsistent tangent split')
+        except ValueError:
+            result.append((wire,error))
+            continue
+        curves.update(trial)
+        other[:] = neighbor
+        result.extend((child,error) for child in children)
+        # Record the inherited far end before shortening the old arc.
+        cuts[next_id] = (tip,dict(arc=str(i),reversed='true'))
+        cuts[i] = (dict(arc=str(i),reversed='false'),tip)
+        next_id += 1
+    return result,cuts,next_id
 
 
 def split_pinch(wire, curves, index):
@@ -1167,7 +1523,7 @@ def split_pinch(wire, curves, index):
     return rings,checks,added
 
 
-def join(folder, active, curves, builder, holes, cuts, cache):
+def join(folder, active, curves, builder, holes, cuts, cache, surgery=None):
     # Share topological vertices and edges strictly by solver ID.
     # eps is the exchange tolerance in mm, never a weld radius.
     vertices = {}
@@ -1181,6 +1537,15 @@ def join(folder, active, curves, builder, holes, cuts, cache):
                 builder.MakeVertex(vertex,gp_Pnt(*(float(r[k]) for k in 'xyz')),eps)
                 vertices[i] = vertex
             ends[int(r['arc']), r['last']=='true'] = i
+    if surgery and surgery.ends:
+        base = max(vertices)+1
+        for j,xyz in enumerate(surgery.points):
+            vertex = TopoDS_Vertex()
+            builder.MakeVertex(vertex,gp_Pnt(*xyz),eps)
+            vertices[base+j] = vertex
+        # Read both old endpoints before assigning any new incidences.
+        ends.update({(arc,bool(k)):ends[p] if isinstance(p,tuple) else base+p
+                     for arc,pair in surgery.ends.items() for k,p in enumerate(pair)})
     for index,rows in cuts.items():
         for last,r in enumerate(rows):
             ends[index,bool(last)] = ends[int(r['arc']),r['reversed']=='true']
@@ -1221,25 +1586,49 @@ def join(folder, active, curves, builder, holes, cuts, cache):
             active[i].reverse()
             for r in active[i]:
                 r['reversed'] = str(r['reversed']!='true').lower()
+    # OCCT selects one of the two seam pcurves by edge orientation
+    # *inside the forward face*. Normalize an annulus before binding
+    # the pcurves, independently of the orientation in the shell.
+    reverse_chart = set()
+    for arc,pairs in owners.items():
+        if len(pairs)!=2 or pairs[0][0]!=pairs[1][0] or arc not in cuts:
+            continue
+        index,r = pairs[0]
+        if not curves[arc,int(r['side'])][0].IsUPeriodic():
+            continue
+        xy = ring_coordinates(active[index],curves)
+        x,y = (xy-xy[0]).T
+        if np.sum(x[:-1]*y[1:]-x[1:]*y[:-1])<0:
+            reverse_chart.add(index)
     edges = {}
     for i,pairs in owners.items():
         edge = TopoDS_Edge()
         builder.MakeEdge(edge)
         returning = len(pairs) == 2 and pairs[0][0] == pairs[1][0]
         branches = {}
-        for _,row in pairs:
-            s,t,uv = curves[i,int(row['side'])]
-            pc = cache.get((i,int(row['side'])))
-            if pc is None:
+        saved = None
+        for index,(_,row) in enumerate(pairs):
+            key = i,int(row['side'])
+            s,t,uv = curves[key]
+            hit = cache.get(key)
+            if hit is None or hit[0] is not curves[key]:
                 _, pc = pcurve(t,uv)
+            else:
+                _,pc,lift = hit
+                # OCCT lifts from the first support. Never substitute
+                # the partner's curve, even on a very close seam.
+                if index==0 and not returning and i not in cuts:
+                    saved = lift
             if returning:
-                branches[row['reversed']=='true'] = pc
+                branches[(row['reversed']=='true') ^ (pairs[0][0] in reverse_chart)] = pc
             else:
                 builder.UpdateEdge(edge,pc,s,TopLoc_Location(),eps)
         if returning:
             # A single swept edge can return at a different time on
             # its own sheet. Preserve its two parameter curves.
             builder.UpdateEdge(edge,branches[False],branches[True],s,TopLoc_Location(),eps)
+        if saved is not None and (saved.FirstParameter(),saved.LastParameter())==(t[0],t[-1]):
+            builder.UpdateEdge(edge,saved,eps)
         builder.Range(edge,t[0],t[-1])
         for k, orientation in enumerate([TopAbs_FORWARD,TopAbs_REVERSED]):
             vertex = vertices[ends[i,bool(k)]]
@@ -1269,27 +1658,29 @@ def join(folder, active, curves, builder, holes, cuts, cache):
             nb[i].append(j)
             nb[j].append(i)
     faces = {}
-    def make_wire(wire):
+    def make_wire(wire,reverse):
         w = TopoDS_Wire()
         builder.MakeWire(w)
-        for row in wire:
+        for row in (reversed(wire) if reverse else wire):
             n = int(row['arc'])
             s,_,_ = curves[n,int(row['side'])]
-            builder.Add(w,edges[n].Reversed() if row['reversed']=='true' else edges[n])
+            builder.Add(w,edges[n].Reversed() if (row['reversed']=='true') ^ reverse else edges[n])
         w.Closed(True)
         return w
     inner = {i for group in holes.values() for i in group}
     for i,wire in enumerate(active):
         if i in inner:
             continue
-        row = wire[-1]
+        # Only a non-seam edge identifies the orientation unambiguously.
+        row = next((r for r in reversed(wire)
+                    if sum(j==i for j,_ in owners[int(r['arc'])])==1),wire[-1])
         n = int(row['arc'])
         s,_,_ = curves[n,int(row['side'])]
         # MakeFace normalizes the outer wire before holes are
         # added. Construct all rings in the common UV orientation,
         # then apply the shell orientation to the complete face.
         def ring(index):
-            w = make_wire(active[index])
+            w = make_wire(active[index],i in reverse_chart)
             if i in holes and flips[i]:
                 w.Reverse()
             return w
@@ -1347,6 +1738,140 @@ def report_crossings(faces, edges, active):
                       'between arcs',arc(a),arc(b),file=sys.stderr,flush=True)
 
 
+def repair_crossings(prepared, curves, original, traces, sampler, cache, *, screen=False):
+    """Retry a reported crossing on both sides before publishing either lift."""
+    owners = {}
+    ready = {}
+    failures = []
+    for wire,_ in prepared:
+        for r in wire:
+            owners[int(r['arc']),int(r['side'])] = wire
+        if len(wire)>1 and any(r['arc']==wire[j-1]['arc'] for j,r in enumerate(wire)):
+            continue
+        try:
+            ready[id(wire)] = panel(wire,curves,sampler=sampler,cache=cache,screen=screen)
+        except Crossing as exc:
+            failures.append((wire,exc.keys))
+        except ValueError:
+            pass
+    for wire,keys in failures:
+        if id(wire) in ready:
+            continue
+        for arc,side in keys:
+            other = owners.get((arc,1-side))
+            if not other or other is wire or (arc,side) not in original:
+                continue
+            if (arc,1-side) not in original:
+                continue
+            left,right = original[arc,0],original[arc,1]
+            if left[0]!=curves[arc,0][0] or right[0]!=curves[arc,1][0]:
+                continue
+            boundary = traces[arc][0]['kind']=='Boundary'
+            metrics = ['scaled','native','centripetal']
+            if traces[arc][0]['kind']=='Crossing':
+                metrics.append('chart')
+            for metric in metrics:
+                if metric=='chart':
+                    from paired_section import paired_section
+                    pair = paired_section(left,right,sampler,surface_derivative)
+                elif metric=='centripetal':
+                    # Uneven chord lengths can cause a loop even when
+                    # every sampled point of both lifts agrees.
+                    a,t,x = left
+                    b,_,y = right
+                    q = np.r_[0.,np.cumsum(np.sqrt(np.diff(t)))]
+                    q *= t[-1]/q[-1]
+                    if not np.all(np.diff(q)>0):
+                        continue
+                    pair = refine((a,q,x),(b,q,y),sampler=sampler,extended=True)
+                else:
+                    pair = section_pair(left,right,sampler,7.e-7,metric=metric,boundary=boundary)
+                if pair is None:
+                    continue
+                trial = curves | {(arc,0):pair[0],(arc,1):pair[1]}
+                pending = {}
+                try:
+                    first = panel(wire,trial,sampler=sampler,cache=pending)
+                    pinched = len(other)>1 and any(r['arc']==other[j-1]['arc'] for j,r in enumerate(other))
+                    if pinched:
+                        # The neighbouring wire must remain splittable.
+                        # The committed cut IDs are assigned later.
+                        split = split_pinch(other,trial.copy(),max(i for i,_ in curves)+1)
+                        if split is None:
+                            continue
+                        second = split[1]
+                    else:
+                        second = panel(other,trial,sampler=sampler,cache=pending)
+                except ValueError:
+                    continue
+                gap = first[arc,side]-second[arc,1-side]
+                if not np.all(np.linalg.norm(gap,axis=1)<=1.e-6):
+                    continue
+                curves[arc,0],curves[arc,1] = pair
+                cache.update(pending)
+                ready[id(wire)] = first
+                if not pinched:
+                    ready[id(other)] = second
+                break
+            if id(wire) in ready:
+                break
+    return ready,failures
+
+
+def distinct_stations(arc):
+    """Coalesce duplicate interior samples on both visits in solver order.
+
+    Preserve the two vertices, material jumps and tangent reversals even
+    if their images agree. A pinch needs both of its inverse branches.
+    """
+    if len(arc) <= 2:
+        return arc
+    xyz = np.array([[float(q[k]) for k in 'xyz'] for q in arc])
+    if np.all(np.linalg.norm(np.diff(xyz, axis=0), axis=1) >= 1.e-9):
+        return arc
+
+    def duplicate(a, b):
+        return (np.linalg.norm(xyz[a]-xyz[b]) < 1.e-9 and
+                all(abs(float(arc[a][k])-float(arc[b][k])) < 1.e-9
+                    for k in ('u1','v1','t1','u2','v2','t2')) and
+                sum((float(arc[a][k])-float(arc[b][k]))**2
+                    for k in ('tx','ty','tz')) < 1.e-8)
+
+    def redundant_tip(a, b, c):
+        # Junction clipping may leave the next station within the 3D
+        # resolution of the vertex. Near a slow image the two inverse
+        # lifts can still have a measurable displacement. Only remove
+        # a station inside the same short initial material interval,
+        # with the same direction and no visit change or wrap.
+        if (arc[a].get('kind')!='Crossing' or np.linalg.norm(xyz[a]-xyz[b])>=1.e-9
+                or np.dot(xyz[b]-xyz[a],xyz[c]-xyz[a])<=0.
+                or sum((float(arc[a][k])-float(arc[b][k]))**2
+                       for k in ('tx','ty','tz'))>=1.e-8):
+            return False
+        keys = ('u1','v1','t1','u2','v2','t2')
+        x,y,z = np.array([[float(arc[i][k]) for k in keys] for i in (a,b,c)])
+        d,v = y-x,z-x
+        if np.max(abs(d))>1.e-8 or np.max(abs(d[[2,5]]))>=1.e-9:
+            return False
+        # Use one affine coordinate in the product chart. Independent
+        # projection could pair different visits at a self contact.
+        length2 = v@v
+        advance = d@v
+        return (0.<advance<1.e-4*length2
+                and np.max(abs(d-(advance/length2)*v))<1.e-9)
+
+    kept = [0]
+    for i in range(1, len(arc)-1):
+        if ((len(kept)==1 and redundant_tip(0,i,i+1)) or
+                (i==len(arc)-2 and redundant_tip(-1,i,kept[-1]))):
+            continue
+        if not duplicate(kept[-1], i):
+            kept.append(i)
+    if len(kept)>1 and duplicate(kept[-1], -1):
+        kept.pop()
+    return [arc[i] for i in [*kept, -1]]
+
+
 def main(folder, csv_path, dest=None, *, require_solid=False):
     start = perf_counter()
     sampler = TrimSampler()
@@ -1362,42 +1887,68 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     with open(csv_path) as f:
         for r in csv.DictReader(f):
             traces[int(r['arc'])].append(r)
+    for i, arc in traces.items():
+        traces[i] = get.resolve_turn(distinct_stations(arc))
     builder = BRep_Builder()
     ok, rejected = Counter(), Counter()
     active = []
     checks = {}
     gap = 0.
     curves, prepared = {}, []
-    groups,pending = source_cycles(wires,traces,get.angular,get.edge_periods)
+    from fold_panels import install,merge,projected_pairs,reverses,resample
+    incidence = defaultdict(set)
+    with open(folder/'vertices.csv') as f:
+        for row in csv.DictReader(f):
+            incidence[row['vertex']].add((int(row['arc']),row['last']=='true'))
+    get.two_way = {frozenset(v) for v in incidence.values() if len(v)==2}
+    accepted = {}
+    edits,regions,projected,charts = install(wires,traces,get,sampler,sys.modules[__name__],
+                                             accepted=accepted)
+    groups,pending = source_cycles({i:w for i,w in wires.items() if i not in edits},
+                                   traces,get.angular,get.edge_periods)
     holes = {}
     grouped = []
+    separate = []
     for group in groups:
         rings = [wires[i] for i in group]
         try:
-            sub,error = source_panel(get,rings,traces)
+            sub,error,disjoint = source_panel(get,rings,traces)
         except ValueError as exc:
             rejected[str(exc)] += len(group)
         else:
             curves.update(sub)
-            grouped.append((rings,error))
+            (separate if disjoint else grouped).append((rings,error))
         pending.difference_update(group)
     rejected['unpaired cycles'] += len(pending)
     # Keep the main thread busy with ordinary supports while the
     # workers solve contact charts. Commit results in wire order so
     # STEP lifts and cut IDs do not depend on completion order.
-    skip = pending.union(*groups)
+    skip = pending.union(edits,*groups)
     todo = [(i,wire) for i,wire in wires.items() if i not in skip]
     with ThreadPoolExecutor(max_workers=min(4,os.cpu_count() or 1)) as pool:
         tasks = {i:pool.submit(prepare,get,wire,traces) for i,wire in todo
-                 if wire[0]['source'] in get.spline_contacts}
-        ready = {}
+                 if i not in accepted and wire[0]['source'] in get.spline_contacts}
+        ready = {i:accepted[i] for i,_ in todo if i in accepted}
+        accepted.clear()
+        retry_tori = {}
         for i,wire in todo:
-            if i not in tasks:
+            if i not in tasks and i not in ready:
                 try:
                     ready[i] = prepare(get,wire,traces)
                 except ValueError as exc:
-                    rejected[str(exc)] += 1
+                    if wire[0]['source'] in get.tori:
+                        retry_tori[i] = exc
+                    else:
+                        rejected[str(exc)] += 1
+        for group in polar_groups(todo,retry_tori,traces):
+            try:
+                ready.update(polar_retry(get,group,traces))
+            except ValueError:
+                pass
         for i,wire in todo:
+            if i in retry_tori and i not in ready:
+                exc = retry_tori[i]
+                rejected[str(exc)] += 1
             if i in tasks:
                 try:
                     ready[i] = tasks[i].result()
@@ -1407,13 +1958,30 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
                 sub,error = ready.pop(i)
                 prepared.append((wire,error))
                 curves.update(sub)
+    prepared.extend(regions)
+    curves.update(projected)
     supports_done = perf_counter()
     original = curves.copy()
+    def within_tolerance(left,right):
+        a,t,x = left
+        b,_,y = right
+        probe = (t[:-1,None]+np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
+        fit = make_interp_spline(t,np.c_[x,y],k=min(3,len(t)-1))
+        u,v = fit(probe).reshape(-1,2,2).transpose(1,0,2)
+        delta = sampler.evaluate(a,u)-sampler.evaluate(b,v)
+        return np.all(np.linalg.norm(delta,axis=1)<=1.e-6)
+
     def pair(i):
         if (i,0) in curves and (i,1) in curves:
             left, right = original[i,0],original[i,1]
             arc = traces[i]
             first = arc[0]
+            if left[0] in get.rulings or right[0] in get.rulings:
+                import ruling_contact
+                result = ruling_contact.pair(left,right,arc,get,sampler,sys.modules[__name__],within_tolerance)
+                if result is not None:
+                    curves[i,0],curves[i,1] = result
+                    return
             if (first['kind']=='Crossing' and first['source1'].startswith(('Edge','Face'))
                     and first['source1']==first['source2']):
                 # Chord distance is quadratic in either source parameter
@@ -1445,6 +2013,10 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
         if arc[0]['kind']=='Cap':
             if b not in get.cap_maps:
                 return
+            candidate = cap_pair(left,right,arc,get.cap_maps,sampler)
+            if candidate is not None and within_tolerance(*candidate):
+                curves[i,0],curves[i,1] = candidate
+                return
             material = material_stations(left,right,arc,get.cap_maps)
             if material is None:
                 return
@@ -1464,15 +2036,9 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
         if within_tolerance(*candidate):
             curves[i,0],curves[i,1] = candidate
 
-    def within_tolerance(left,right):
-        a,t,x = left
-        b,_,y = right
-        probe = (t[:-1,None]+np.diff(t)[:,None]*np.arange(1,8)/8).ravel()
-        fit = make_interp_spline(t,np.c_[x,y],k=min(3,len(t)-1))
-        u,v = fit(probe).reshape(-1,2,2).transpose(1,0,2)
-        delta = sampler.evaluate(a,u)-sampler.evaluate(b,v)
-        return np.all(np.linalg.norm(delta,axis=1)<=1.e-6)
-
+    # Rebuilding a chart replaces its curve tuples. Do not repeat
+    # seven probes per interval for pairs that have not changed.
+    tested = {}
     def failed_pairs(kinds):
         # Use the same seven samples as panel(), including intervals
         # between the stations that were supplied by the tracer.
@@ -1480,7 +2046,11 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
         for i,side in curves:
             if side or (i,1) not in curves or traces[i][0]['kind'] not in kinds:
                 continue
-            if not within_tolerance(curves[i,0],curves[i,1]):
+            left,right = curves[i,0],curves[i,1]
+            old = tested.get(i)
+            if old is None or old[0] is not left or old[1] is not right:
+                tested[i] = left,right,within_tolerance(left,right)
+            if not tested[i][2]:
                 failed.add(i)
         return failed
 
@@ -1493,6 +2063,8 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
             if not ids:
                 continue
             name = wire[0]['source']
+            if int(wire[0]['wire']) in edits:
+                continue
             if time_retry:
                 if not name.startswith('Face') or name not in get.angular:
                     continue
@@ -1526,6 +2098,14 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     caps = failed_pairs({'Cap'})
     for i in caps:
         retry(i)
+    # Keep the original supports when only the common cubic is
+    # underresolved. Compare the best local projection at every
+    # inserted station before changing either graph.
+    for i in sorted(failed_pairs({'Boundary','Smooth','Tangent','Cap'})):
+        left,right = original[i,0],original[i,1]
+        candidate = refine(left,right,sampler=sampler,extended=True)
+        if within_tolerance(*candidate):
+            curves[i,0],curves[i,1] = candidate
     rebuild(failed_pairs({'Smooth','Tangent'}) |
             {i for i in caps if not within_tolerance(curves[i,0],curves[i,1])}, False)
     failed = failed_pairs({'Smooth','Tangent','Crossing'})
@@ -1548,18 +2128,92 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
             if np.any(np.diff(q)<=0):
                 continue
             candidate = refine((a,q,x),(b,q,y),sampler=sampler)
+        if not within_tolerance(*candidate) and traces[i][0]['kind']=='Crossing':
+            candidate = refine(left,right,sampler=sampler,extended=True)
+            if not within_tolerance(*candidate):
+                candidate = refine(left,right,sampler=sampler,extended=True,redistribute=True)
         if within_tolerance(*candidate):
             curves[i,0],curves[i,1] = candidate
-    # The diagnostic mode isolates invalid panels for an incomplete
-    # network. A complete network is checked with the actual shared
-    # lifts in assemble(). Pinch candidates always need local validation
-    # during the recursive search because that decides which cuts to use.
+    for i in sorted(failed_pairs({'Fold','Smooth','Cap','Crossing'})):
+        left,right = original[i,0],original[i,1]
+        if left[0] not in charts and right[0] not in charts:
+            continue
+        candidate = refine(left,right,sampler=sampler,extended=True)
+        if within_tolerance(*candidate):
+            curves[i,0],curves[i,1] = candidate
+            continue
+        for candidate in projected_pairs(left,right,traces[i],{**get.mappings,**charts},
+                                         sampler,sys.modules[__name__]):
+            if within_tolerance(*candidate):
+                curves[i,0],curves[i,1] = candidate
+                break
+    # A spatially accurate pair can still loop on one projected
+    # sheet. Re-space corrections in the product of both UV planes.
+    tested.clear()
+    for i,k in projected:
+        if (i,1-k) not in curves or traces[i][0]['kind']!='Crossing':
+            continue
+        if reverses(curves[i,k]):
+            pair0 = original[i,0],original[i,1]
+            candidate = refine(*pair0,sampler=sampler,extended=True,redistribute=True)
+            if not any(map(reverses,candidate)) and within_tolerance(*candidate):
+                curves[i,0],curves[i,1] = candidate
+                continue
+            for candidate in resample(pair0,traces[i],k,get,charts,sys.modules[__name__],sampler):
+                if not any(map(reverses,candidate)) and within_tolerance(*candidate):
+                    curves[i,0],curves[i,1] = candidate
+                    break
+    # A folded chart may leave a large gap between accurate stations.
+    # Use constant-coordinate planes on a monotone crossing. At a
+    # rank loss solve in both charts together, across the paired chord.
+    from paired_section import paired_section
+    for i in sorted(failed_pairs({'Fold','Smooth','Crossing'})):
+        left,right = original[i,0],original[i,1]
+        kind = traces[i][0]['kind']
+        if kind=='Smooth' and (left[0] in get.rulings or right[0] in get.rulings):
+            import ruling_contact
+            try:
+                (left,right),_ = ruling_contact.smooth(
+                    (left,right),traces[i],int(left[0] not in get.rulings),
+                    get,sampler,sys.modules[__name__])
+            except (ValueError,ArithmeticError,np.linalg.LinAlgError):
+                continue
+        for axis in (range(4) if kind=='Crossing' else (4,)):
+            candidate = paired_section(left,right,sampler,surface_derivative,axis)
+            if candidate is not None and within_tolerance(*candidate):
+                curves[i,0],curves[i,1] = candidate
+                break
+    # Try crossing repairs even for a complete network. If a local
+    # lift fails, only a complete network can defer the final decision
+    # to assemble() using its shared spatial edge.
     check_faces = (not complete or any(rejected.values())
                    or len(curves) != 2*len(traces))
+    for rings,error in separate:
+        if separated(rings,curves):
+            prepared.extend((wire,error) for wire in rings)
+        else:
+            rejected['contact rings on different branches'] += len(rings)
     cache = {}
     def check_panel(wire):
+        from ruling_contact import verify
+        verify(wire,curves,get.rulings)
+        if id(wire) in ready:
+            return ready[id(wire)]
         return panel(wire,curves,check_face=check_faces,sampler=sampler,cache=cache)
 
+    prepared,cuts,next_id = tangent_pinches(
+        prepared,traces,original,curves,sampler,max(traces)+1,grouped)
+    prepared,next_id = annuli(prepared,curves,cuts,next_id,panel)
+    ready,failures = repair_crossings(prepared,curves,original,traces,sampler,cache,
+                                      screen=not check_faces)
+    from branch_surgery import attempt
+    surgery,next_id = attempt(prepared,failures,ready,curves,original,traces,get,sampler,
+                              cache,cuts,next_id,sys.modules[__name__])
+    for plan in edits.values():
+        merge(surgery,plan)
+    from transverse_contact import split_creases
+    next_id = split_creases(prepared,curves,original,traces,get.aligned,sampler,
+                            sys.modules[__name__],surgery,ready,cache,next_id,within_tolerance)
     for rings,error in grouped:
         try:
             paired = {k:v for ring in rings for k,v in check_panel(ring).items()}
@@ -1581,8 +2235,6 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
         if s in get.original_sizes:
             return get.original_sizes[s]
         return s.NbUPoles()*s.NbVPoles() if hasattr(s,'NbUPoles') else 0
-    cuts = {}
-    next_id = max(traces)+1
     for wire,error in sorted(prepared,key=complexity,reverse=True):
         name = wire[0]['source']
         # A returning coedge can close in space even though the
@@ -1617,11 +2269,16 @@ def main(folder, csv_path, dest=None, *, require_solid=False):
     if not active or max(gaps.values(),default=0.)>1.e-6:
         raise ValueError("no panels or unresolved shared trim")
     trims_done = perf_counter()
-    part, faces, edges = join(folder,active,curves,builder,holes,cuts,cache)
+    part, faces, edges = join(folder,active,curves,builder,holes,cuts,cache,surgery)
+    from trim_bounds import limit_extensions
+    limit_extensions(part)
+    for i,face in faces.items():
+        if id(active[i]) in surgery.children and not BRepCheck_Analyzer(face).IsValid():
+            raise ValueError("invalid face after branch surgery")
     expected_wires = Counter(len(holes.get(i,[]))+1 for i in holes)
     expected_wires[1] += sum(ok.values())-len(holes)
     expected = Counter(Counter(int(r["arc"]) for w in active for r in w).values())
-    complete = complete and not any(rejected.values()) and set(gaps)==set(traces)|set(cuts)
+    complete = complete and not any(rejected.values()) and set(gaps)==set(traces)|set(cuts)|set(surgery.ends)
     if complete and expected != Counter({2:len(gaps)}):
         raise ValueError('nonmanifold swept shell')
     try:

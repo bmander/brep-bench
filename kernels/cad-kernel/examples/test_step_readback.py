@@ -1,44 +1,16 @@
 """Check both sides of the concurrent STEP export and validation."""
 from collections import Counter
 from pathlib import Path
-from time import perf_counter
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
-from OCP.IFSelect import IFSelect_RetDone
-from OCP.STEPControl import STEPControl_Reader
 
 import step_export as step
 from sweep_solid import solid_structure, topology_counts
+from step_export import validate
 from trim_panels import finish
-
-
-def validate(dest, faces, wires, uses, structure):
-    """Import the exported file independently of the in-memory assembly."""
-    start = perf_counter()
-    reader = STEPControl_Reader()
-    if reader.ReadFile(str(dest)) != IFSelect_RetDone:
-        raise ValueError("STEP import failed")
-    parsed = perf_counter()
-    if not reader.TransferRoots():
-        raise ValueError("STEP import failed")
-    result = reader.OneShape()
-    transferred = perf_counter()
-    found, incidence = topology_counts(result)
-    if found != wires:
-        raise ValueError("STEP readback changed the wire count per face")
-    valid = BRepCheck_Analyzer(result, theIsParallel=True).IsValid()
-    print('faces after STEP import', sum(found.values()), 'valid', valid,
-          'wires per face', found, 'edge uses', incidence)
-    if solid_structure(result) != structure:
-        raise ValueError("STEP readback changed solid or cavity count")
-    if sum(found.values()) != faces or not valid or incidence != uses:
-        raise ValueError("STEP readback changed panel count, validity or incidence")
-    print(f'STEP parse {parsed-start:.3f}s, reconstruction {transferred-parsed:.3f}s, '
-          f'validation {perf_counter()-transferred:.3f}s', flush=True)
 
 
 class StepReadback(unittest.TestCase):
@@ -49,6 +21,18 @@ class StepReadback(unittest.TestCase):
         self.box = BRepPrimAPI_MakeBox(1., 2., 3.).Shape()
         self.wires = Counter({1: 6})
         self.uses = Counter({2: 12})
+
+    def test_batched_writer_keeps_exact_records_and_forward_references(self):
+        writer = step.STEPControl_Writer()
+        self.assertEqual(writer.Transfer(self.box, step.STEPControl_AsIs), step.IFSelect_RetDone)
+        self.assertEqual(writer.Write(str(self.dest)), step.IFSelect_RetDone)
+        expected = self.dest.read_bytes()
+        model = writer.Model()
+        for size in (11, model.NbEntities(), model.NbEntities()+1):
+            with self.subTest(batch=size):
+                step._write_batches(model, self.dest, size)
+                self.assertEqual(self.dest.read_bytes(), expected)
+        validate(self.dest, 6, self.wires, self.uses, [1])
 
     def test_native_sweep_needs_no_writer(self):
         with patch.object(step, 'export_solid') as export, patch.object(step, 'write_step') as write:
