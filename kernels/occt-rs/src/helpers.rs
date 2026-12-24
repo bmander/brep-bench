@@ -634,3 +634,19 @@ pub fn thicken_both_sides(sheet: &Shape, below: f64, above: f64) -> Result<Shape
     }
     Ok(maker.shape().clone())
 }
+
+/// A sheet thickened by `distance` along its normals (against them when negative) with the kernel's simple
+/// thickening: its faces moved by their offset surfaces, walls ruled between the boundaries. Only a sheet
+/// whose faces meet tangent (no crease to join) and whose offsets keep their shape.
+pub fn thicken(sheet: &Shape, distance: f64) -> Result<Shape, Refusal> {
+    let mut maker = MakeThickSolid::new();
+    maker.make_thick_solid_by_simple(sheet, distance);
+    if !maker.is_done() {
+        return Err(format!("MakeThickSolid declined to thicken the sheet by {distance}").into());
+    }
+    let solid = maker.shape().clone();
+    match occt_gprop::volume_properties(&solid, false, false) {
+        Ok(vp) if vp.mass() < 0.0 => Ok(solid.reversed()),
+        _ => Ok(solid),
+    }
+}
