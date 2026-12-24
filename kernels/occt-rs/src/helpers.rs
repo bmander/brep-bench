@@ -589,3 +589,57 @@ pub fn box_sides(
     }
     pts.into_iter().map(|p| face_through(solid, p)).collect()
 }
+
+/// The faces given, as one shape (a compound), for a feature's From or Until.
+pub fn faces_compound(faces: &[Face]) -> Result<Shape, Refusal> {
+    let b = occt_topo::Builder;
+    let c = b.make_compound();
+    for f in faces {
+        b.add(c.as_shape(), f.as_shape())?;
+    }
+    Ok(c.into_shape())
+}
+
+/// What the prism feature gave, or why it gave nothing.
+fn feature_result(mp: &occt_feat::MakePrism) -> Result<Shape, Refusal> {
+    if mp.is_done() {
+        Ok(mp.shape().clone())
+    } else {
+        Err(Refusal(format!(
+            "prism feature not done ({:?} / {:?})",
+            mp.current_status_error(),
+            mp.prism_status()
+        )))
+    }
+}
+
+/// BRepFeat_MakePrism: `profile` (on `sketch`, a face of `base`, if any) extruded along `dir` up to `until`, fused
+/// with `base` (`fuse`) or cut from it.
+pub fn prism_up_to(
+    base: &Shape,
+    profile: &Face,
+    sketch: Option<&Face>,
+    dir: Dir,
+    fuse: bool,
+    until: &Shape,
+) -> Result<Shape, Refusal> {
+    let mut mp = occt_feat::MakePrism::new(base, profile.as_shape(), sketch, &dir, fuse as i32, false);
+    mp.perform_until(until)?;
+    feature_result(&mp)
+}
+
+/// BRepFeat_MakePrism: `profile` extruded along `dir` from `from` up to `until`, fused with `base` (`fuse`) or cut
+/// from it.
+pub fn prism_from_to(
+    base: &Shape,
+    profile: &Face,
+    sketch: Option<&Face>,
+    dir: Dir,
+    fuse: bool,
+    from: &Shape,
+    until: &Shape,
+) -> Result<Shape, Refusal> {
+    let mut mp = occt_feat::MakePrism::new(base, profile.as_shape(), sketch, &dir, fuse as i32, false);
+    mp.perform_from_until(from, until)?;
+    feature_result(&mp)
+}

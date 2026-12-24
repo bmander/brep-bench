@@ -1,4 +1,6 @@
-use crate::helpers::{cylinder, fuse, revolve};
+//! A closed hollow dome, and a post on its cavity's floor extruded up to the inside of the dome.
+
+use crate::helpers::{circle_face, face_through, prism_up_to, revolve};
 use crate::Refusal;
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
 use occt_geom::{Circle, Curve, HCurve, HSurface, Plane, Surface};
@@ -53,11 +55,11 @@ pub fn build() -> Result<Shape, Refusal> {
         dome = dome.reversed();
     }
 
-    // Post extends from inside the plate (z = -1) to inside the dome wall (z = 19).
-    let post = cylinder(
-        Ax2::from_pnt_dir(Pnt::new(0.0, 0.0, -1.0), gp::DZ),
-        POST,
-        20.0,
-    )?;
-    fuse(&dome, &post)
+    // The post: a prism feature (BRepFeat_MakePrism) of the disk on the cavity's floor, up to the inside of
+    // the dome.
+    let floor_point = Pnt::new(0.0, 0.0, 0.0);
+    let floor = face_through(&dome, Pnt::new(0.5 * INNER, 0.0, 0.0))?;
+    let inside = face_through(&dome, Pnt::new(0.0, 0.0, INNER))?;
+    let disk = circle_face(Ax2::from_pnt_dir(floor_point, gp::DZ), POST)?;
+    prism_up_to(&dome, &disk, Some(&floor), gp::DZ, true, inside.as_shape())
 }

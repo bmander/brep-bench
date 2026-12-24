@@ -1,9 +1,9 @@
 //! A vent drilled aslant from the top of a block into a sealed ball-shaped void, and no further.
 //!
-//! The hole starts at the void's center (inside the ball, so its start face is in empty space)
-//! and runs out past the top: the cut opens the void without touching its far side.
+//! A prism feature (BRepFeat_MakePrism) cut from the block's top face until the void's sphere, the disk of the
+//! vent drawn on the plane square to its axis through the void's center.
 
-use crate::helpers::{box_corners, cut, cylinder, sphere};
+use crate::helpers::{box_corners, circle_face, cut, face_through, prism_from_to, sphere};
 use crate::Refusal;
 use occt_gp::{Ax2, Dir, Pnt};
 use occt_topo::Shape;
@@ -15,11 +15,12 @@ const LEAN_DEG: f64 = 30.0;
 
 pub fn build() -> Result<Shape, Refusal> {
     let block = box_corners(Pnt::new(-HALF, -HALF, -HALF), Pnt::new(HALF, HALF, HALF))?;
-    let hollow = cut(&block, &sphere(Pnt::new(0.0, 0.0, 0.0), VOID)?)?;
+    let center = Pnt::new(0.0, 0.0, 0.0);
+    let hollow = cut(&block, &sphere(center, VOID)?)?;
     let (s, c) = LEAN_DEG.to_radians().sin_cos();
     let axis = Dir::new(s, 0.0, c)?;
-    // Long enough for the whole rim of its far end to clear the top face.
-    let length = (HALF + VENT * s) / c + VENT;
-    let vent = cylinder(Ax2::from_pnt_dir(Pnt::new(0.0, 0.0, 0.0), axis), VENT, length)?;
-    cut(&hollow, &vent)
+    let top = face_through(&hollow, Pnt::new(HALF * s / c, 0.0, HALF))?;
+    let ball = face_through(&hollow, Pnt::new(VOID * s, 0.0, VOID * c))?;
+    let disk = circle_face(Ax2::from_pnt_dir(center, axis), VENT)?;
+    prism_from_to(&hollow, &disk, None, axis, false, top.as_shape(), ball.as_shape())
 }
