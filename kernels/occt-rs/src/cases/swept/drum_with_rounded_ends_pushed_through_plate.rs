@@ -1,11 +1,12 @@
 //! A slot punched by a drum with some of its ends rounded (parameterized via BREP_BENCH_PARAMS).
 
 use crate::helpers::{box_corners, cylinder};
-use crate::sweep::{cut_all, found, plane_reach, slid, SplitCut};
+use crate::sweep::found;
 use crate::Refusal;
 use occt_fillet::MakeFillet;
 use occt_geom::Curve;
-use occt_gp::{Ax2, Pnt, D};
+use occt_gp::{Ax2, Pnt, Vec3, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::brep::tool as bt;
 use occt_topo::{Edge, Shape, ShapeEnum};
 
@@ -89,12 +90,10 @@ pub fn build() -> Result<Shape, Refusal> {
     let all_ends = [start.0 + span, start.0];
     let tool = rims_rounded(&drum, &all_ends[..rounded], rim)?;
     let travel = (thickness + 6.0 * radius) / along.2;
-    let push = (travel * along.0, travel * along.1, travel * along.2);
-    let across = plane_reach(start, along, span + radius)?;
-    let swept = slid(&tool, push, &[SplitCut::from(across)])?;
+    let push = Vec3::new(travel * along.0, travel * along.1, travel * along.2);
     let plate = box_corners(
         Pnt::new(0.0, -width / 2.0, 0.0),
         Pnt::new(length, width / 2.0, thickness),
     )?;
-    cut_all(&plate, &swept)
+    Ok(sweep_cut(&plate, &tool, &Motion::slide(push), 0.0, 1.0)?)
 }
