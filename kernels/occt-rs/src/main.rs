@@ -19,6 +19,7 @@ use std::process::ExitCode;
 pub mod helpers;
 #[allow(dead_code)]
 pub mod sweep;
+pub mod tumble;
 
 type Build = fn() -> Result<Shape, Refusal>;
 
@@ -108,6 +109,7 @@ impl_refusal_from!(
     occt_gprop::Error,
     occt_feat::Error,
     occt_solidsweep::SweepError,
+    occt_envelope::EnvelopeError,
 );
 
 #[allow(dead_code, unused_imports)]
