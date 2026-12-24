@@ -628,6 +628,29 @@ pub fn prism_up_to(
     feature_result(&mp)
 }
 
+/// BRepFeat_MakeRevol: `profile` (on `sketch`, a face of `base`, if any) turned about `axis` until it meets
+/// `until`, fused with `base` (`fuse`) or cut from it.
+pub fn revol_up_to(
+    base: &Shape,
+    profile: &Face,
+    sketch: Option<&Face>,
+    axis: Ax1,
+    fuse: bool,
+    until: &Shape,
+) -> Result<Shape, Refusal> {
+    let mut mr = occt_feat::MakeRevol::new(base, profile.as_shape(), sketch, &axis, fuse as i32, false);
+    mr.perform_until(until)?;
+    if mr.is_done() {
+        Ok(mr.shape().clone())
+    } else {
+        Err(Refusal(format!(
+            "revolved feature not done ({:?} / {:?})",
+            mr.current_status_error(),
+            mr.revol_status()
+        )))
+    }
+}
+
 /// BRepFeat_MakePrism: `profile` extruded along `dir` from `from` up to `until`, fused with `base` (`fuse`) or cut
 /// from it.
 pub fn prism_from_to(
