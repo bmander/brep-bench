@@ -623,3 +623,14 @@ pub fn spheroid(equator: f64, pole: f64) -> Result<Shape, Refusal> {
     let face = MakeFace::surface_wire(&xz, &wire, true)?.face_result()?.clone();
     crate::sweep::outward(&revolve(face.as_shape(), occt_gp::gp::OZ, TAU)?)
 }
+
+/// The sheet thickened by `below` against its normals and `above` along them (the kernel's simple
+/// thickening: faces moved by offset surfaces, walls ruled between the rims).
+pub fn thicken_both_sides(sheet: &Shape, below: f64, above: f64) -> Result<Shape, Refusal> {
+    let mut maker = MakeThickSolid::new();
+    maker.make_thick_solid_by_simple_both_sides(sheet, below, above);
+    if !maker.is_done() {
+        return Err("MakeThickSolid declined to thicken the sheet".into());
+    }
+    Ok(maker.shape().clone())
+}

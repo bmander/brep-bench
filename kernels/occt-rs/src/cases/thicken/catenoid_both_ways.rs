@@ -1,15 +1,11 @@
-//! Thicken a catenoid with two normal offsets of its meridian.
+//! A catenoid sheet thickened half a unit along both normals.
 
 use crate::helpers::*;
-use crate::sweep::outward;
 use crate::Refusal;
 use occt_approx::points_to_bspline::{approximate_with_parameters, curve3d, Shape as ApproxShape};
-use occt_approx2::approx_curve::ApproxCurve3d;
-use occt_brepadaptor::CurveAdaptor;
-use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
-use occt_geom::adaptor::GeomAdaptorCurve;
-use occt_geom::{Curve, GeomCurve, HCurve, HSurface, OffsetCurve, Plane, Shape as Continuity, Surface};
-use occt_gp::{gp, Ax3, Dir, Pnt, D};
+use occt_brepbuilder::MakeEdge;
+use occt_geom::{Curve, HCurve};
+use occt_gp::gp;
 use occt_topo::Shape;
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -28,35 +24,7 @@ pub fn build() -> Result<Shape, Refusal> {
         .ok_or_else(|| Refusal("could not fit the catenary".into()))?;
     let mid: HCurve = Arc::new(Curve::BSpline(curve3d(&fitted).map_err(|e| Refusal(e.to_string()))?));
 
-    let parallel = |distance: f64| -> Result<HCurve, Refusal> {
-        let offset: HCurve =
-            Arc::new(Curve::Offset(OffsetCurve::new(mid.clone(), distance, Dir::DY, false)?));
-        let adaptor = CurveAdaptor::from(GeomAdaptorCurve::new(&offset)?);
-        let fit = ApproxCurve3d::new(&adaptor, 1e-9, Continuity::C2, 80, 14).map_err(|e| Refusal(e.to_string()))?;
-        match fit.curve().filter(|_| fit.is_done()) {
-            Some(c) => Ok(Arc::new(Curve::BSpline(c.clone()))),
-            None => Err("could not approximate the catenary's normal offset for STEP".into()),
-        }
-    };
-    let inner = parallel(0.5)?;
-    let outer = parallel(-0.5)?;
-    let ends = |c: &HCurve| -> Result<(Pnt, Pnt), Refusal> {
-        Ok((c.value(c.first_parameter())?, c.value(c.last_parameter())?))
-    };
-    let (i0, i1) = ends(&inner)?;
-    let (o0, o1) = ends(&outer)?;
-    let edges = [
-        MakeEdge::curve(&outer)?.edge()?.clone(),
-        MakeEdge::from_points(&o1, &i1)?.edge()?.clone(),
-        MakeEdge::curve(&inner)?.edge()?.clone(),
-        MakeEdge::from_points(&i0, &o0)?.edge()?.clone(),
-    ];
-    let wire = MakeWire::from_edges(&edges)?.wire()?.clone();
-    let xz: HSurface = Arc::new(Surface::Plane(Plane::new(Ax3::from_pnt_d_d(
-        Pnt::new(0.0, 0.0, 0.0),
-        D::NY,
-        D::X,
-    ))));
-    let face = MakeFace::surface_wire(&xz, &wire, true)?.face_result()?.clone();
-    outward(&revolve(face.as_shape(), gp::OZ, TAU)?)
+    // The catenoid sheet, thickened by the kernel half a unit to each side.
+    let sheet = revolve(MakeEdge::curve(&mid)?.edge()?.as_shape(), gp::OZ, TAU)?;
+    thicken_both_sides(&sheet, 0.5, 0.5)
 }
