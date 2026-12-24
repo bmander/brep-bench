@@ -4,10 +4,11 @@
 //! t runs from 0 to 1. A challenge: the boat is the one `integration/benchy` builds, by the same
 //! code.
 //!
-//! Use the kernel's resolution-controlled sweep. The motion is analytic
-//! and the output is a fitted spline solid.
+//! The kernel traces where the sheets of the boundary meet on the boat and its motion themselves,
+//! and fits each sheet between those trims once, to a third of a micrometre. The boat's own edges
+//! lie within half a nanometre of its faces, which is what the last argument allows.
 use super::super::integration::benchy;
-use cad_kernel::swept::coverage::{sweep, Resolution};
+use cad_kernel::swept::shell::sweep;
 use cad_kernel::topo::Brep;
 use cad_kernel::trajectory::Trajectory;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -19,6 +20,5 @@ pub fn build() -> Result<Brep, String> {
         [[0., 0., 15.], [80., 0., 15.], [120., 80., 75.], [200., 80., 75.]],
         [TAU, PI, FRAC_PI_2],
     )?;
-    let resolution = Resolution { sag: 0.00025, intervals: 1500, pitch: 0.15, stride: 10 };
-    sweep(&boat, &path, [0., 1.], resolution).map_err(String::from)
+    sweep(&boat, &path, 5e-7).map_err(String::from)
 }
