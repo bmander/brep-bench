@@ -1,12 +1,13 @@
 //! A regular tetrahedron carried along a screw.
 
 use crate::helpers::polygon_face;
-use crate::sweep::{flat_contacts_screwed, found, outward, screwed, united, REACH};
+use crate::sweep::{found, outward};
 use crate::Refusal;
 use occt_brepbuilder::MakeSolid;
 use occt_brepbuilder2::brep_lib::orient_closed_solid;
-use occt_gp::Pnt;
+use occt_gp::{gp, Pnt};
 use occt_sewing::Sewing;
+use occt_solidsweep::{sweep_solid, Motion};
 use occt_topo::{Shape, ShapeEnum, Shell};
 
 const CORNERS: [(f64, f64, f64); 4] = [
@@ -46,6 +47,10 @@ fn tetrahedron() -> Result<Shape, Refusal> {
 
 pub fn build() -> Result<Shape, Refusal> {
     let tool = tetrahedron()?;
-    let cuts = flat_contacts_screwed(&tool, LEAD, REACH)?;
-    united(&screwed(&tool, LEAD, START, STOP, &cuts)?)
+    Ok(sweep_solid(
+        &tool,
+        &Motion::screw(gp::OZ, LEAD),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }
