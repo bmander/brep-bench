@@ -4,13 +4,14 @@
 //! point inside it, drafts about a plane a profile or a face does not start on, and a section swept
 //! along a path of straight runs mitred at its corners. Everything else a case builds with
 //! cad-kernel's own `build` functions.
-use cad_kernel::boolean::{combined, Op};
+use cad_kernel::boolean::{combined, combined_known, Op};
 use cad_kernel::build::{disc, drafted, kept, offset, prism, revolve, sphere, Profile, ProfileEdge};
 use cad_kernel::defeature::deleted;
 use cad_kernel::fillet::roll;
 use cad_kernel::geom::{tolerance, tolerance_over, Curve, Frame, Rigid, Surface, V};
 use cad_kernel::query::{Located, Place};
 use cad_kernel::topo::Brep;
+use cad_kernel::util::par::map;
 use cad_kernel::util::space::{add, cross, distance, dot, norm, scale, sub, unit};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -154,13 +155,18 @@ pub fn rolled(b: &Brep, at: &[V], r: f64) -> Result<Brep, String> { rolled_withi
 pub fn rolled_within(b: &Brep, at: &[V], r: f64, floor: f64) -> Result<Brep, String> {
     let b = named(b.clone());
     let tol = tolerance_over(b.size(), floor);
-    let rounds = at.iter()
-        .map(|&p| roll(&b, p, r, tol).map_err(|e| format!("the edge at {p:?}: {e}")))
-        .collect::<Result<Vec<_>, String>>()?;
-    rounds.iter().zip(at).try_fold(b.clone(), |part, (round, p)| {
+    // (rolled side by side, each a function of `b` alone, and applied in order, each Boolean told
+    // what the one before it knew of the faces it carried whole)
+    let rounds = map(at, |&p| roll(&b, p, r, tol).map_err(|e| format!("the edge at {p:?}: {e}")))
+        .into_iter().collect::<Result<Vec<_>, String>>()?;
+    let (mut part, mut known) = (b, None);
+    for (round, p) in rounds.iter().zip(at) {
         let op = if round.concave { Op::Union } else { Op::Cut };
-        combined(&part, &round.piece, op, floor).map_err(|e| format!("the round at {p:?} applied: {e}"))
-    })
+        let (made, of) = combined_known(&part, known.as_ref(), &round.piece, op, floor)
+            .map_err(|e| format!("the round at {p:?} applied: {e}"))?;
+        (part, known) = (made, Some(of));
+    }
+    Ok(part)
 }
 
 /// `b` with the faces through the points `on` deleted (`defeature::deleted`): taken out of the
