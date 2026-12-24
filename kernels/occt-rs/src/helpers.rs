@@ -694,6 +694,21 @@ pub fn thicken_by_arc(sheet: &Shape, distance: f64) -> Result<Shape, Refusal> {
 /// complete intersection mode: every pair of moved faces is cut, so faces whose offset turns inside out
 /// (a fillet or round of a radius below the distance) drop out and their neighbours meet.
 pub fn offset_complete_by_arc(solid: &Shape, distance: f64) -> Result<Shape, Refusal> {
+    // a boolean's result is a compound holding the solid: MakeOffset closes its result into a solid
+    // only when it is given a solid
+    let solids = occt_topo::Explorer::find(solid, ShapeEnum::Solid);
+    let solid = if solid.shape_type() == ShapeEnum::Compound && solids.more() {
+        let one = solids.current().clone();
+        let mut rest = occt_topo::Explorer::find(solid, ShapeEnum::Solid);
+        rest.next();
+        if rest.more() {
+            return Err("the offset engine takes one solid".into());
+        }
+        one
+    } else {
+        solid.clone()
+    };
+    let solid = &solid;
     let mut eng = occt_offset::engine::OffsetEngine::new(
         solid,
         distance,
