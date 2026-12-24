@@ -771,7 +771,9 @@ pub fn flat_face_normal_at(sheet: &Shape, p: Pnt) -> Result<Dir, Refusal> {
         if pln.distance(&p) > 1e-9 {
             continue;
         }
-        let n = *pln.axis().direction();
+        // The surface's normal, D1u x D1v: against the axis on a left-handed frame (MakeRevol makes
+        // one for a face swept from a line square to the axis, as OCCT's BRepSweep does).
+        let n = if pl.position().direct() { *pln.axis().direction() } else { pln.axis().direction().reversed() };
         return Ok(if f.orientation() == occt_topo::Orientation::Reversed {
             n.reversed()
         } else {
