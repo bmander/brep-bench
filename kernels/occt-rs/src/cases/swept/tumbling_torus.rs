@@ -1,12 +1,8 @@
-use crate::helpers::*;
+//! A torus tumbled through space. See `crate::tumble`.
+
 use crate::Refusal;
 use occt_topo::Shape;
 
 pub fn build() -> Result<Shape, Refusal> {
-    Err(Refusal::from(
-        "occt has no sweep of a solid along a pair of turns about skew axes: it \
-         slides, turns about one axis, or follows a path with a trihedron law, none \
-         of which is this tumble; the boundary is the envelope of the tumbling torus, \
-         which occt has no operation to find",
-    ))
+    crate::tumble::tumble([3.0, 0.0, 2.0], 0.5, 45.0, 0.0, 0.5f64.sqrt(), 0.25, -1.0, -75.0, 75.0)
 }

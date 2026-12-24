@@ -19,6 +19,7 @@ use std::process::ExitCode;
 pub mod helpers;
 #[allow(dead_code)]
 pub mod sweep;
+pub mod tumble;
 
 type Build = fn() -> Result<Shape, Refusal>;
 
