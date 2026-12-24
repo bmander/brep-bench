@@ -882,3 +882,87 @@ pub fn thicken(sheet: &Shape, distance: f64) -> Result<Shape, Refusal> {
         _ => Ok(solid),
     }
 }
+
+/// The circle edge of `solid` of radius `r` at height `z` about the z axis, and the face along it
+/// that is not a ball's.
+fn rim_and_face(solid: &Shape, r: f64, z: f64) -> Result<(Edge, Face), Refusal> {
+    let scale = r.abs().max(z.abs()).max(1.0);
+    let rim = all_edges(solid)
+        .into_iter()
+        .filter(|e| !bt::degenerated(e))
+        .find(|e| {
+            edge_midpoint(e).is_some_and(|q| {
+                (q.z() - z).abs() <= 1e-9 * scale && (q.x().hypot(q.y()) - r).abs() <= 1e-9 * scale
+            })
+        })
+        .ok_or("no rim at the given circle")?;
+    let face = all_faces(solid)
+        .into_iter()
+        .filter(|f| {
+            all_edges(f.as_shape())
+                .iter()
+                .any(|e| e.as_shape().is_same(rim.as_shape()))
+        })
+        .find(|f| !matches!(bt::surface(f).0.as_deref(), Some(Surface::Sphere(_))))
+        .ok_or("the rim has no face but the ball's")?;
+    Ok((rim, face))
+}
+
+fn chamfered(chamfer: &mut MakeChamfer) -> Result<Shape, Refusal> {
+    chamfer.build();
+    if !chamfer.is_done() {
+        return Err(format!("MakeChamfer could not chamfer the rim: {:?}", chamfer.last_error()).into());
+    }
+    Ok(chamfer.shape()?.clone())
+}
+
+/// `solid` (a solid of revolution about the z axis) with its rim, the circle of radius `r` at
+/// height `z`, chamfered by MakeChamfer's distance-angle chamfer: `distance` along the rim's
+/// face that is not the ball's, the chamfer making `angle_deg` with that face.
+pub fn rim_chamfer_da(
+    solid: &Shape,
+    r: f64,
+    z: f64,
+    distance: f64,
+    angle_deg: f64,
+) -> Result<Shape, Refusal> {
+    let (rim, reference) = rim_and_face(solid, r, z)?;
+    let mut chamfer = MakeChamfer::new(solid.clone());
+    chamfer.add_da(distance, angle_deg.to_radians(), &rim, &reference);
+    chamfered(&mut chamfer)
+}
+
+/// `solid` (a solid of revolution about the z axis) with its rim, the circle of radius `r` at
+/// height `z`, chamfered by two distances: `on_face` along the rim's face that is not the ball's,
+/// `on_ball` along the ball.
+pub fn rim_chamfer_two_dist(
+    solid: &Shape,
+    r: f64,
+    z: f64,
+    on_face: f64,
+    on_ball: f64,
+) -> Result<Shape, Refusal> {
+    let (rim, reference) = rim_and_face(solid, r, z)?;
+    let mut chamfer = MakeChamfer::new(solid.clone());
+    chamfer.add_two_dist(on_face, on_ball, &rim, &reference);
+    chamfered(&mut chamfer)
+}
+
+/// The solid of revolution about the z axis of the meridian through `points` (ρ, z), in order and
+/// closed; `arcs` names the segments (by the index of their first point) that are arcs of a circle
+/// about the origin of the meridian plane's z axis, centred at `(0, zc)` as given.
+pub fn revolved_meridian(points: &[(f64, f64)], arcs: &[(usize, f64)]) -> Result<Shape, Refusal> {
+    let n = points.len();
+    let mut segs = Vec::with_capacity(n);
+    for k in 0..n {
+        let (a, b) = (points[k], points[(k + 1) % n]);
+        if let Some(&(_, zc)) = arcs.iter().find(|&&(i, _)| i == k) {
+            let radius = a.0.hypot(a.1 - zc);
+            let ccw = a.0 * (b.1 - zc) - (a.1 - zc) * b.0 > 0.0;
+            segs.push(MeridianSeg::Arc { center: (0.0, zc), radius, start: a, end: b, ccw });
+        } else {
+            segs.push(MeridianSeg::Line(a, b));
+        }
+    }
+    revolve_meridian(&segs, std::f64::consts::TAU)
+}

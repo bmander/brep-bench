@@ -8,7 +8,7 @@ use occt_brepbuilder2::modifier::Transform;
 use occt_brepbuilder2::reshape::ReShape;
 use occt_classify::brep_class::FaceClassifier;
 use occt_geom::{Circle, Curve, HCurve, HSurface, Plane, Surface};
-use occt_gp::{gp, Ax1, Ax2, Ax3, Dir, Pnt, Pnt2d, Trsf, Vec3, D};
+use occt_gp::{gp, Ax1, Ax2, Ax3, Dir, Lin, Pnt, Pnt2d, Trsf, Vec3, D};
 use occt_gprop::face::GFace;
 use occt_gprop::volume_properties;
 use occt_prim::revol::MakeRevol;
@@ -359,10 +359,22 @@ impl Program {
         if velocity.magnitude() <= 1e-12 {
             velocity = k.crossed(&self.axis());
         }
-        let cuts = vec![
+        let mut cuts = vec![
             plane_face(Pnt::new(tip.0, tip.1, tip.2), Dir::from_vec(velocity)?, REACH)?.into_shape(),
         ];
         let line = Ax1::new(Pnt::new(origin.0, origin.1, origin.2), Dir::from_vec(k)?);
+        // When the axis passes through the cutter (a tool spun about an axis through its own
+        // tip), a leading face would cross the axis and its revolution would fold over itself.
+        // Splitting the cutter by two planes through the axis leaves pieces that only touch it.
+        let mut b_tool = BndBox::new();
+        let _ = brep_bnd_lib::add(&self.placed()?, &mut b_tool, false);
+        if !b_tool.is_out_lin(&Lin::new(line)) {
+            let radial = r.subtracted(&k.multiplied(k.dot(&r)));
+            let across = if radial.magnitude() > 1e-9 { radial } else { k.crossed(&self.axis()) };
+            let o = Pnt::new(origin.0, origin.1, origin.2);
+            cuts.push(plane_face(o, Dir::from_vec(across)?, REACH)?.into_shape());
+            cuts.push(plane_face(o, Dir::from_vec(k.crossed(&across))?, REACH)?.into_shape());
+        }
         let eff_axis = if degrees >= 0.0 { line } else { line.reversed() };
         let eff_deg = degrees.abs();
         let eff_orig = *eff_axis.location();

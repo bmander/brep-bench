@@ -1,20 +1,16 @@
+//! The upper half of a ball of radius 5 about the origin, its rim (the circle of radius 5 at z = 0)
+//! chamfered by two distances: 5 on the flat face, the whole way to its centre, and 1 on the ball.
+//!
+//! The solid is its meridian turned about z (the flat face out to the rim, the ball's arc up to the
+//! pole, the axis), and the rim is chamfered by MakeChamfer's two-distance chamfer, which on these
+//! coaxial faces builds the chamfer's exact cone; the flat face it reaches across is gone, so the
+//! cone runs from the origin.
+
 use crate::helpers::*;
 use crate::Refusal;
-use occt_gp::{gp, Pnt};
 use occt_topo::Shape;
-use std::f64::consts::PI;
-
-fn cut_by_revolved(solid: &Shape, section: &[(f64, f64)]) -> Result<Shape, Refusal> {
-    let pts: Vec<Pnt> = section.iter().map(|&(rho, z)| Pnt::new(rho, 0.0, z)).collect();
-    let face = polygon_face(&pts)?;
-    let tool = revolve(face.as_shape(), gp::OZ, 2.0 * PI)?;
-    cut(solid, &tool)
-}
 
 pub fn build() -> Result<Shape, Refusal> {
-    let ball = sphere(Pnt::new(0.0, 0.0, 0.0), 5.0)?;
-    let upper = box_at(Pnt::new(-20.0, -20.0, 0.0), 40.0, 40.0, 20.0)?;
-    let hemisphere = common(&ball, &upper)?;
-    let slope = (3.0 * 11.0_f64.sqrt() / 10.0) / 4.9;
-    cut_by_revolved(&hemisphere, &[(0.0, 0.0), (10.0, 10.0 * slope), (10.0, -1.0), (0.0, -1.0)])
+    let solid = revolved_meridian(&[(0.0, 0.0), (5.0, 0.0), (0.0, 5.0)], &[(1, 0.0)])?;
+    rim_chamfer_two_dist(&solid, 5.0, 0.0, 5.0, 1.0)
 }
