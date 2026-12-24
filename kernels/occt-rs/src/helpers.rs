@@ -673,21 +673,49 @@ pub fn flat_face_normal_at(sheet: &Shape, p: Pnt) -> Result<Dir, Refusal> {
     Err("no flat face of the sheet holds the point".into())
 }
 
-/// A sheet thickened by `distance` along its normals (against them when negative) by the general offset
-/// engine (`BRepOffset_MakeOffset` in its thickening mode, arc join, no complete intersection): its faces
-/// moved, tubes rolled along the creases the move opens, the moved faces cut where they cross, walls built
-/// between the sheet's free boundary and its moved copy.
+/// A sheet thickened by `distance` along its normals (against them when negative) by MakeOffset's
+/// thickening (`BRepOffset_MakeOffset`, arc join): its faces moved, tubes rolled along the creases the
+/// move opens, the moved faces cut where they cross (all pairs of them when cutting only neighbours leaves
+/// no solid, as past a bend's radius), walls built between the sheet's free boundary and its moved copy.
 pub fn thicken_by_arc(sheet: &Shape, distance: f64) -> Result<Shape, Refusal> {
-    let mut eng = occt_offset::engine::OffsetEngine::new(
-        sheet,
-        distance,
-        1e-7,
-        false,
-        occt_offset::JoinType::Arc,
-        true,
-    );
-    let solid = eng.perform()?;
-    positive_solid(solid)
+    thicken_joined(sheet, distance, JoinType::Arc)
+}
+
+/// A cup turned a whole turn about the z axis: a flat floor, the disk of radius `floor` in z = 0; a bend,
+/// the quarter torus of tube radius `bend` from the floor's edge out and up to the circle of radius
+/// `floor + bend` at z = `bend`; a wall, the cylinder of that radius up to z = `top`.
+pub fn cup_sheet(floor: f64, bend: f64, top: f64) -> Result<Shape, Refusal> {
+    let ny = Dir::new(0.0, -1.0, 0.0)?;
+    let circle = Circle::new(Ax2::new(Pnt::new(floor, 0.0, bend), ny, Dir::DX)?, bend)?;
+    let edges = [
+        MakeEdge::from_points(&Pnt::new(0.0, 0.0, 0.0), &Pnt::new(floor, 0.0, 0.0))?.edge()?.clone(),
+        MakeEdge::curve_params(&Arc::new(Curve::Circle(circle)), 1.5 * std::f64::consts::PI, std::f64::consts::TAU)?
+            .edge()?
+            .clone(),
+        MakeEdge::from_points(&Pnt::new(floor + bend, 0.0, bend), &Pnt::new(floor + bend, 0.0, top))?.edge()?.clone(),
+    ];
+    let profile = MakeWire::from_edges(&edges)?.wire()?.clone();
+    let oz = Ax1::new(Pnt::new(0.0, 0.0, 0.0), Dir::DZ);
+    Ok(MakeRevol::full(profile.as_shape(), &oz, true)?.shape().clone())
+}
+
+/// A cup thickened by `thickness` to its inside (up from the floor, in from the wall) by MakeOffset's
+/// thickening with the arc join.
+pub fn cup_thickened_inside(floor: f64, bend: f64, top: f64, thickness: f64) -> Result<Shape, Refusal> {
+    let sheet = cup_sheet(floor, bend, top)?;
+    let n = flat_face_normal_at(&sheet, Pnt::new(0.5 * floor, 0.0, 0.0))?;
+    thicken_by_arc(&sheet, if n.z() > 0.0 { thickness } else { -thickness })
+}
+
+/// A sheet thickened by `distance` with MakeOffset's thickening and the given join at its creases.
+pub fn thicken_joined(sheet: &Shape, distance: f64, join: JoinType) -> Result<Shape, Refusal> {
+    let mut mk = MakeOffset::new();
+    mk.initialize(sheet, distance, 1e-7, OffsetMode::Skin, false, false, join, true, false);
+    mk.make_offset_shape();
+    if !mk.is_done() {
+        return Err(Refusal(format!("MakeOffset did not thicken the sheet: {:?}", mk.error())));
+    }
+    positive_solid(mk.shape().clone())
 }
 
 /// A solid offset by `distance` by the general offset engine (`BRepOffset_MakeOffset`, arc join) in its
