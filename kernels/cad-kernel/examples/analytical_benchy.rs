@@ -13,7 +13,7 @@ use cad_kernel::{
     geom::tolerance,
     swept::degree::{self, Envelope, Hit, Seam},
     trajectory::Trajectory,
-    util::{self, space::*},
+    util::{self, clock::timed, space::*},
     V,
 };
 use degree::Generator::{Edge, End, Face, Start};
@@ -25,6 +25,8 @@ use std::{
 };
 
 fn main() -> Result<(), String> {
+    // SOLVENT_BREP_TIME prints the wall and processor times of each phase.
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
     let now = Instant::now();
     let primary_only = std::env::var_os("BENCHY_PRIMARY_ONLY").is_some();
     let b = if let Some(file) = std::env::var_os("BENCHY_SOURCE") {
@@ -33,6 +35,10 @@ fn main() -> Result<(), String> {
     } else {
         benchy::build()?
     };
+    if let Some(file) = std::env::var_os("BENCHY_DUMP") {
+        let text = cad_kernel::swept::dump::write(&b)?;
+        std::fs::write(file, text).map_err(|e| e.to_string())?;
+    }
     let check = b.check(tolerance(b.size()));
     eprintln!(
         "boat {:?} {} faces {} edges. Source check {:?}",
@@ -75,7 +81,8 @@ fn main() -> Result<(), String> {
     }
     let n = std::env::args().nth(1).map_or(192, |x| x.parse().unwrap());
     let start = Instant::now();
-    let env = Envelope::new(&b, &path, [0., 1.], n)?.with_source_uncertainty(allowance)?;
+    let env = timed("index", || Envelope::new(&b, &path, [0., 1.], n))?
+        .with_source_uncertainty(allowance)?;
     eprintln!("Source uncertainty allowance {allowance:e} mm");
     eprintln!(
         "Indexed in {:?}, total {:?}",
@@ -336,13 +343,17 @@ fn improves(best: &degree::Network, candidate: &degree::Network) -> bool {
 
 fn finish_tracing(env: &Envelope, (mut paths, mut net): Tracing) -> Result<Tracing, String> {
     if score(&net).0 != 0 {
-        net = env.complete(&mut paths, net, PRIMARY.reach)?;
+        net = timed("complete", || env.complete(&mut paths, net, PRIMARY.reach))?;
         if score(&net).0 != 0 {
-            net = env.close_intervals(&mut paths, net, PRIMARY.reach)?;
+            net = timed("close_intervals", || {
+                env.close_intervals(&mut paths, net, PRIMARY.reach)
+            })?;
         }
     }
     // A closed permutation may still take the wrong branch at a diagonal return.
-    net = env.resolve_branch_order(&mut paths, net)?;
+    net = timed("resolve_branch_order", || {
+        env.resolve_branch_order(&mut paths, net)
+    })?;
     Ok((net.clipped(&paths)?, net))
 }
 
@@ -352,7 +363,7 @@ fn exchange(env: &Envelope, best: &Tracing, other: Tracing) -> Result<Option<Tra
     // miss an entire component, so never replace the whole tracing just
     // because it has fewer loose ends.
     let (mut paths, current) = best.clone();
-    let merged = env.reconcile(&mut paths, current, &alt, &net)?;
+    let merged = timed("reconcile", || env.reconcile(&mut paths, current, &alt, &net))?;
     if !improves(&best.1, &merged) {
         return Ok(None);
     }
@@ -564,7 +575,7 @@ fn discover(env: &Envelope, cfg: Sampling, region: Option<&Region>) -> Result<Tr
         found.len(),
         seeds.len()
     );
-    trace(env, &seeds, cfg, region)
+    timed("trace", || trace(env, &seeds, cfg, region))
 }
 
 // Follow regular arcs independently for each pair of generators.
@@ -767,11 +778,13 @@ fn trace(
             p.push(p[0]);
         }
     }
-    let net = recover(env, &mut paths, &mut failed, cfg, region)?;
-    let net = env.split_circuits(&mut paths, net)?;
-    let net = env.bridge_short_trims(&mut paths, net, cfg.reach)?;
-    let net = env.split_contacts(&mut paths, net)?;
-    let net = env.complete_circles(&mut paths, net)?;
+    let net = timed("recover", || recover(env, &mut paths, &mut failed, cfg, region))?;
+    let net = timed("split_circuits", || env.split_circuits(&mut paths, net))?;
+    let net = timed("bridge_short_trims", || {
+        env.bridge_short_trims(&mut paths, net, cfg.reach)
+    })?;
+    let net = timed("split_contacts", || env.split_contacts(&mut paths, net))?;
+    let net = timed("complete_circles", || env.complete_circles(&mut paths, net))?;
     eprintln!("{failed} trace errors and {junction_errors} junction probe errors");
     Ok((net.clipped(&paths)?, net))
 }
@@ -972,7 +985,7 @@ fn recover(
     let mut attempted = BTreeSet::new();
     let mut alternatives = Vec::new();
     loop {
-        let net = env.sew_with_returns(paths, r, 8. * r)?;
+        let net = timed("sew", || env.sew_with_returns(paths, r, 8. * r))?;
         let closed = net.wires.iter().filter(|w| w.closed).collect::<Vec<_>>();
         eprintln!(
             "r={r} {:?} vertices {}, solved {} of {} ends, {} closed loops ({} uses), {} open",
@@ -987,7 +1000,7 @@ fn recover(
         if pass == 5 || net.wires.len() == closed.len() {
             return Ok(resolve_alternatives(env, paths, net, alternatives, r));
         }
-        let mut starts = env.departures(paths, &net, r);
+        let mut starts = timed("departures", || env.departures(paths, &net, r));
         if pass == 0 {
             starts.extend(env.cap_seeds(paths));
         }
@@ -1015,7 +1028,9 @@ fn recover(
                 .iter()
                 .filter(|(id, _)| !cache.contains_key(id))
                 .collect::<Vec<_>>();
-            let proposals = util::par::indices(fresh.len(), |i| env.reveal(fresh[i].1, r));
+            let proposals = timed("reveal", || {
+                util::par::indices(fresh.len(), |i| env.reveal(fresh[i].1, r))
+            });
             for ((id, _), v) in fresh.into_iter().zip(proposals) {
                 cache.insert(*id, v);
             }
