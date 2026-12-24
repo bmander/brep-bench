@@ -4,7 +4,7 @@ use crate::Refusal;
 use occt_bop::{Common, Cut, Defeaturing, Fuse};
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
 use occt_brepbuilder2::modifier::Transform;
-use occt_fillet::{MakeChamfer, MakeFillet};
+use occt_fillet::{BlendSection, MakeChamfer, MakeFillet};
 use occt_geom::{Circle, Curve, GeomCurve, GeomSurface, Plane, Surface};
 use occt_gp::{Ax1, Ax2, Ax3, Dir, Pln, Pnt, Pnt2d, Trsf, Vec3};
 use occt_offset::{DraftAngle, JoinType, MakeOffset, MakeOffsetShape, MakeThickSolid, OffsetMode};
@@ -191,6 +191,37 @@ pub fn fillet_edges(shape: &Shape, edges: &[Edge], r: f64) -> Result<Shape, Refu
     f.build();
     if !f.is_done() {
         return Err(Refusal("MakeFillet not done".into()));
+    }
+    Ok(f.shape()?.clone())
+}
+
+/// The one edge of `shape` whose midpoint satisfies `pred`.
+pub fn edge_with_midpoint(shape: &Shape, pred: impl Fn(&Pnt) -> bool) -> Result<Edge, Refusal> {
+    let found: Vec<Edge> = all_edges(shape)
+        .into_iter()
+        .filter(|e| !bt::degenerated(e) && edge_midpoint(e).is_some_and(|p| pred(&p)))
+        .collect();
+    match <[Edge; 1]>::try_from(found) {
+        Ok([e]) => Ok(e),
+        Err(v) => Err(Refusal(format!("expected 1 edge, found {}", v.len()))),
+    }
+}
+
+/// `MakeFillet::add_section` on one edge: setback `d1` on `ref_face` (the edge's first face when
+/// `None`) and `d2` on the other.
+pub fn section_blend(
+    shape: &Shape,
+    edge: &Edge,
+    section: BlendSection,
+    d1: f64,
+    d2: f64,
+    ref_face: Option<&Face>,
+) -> Result<Shape, Refusal> {
+    let mut f = MakeFillet::new(shape.clone());
+    f.add_section(section, d1, d2, edge, ref_face)?;
+    f.build();
+    if !f.is_done() {
+        return Err(Refusal(format!("MakeFillet could not blend the edge: {:?}", f.last_error())));
     }
     Ok(f.shape()?.clone())
 }
