@@ -3,7 +3,7 @@
 use crate::helpers::{box_corners, sphere};
 use crate::sweep::{cut_all, plane, slid, split_solid};
 use crate::Refusal;
-use occt_brepbuilder2::modifier::nurbs_convert::{gtransform, nurbs_convert};
+use occt_projapprox::brep_convert::{gtransform, nurbs_convert};
 use occt_gp::{GTrsf, Mat, Pnt, XYZ};
 use occt_topo::Shape;
 
@@ -28,7 +28,7 @@ pub fn build() -> Result<Shape, Refusal> {
     let raw_swept = slid(&ellipsoid, PUSH, &[])?;
     let mut swept = Vec::with_capacity(raw_swept.len());
     for piece in &raw_swept {
-        swept.push(nurbs_convert(piece)?.1);
+        swept.push(nurbs_convert(piece)?);
     }
     let plate = box_corners(Pnt::new(-15.0, -15.0, 0.0), Pnt::new(15.0, 15.0, 4.0))?;
     cut_all(&plate, &swept)
