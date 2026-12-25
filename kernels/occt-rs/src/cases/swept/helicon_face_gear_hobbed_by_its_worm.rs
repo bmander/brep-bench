@@ -2,7 +2,8 @@
 //!
 //! occt-envelope's hob, as for the worm wheel. It refuses this gear for now: across the ring the
 //! flanks' contact with the gear runs off to infinity (the flank's normal turns square to the
-//! line of centres), and its sheets there are not yet split along that curve.
+//! line of centres), and where that curve meets the tip edge the flank's sheet has to be blown up
+//! at a point to meet the edge's path.
 
 use crate::Refusal;
 use occt_envelope::hob::{Hob, Worm};
