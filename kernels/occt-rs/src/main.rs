@@ -7,7 +7,7 @@
 use occt_bnd::{brep_bnd_lib, BndBox};
 use occt_check::Analyzer;
 use occt_geom::Surface;
-use occt_gprop::{surface_properties, volume_properties};
+use occt_gprop::{surface_properties_full, volume_properties_full};
 use occt_topo::brep::tool as bt;
 use occt_topo::top_exp::Explorer;
 use occt_topo::{Builder as TopoBuilder, Face, Shape, ShapeEnum, Shell, Solid};
@@ -189,10 +189,13 @@ fn report(case: &str, shape: &Shape, out_stl: &str, out_step: Option<&str>) -> R
         }
     }
 
-    let vp = volume_properties(shape, false, false)
-        .map_err(|e| Refusal(format!("volume_properties failed: {e}")))?;
-    let sp = surface_properties(shape, false)
-        .map_err(|e| Refusal(format!("surface_properties failed: {e}")))?;
+    // Integrated adaptively to 1e-9: the fixed-order rules of `volume_properties` and
+    // `surface_properties` have no error control (the volume of a screw-swept body came out
+    // 5.5e-5 off, above the bench's 1e-6).
+    let (vp, _) = volume_properties_full(shape, 1e-9, false)
+        .map_err(|e| Refusal(format!("volume_properties_full failed: {e}")))?;
+    let (sp, _) = surface_properties_full(shape, 1e-9, false)
+        .map_err(|e| Refusal(format!("surface_properties_full failed: {e}")))?;
     let vol = vp.mass();
     let area = sp.mass();
     let cm = vp.centre_of_mass();
