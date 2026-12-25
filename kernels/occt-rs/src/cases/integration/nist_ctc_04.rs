@@ -4,19 +4,13 @@
 
 use crate::helpers::*;
 use crate::Refusal;
-use occt_brepbuilder::{MakeEdge, MakeFace, MakeSolid, MakeWire};
-use occt_brepbuilder2::brep_lib::orient_closed_solid;
+use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
 use occt_brepbuilder2::modifier::Transform;
-use occt_geom::{
-    Circle, ConicalSurface, Curve, CylindricalSurface, HCurve, HSurface, Plane, SphericalSurface,
-    Surface, ToroidalSurface,
-};
+use occt_fillet::{MakeChamfer, MakeFillet};
+use occt_geom::{Circle, Curve, HCurve, HSurface, Plane, Surface};
 use occt_gp::{Ax1, Ax2, Ax3, Dir, Pnt, Trsf, Vec3};
-use occt_offset::JoinType;
-use occt_sewing::Sewing;
-use occt_topo::top_exp::Explorer;
-use occt_topo::{Edge, Shape, ShapeEnum, Shell};
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+use occt_topo::{Edge, Shape};
+use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
 const POINT: f64 = 59.0;
@@ -180,12 +174,6 @@ fn rounded(corners: &[[f64; 2]], r: f64) -> Vec<Corner> {
     corners.iter().map(|&p| (p, r)).collect()
 }
 
-fn convex(corners: &[[f64; 2]], k: usize) -> bool {
-    let n = corners.len();
-    let (a, p, b) = (corners[(k + n - 1) % n], corners[k], corners[(k + 1) % n]);
-    (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]) > 0.0
-}
-
 fn inset(corners: &[[f64; 2]], d: f64) -> Vec<[f64; 2]> {
     let n = corners.len();
     let side = |k: usize| {
@@ -311,307 +299,27 @@ fn plate_and_body() -> Result<Shape, Refusal> {
     let root_edges: Vec<Edge> = all_edges(&part)
         .into_iter()
         .filter(|e| {
-            edge_midpoint(e)
-                .is_some_and(|m| m.z().abs() < 1e-2 && inside_plate(m.x(), m.y(), 20.0))
+            edge_midpoint(e).is_some_and(|m| m.z().abs() < 1e-2 && inside_plate(m.x(), m.y(), 20.0))
         })
         .collect();
     fillet_edges(&part, &root_edges, BODY_ROUND)
 }
 
-/// Exact zero-boolean sewn ball-end-milled pocket solid (planes + cylinders + spheres + tori).
-fn milled_sewn(walls: &[[f64; 2]], r: f64, end: f64, open: f64) -> Result<Shape, Refusal> {
-    let up = open > end;
-    let sgn = if up { 1.0 } else { -1.0 };
-    let zc = end + sgn * r;
-    let z_wall_lo = zc.min(open);
-    let wall_h = (open - zc).abs();
-
-    let path = inset(walls, r);
-    let n = path.len();
-    let path_corners: Vec<Corner> = (0..n)
-        .map(|k| (path[k], if convex(&path, k) { 0.0 } else { 2.0 * r }))
-        .collect();
-
-    let along = |a: [f64; 2], b: [f64; 2]| {
-        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
-        [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
-    };
-
-    let mut sewing = Sewing::new(1e-5, true, true, true, false);
-
-    // 1. Open cap face at z = open
-    let open_edges = rounded_outline_edges(&rounded(walls, r), open)?;
-    let open_wire = MakeWire::from_edges(&open_edges)?.wire()?.clone();
-    let open_pl: HSurface = Arc::new(Surface::Plane(Plane::new(Ax3::new(
-        Pnt::new(0.0, 0.0, open),
-        Dir::DZ,
-        Dir::DX,
-    )?)));
-    sewing.add(
-        MakeFace::surface_wire(&open_pl, &open_wire, true)?
-            .face_result()?
-            .as_shape(),
-    )?;
-
-    // 2. Floor cap face at z = end
-    let floor_edges = rounded_outline_edges(&path_corners, end)?;
-    let floor_wire = MakeWire::from_edges(&floor_edges)?.wire()?.clone();
-    let floor_pl: HSurface = Arc::new(Surface::Plane(Plane::new(Ax3::new(
-        Pnt::new(0.0, 0.0, end),
-        Dir::DZ,
-        Dir::DX,
-    )?)));
-    sewing.add(
-        MakeFace::surface_wire(&floor_pl, &floor_wire, true)?
-            .face_result()?
-            .as_shape(),
-    )?;
-
-    // 3. Corner faces (vertical cylinders + spheres for convex, vertical cylinders + tori for reflex)
-    let mut starts = vec![[0.0; 2]; n];
-    let mut ends_pt = vec![[0.0; 2]; n];
-    for k in 0..n {
-        let p = path[k];
-        let d1 = along(path[(k + n - 1) % n], p);
-        let d2 = along(p, path[(k + 1) % n]);
-        let turn = (d1[0] * d2[1] - d1[1] * d2[0]).atan2(d1[0] * d2[0] + d1[1] * d2[1]);
-        let nin = [d1[1], -d1[0]];
-        let nout = [d2[1], -d2[0]];
-        if turn > 0.0 {
-            starts[k] = p;
-            ends_pt[k] = p;
-            let a0 = nin[1].atan2(nin[0]);
-            let mut a1 = nout[1].atan2(nout[0]);
-            while a1 <= a0 {
-                a1 += TAU;
-            }
-            let cyl_s: HSurface = Arc::new(Surface::Cylinder(CylindricalSurface::new(
-                Ax3::new(Pnt::new(p[0], p[1], z_wall_lo), Dir::DZ, Dir::DX)?,
-                r,
-            )?));
-            sewing.add(
-                MakeFace::surface_bounds(&cyl_s, a0, a1, 0.0, wall_h, 1e-7)?
-                    .face_result()?
-                    .as_shape(),
-            )?;
-            let sph_s: HSurface = Arc::new(Surface::Sphere(SphericalSurface::new(
-                Ax3::new(Pnt::new(p[0], p[1], zc), Dir::DZ, Dir::DX)?,
-                r,
-            )?));
-            let (v0, v1) = if up { (-FRAC_PI_2, 0.0) } else { (0.0, FRAC_PI_2) };
-            sewing.add(
-                MakeFace::surface_bounds(&sph_s, a0, a1, v0, v1, 1e-7)?
-                    .face_result()?
-                    .as_shape(),
-            )?;
-        } else {
-            let cr = 2.0 * r;
-            let t = cr * (turn.abs() / 2.0).tan();
-            let s = [p[0] - d1[0] * t, p[1] - d1[1] * t];
-            let e = [p[0] + d2[0] * t, p[1] + d2[1] * t];
-            starts[k] = s;
-            ends_pt[k] = e;
-            let c = [s[0] + nin[0] * cr, s[1] + nin[1] * cr];
-            let a0 = (-nout[1]).atan2(-nout[0]);
-            let mut a1 = (-nin[1]).atan2(-nin[0]);
-            while a1 <= a0 {
-                a1 += TAU;
-            }
-            let cyl_s: HSurface = Arc::new(Surface::Cylinder(CylindricalSurface::new(
-                Ax3::new(Pnt::new(c[0], c[1], z_wall_lo), Dir::DZ, Dir::DX)?,
-                r,
-            )?));
-            sewing.add(
-                MakeFace::surface_bounds(&cyl_s, a0, a1, 0.0, wall_h, 1e-7)?
-                    .face_result()?
-                    .as_shape(),
-            )?;
-            let tor_s: HSurface = Arc::new(Surface::Torus(ToroidalSurface::new(
-                Ax3::new(Pnt::new(c[0], c[1], zc), Dir::DZ, Dir::DX)?,
-                cr,
-                r,
-            )?));
-            let (v0, v1) = if up { (PI, 1.5 * PI) } else { (FRAC_PI_2, PI) };
-            sewing.add(
-                MakeFace::surface_bounds(&tor_s, a0, a1, v0, v1, 1e-7)?
-                    .face_result()?
-                    .as_shape(),
-            )?;
-        }
-    }
-
-    // 4. Straight wall quads and horizontal quarter-cylinder floor fillets
-    for k in 0..n {
-        let a = ends_pt[k];
-        let b = starts[(k + 1) % n];
-        let dx = b[0] - a[0];
-        let dy = b[1] - a[1];
-        let len = dx.hypot(dy);
-        if len <= 1e-6 {
-            continue;
-        }
-        let d = [dx / len, dy / len, 0.0];
-        let out = [dy / len, -dx / len, 0.0];
-        let p00 = Pnt::new(a[0] + r * out[0], a[1] + r * out[1], zc);
-        let p10 = Pnt::new(b[0] + r * out[0], b[1] + r * out[1], zc);
-        let p11 = Pnt::new(b[0] + r * out[0], b[1] + r * out[1], open);
-        let p01 = Pnt::new(a[0] + r * out[0], a[1] + r * out[1], open);
-        sewing.add(polygon_face(&[p00, p10, p11, p01])?.as_shape())?;
-
-        let hcyl_s: HSurface = Arc::new(Surface::Cylinder(CylindricalSurface::new(
-            Ax3::new(Pnt::new(a[0], a[1], zc), dir(d)?, dir(out)?)?,
-            r,
-        )?));
-        let (u0, u1) = if up { (0.0, FRAC_PI_2) } else { (-FRAC_PI_2, 0.0) };
-        sewing.add(
-            MakeFace::surface_bounds(&hcyl_s, u0, u1, 0.0, len, 1e-7)?
-                .face_result()?
-                .as_shape(),
-        )?;
-    }
-
-    sewing.perform()?;
-    let ex = Explorer::find(sewing.sewed_shape(), ShapeEnum::Shell);
-    if !ex.more() {
-        return Err(Refusal("milled_sewn: sewing produced no shell".into()));
-    }
-    let shell = Shell::from_shape_unchecked(ex.current().clone());
-    let mut solid = MakeSolid::from_shells(&[shell])?.solid().clone();
-    orient_closed_solid(&mut solid)?;
-    Ok(solid.into_shape())
-}
-
-fn milled(walls: &[[f64; 2]], r: f64, end: f64, open: f64) -> Result<Shape, Refusal> {
-    milled_sewn(walls, r, end, open)
-}
-
-/// Exact drafted convex rounded-polygon solid (planar sides + conical corner bands + planar caps).
-/// `centres` are the corner circle centres (CCW), `r0` is the corner radius at `z0`, shrinking
-/// linearly at `draft_rad` upward to `r1 = r0 - (z1 - z0) * tan(draft_rad)` at `z1`.
-fn drafted_rounded_convex(
-    centres: &[[f64; 2]],
-    r0: f64,
-    z0: f64,
-    z1: f64,
-    draft_rad: f64,
-) -> Result<Shape, Refusal> {
-    let n = centres.len();
-    let dz = z1 - z0;
-    let r1 = r0 - dz * draft_rad.tan();
-    let v_len = dz / draft_rad.cos();
-
-    let normals: Vec<[f64; 2]> = (0..n)
-        .map(|k| {
-            let (c0, c1) = (centres[k], centres[(k + 1) % n]);
-            let dx = c1[0] - c0[0];
-            let dy = c1[1] - c0[1];
-            let l = dx.hypot(dy);
-            [dy / l, -dx / l]
-        })
-        .collect();
-
-    let mut sewing = Sewing::new(1e-5, true, true, true, false);
-    let mut bot_edges = Vec::with_capacity(2 * n);
-    let mut top_edges = Vec::with_capacity(2 * n);
-
-    for k in 0..n {
-        let c = centres[k];
-        let nin = normals[(k + n - 1) % n];
-        let nout = normals[k];
-        let a0 = nin[1].atan2(nin[0]);
-        let mut a1 = nout[1].atan2(nout[0]);
-        while a1 <= a0 {
-            a1 += TAU;
-        }
-        // Conical corner face
-        let ax3 = Ax3::new(Pnt::new(c[0], c[1], z0), Dir::DZ, Dir::DX)?;
-        let cone_surf: HSurface = Arc::new(Surface::Cone(ConicalSurface::new(
-            ax3,
-            -draft_rad,
-            r0,
-        )?));
-        let cone_face = MakeFace::surface_bounds(&cone_surf, a0, a1, 0.0, v_len, 1e-7)?
-            .face_result()?
-            .clone();
-        sewing.add(cone_face.as_shape())?;
-
-        // Bottom & top arcs
-        let c_bot: HCurve = Arc::new(Curve::Circle(Circle::new(
-            Ax2::new(Pnt::new(c[0], c[1], z0), Dir::DZ, Dir::DX)?,
-            r0,
-        )?));
-        bot_edges.push(MakeEdge::curve_params(&c_bot, a0, a1)?.edge()?.clone());
-        let c_top: HCurve = Arc::new(Curve::Circle(Circle::new(
-            Ax2::new(Pnt::new(c[0], c[1], z1), Dir::DZ, Dir::DX)?,
-            r1,
-        )?));
-        top_edges.push(MakeEdge::curve_params(&c_top, a0, a1)?.edge()?.clone());
-
-        // Straight planar side quad from corner k to k+1
-        let c_next = centres[(k + 1) % n];
-        let p00 = Pnt::new(c[0] + r0 * nout[0], c[1] + r0 * nout[1], z0);
-        let p10 = Pnt::new(c_next[0] + r0 * nout[0], c_next[1] + r0 * nout[1], z0);
-        let p11 = Pnt::new(c_next[0] + r1 * nout[0], c_next[1] + r1 * nout[1], z1);
-        let p01 = Pnt::new(c[0] + r1 * nout[0], c[1] + r1 * nout[1], z1);
-        let quad = polygon_face(&[p00, p10, p11, p01])?;
-        sewing.add(quad.as_shape())?;
-
-        bot_edges.push(MakeEdge::from_points(&p00, &p10)?.edge()?.clone());
-        top_edges.push(MakeEdge::from_points(&p01, &p11)?.edge()?.clone());
-    }
-
-    let bot_w = MakeWire::from_edges(&bot_edges)?.wire()?.clone();
-    let bot_pl: HSurface = Arc::new(Surface::Plane(Plane::new(Ax3::new(
-        Pnt::new(0.0, 0.0, z0),
-        Dir::DZ,
-        Dir::DX,
-    )?)));
-    let bot_f = MakeFace::surface_wire(&bot_pl, &bot_w, true)?
-        .face_result()?
-        .clone();
-    sewing.add(bot_f.as_shape())?;
-
-    let top_w = MakeWire::from_edges(&top_edges)?.wire()?.clone();
-    let top_pl: HSurface = Arc::new(Surface::Plane(Plane::new(Ax3::new(
-        Pnt::new(0.0, 0.0, z1),
-        Dir::DZ,
-        Dir::DX,
-    )?)));
-    let top_f = MakeFace::surface_wire(&top_pl, &top_w, true)?
-        .face_result()?
-        .clone();
-    sewing.add(top_f.as_shape())?;
-
-    sewing.perform()?;
-    let ex = Explorer::find(sewing.sewed_shape(), ShapeEnum::Shell);
-    if !ex.more() {
-        return Err(Refusal("drafted_rounded_convex: sewing produced no shell".into()));
-    }
-    let shell = Shell::from_shape_unchecked(ex.current().clone());
-    let mut solid = MakeSolid::from_shells(&[shell])?.solid().clone();
-    orient_closed_solid(&mut solid)?;
-    Ok(solid.into_shape())
+/// The prism a pocket is milled as: the walls' outline, every corner rounded `r`, from its end
+/// (floor or ceiling) at `end` out past the face it opens on, at `open`. The end's rim is rounded
+/// `r` on the part afterwards, as a ball-end mill of radius `r` leaves it.
+fn pocket(walls: &[[f64; 2]], r: f64, end: f64, open: f64) -> Result<Shape, Refusal> {
+    let (z0, z1) = if open > end { (end, open) } else { (open, end) };
+    prism_xy(&rounded_outline_edges(&rounded(walls, r), z0)?, z0, z1)
 }
 
 fn under_pocket() -> Result<Shape, Refusal> {
-    let pocket = milled(
+    pocket(
         &UNDER_POCKET,
         MILL,
         UNDER_CEILING,
         BODY_FLOOR - 2.0 * UNDER_CHAMFER,
-    )?;
-    let past = UNDER_CHAMFER + 1.0;
-    // The corner circle centres of rounded(inset(UNDER_POCKET, -past), MILL + past)
-    // are identically inset(UNDER_POCKET, MILL)!
-    let centres = inset(&UNDER_POCKET, MILL);
-    let chamfer = drafted_rounded_convex(
-        &centres,
-        MILL + past,
-        BODY_FLOOR - 1.0,
-        BODY_FLOOR - 1.0 + past,
-        FRAC_PI_4,
-    )?;
-    fuse(&pocket, &chamfer)
+    )
 }
 
 fn slot() -> Result<Shape, Refusal> {
@@ -668,85 +376,14 @@ fn drilled(bores: &[(f64, f64)]) -> Vec<[f64; 2]> {
     m
 }
 
-/// Concave quarter-round prism swept along `sweep` from `p0`, with horizontal leg `out` and
-/// downward leg `down` (both unit vectors, orthogonal to `sweep`).
-fn concave_strip(
-    p0: [f64; 3],
-    out: [f64; 3],
-    down: [f64; 3],
-    r: f64,
-    sweep: [f64; 3],
-) -> Result<Shape, Refusal> {
-    let n = unit(cross(down, out));
-    let a = add(p0, scale(out, r));
-    let b = add(p0, scale(down, r));
-    let c = add(a, scale(down, r));
-    let ax2 = Ax2::new(pnt(c), dir(n)?, dir(scale(down, -1.0))?)?;
-    let circ: HCurve = Arc::new(Curve::Circle(Circle::new(ax2, r)?));
-    let e0 = MakeEdge::from_points(&pnt(p0), &pnt(a))?.edge()?.clone();
-    let e1 = MakeEdge::curve_params(&circ, 0.0, FRAC_PI_2)?.edge()?.clone();
-    let e2 = MakeEdge::from_points(&pnt(b), &pnt(p0))?.edge()?.clone();
-    let wire = MakeWire::from_edges(&[e0, e1, e2])?.wire()?.clone();
-    let pl: HSurface = Arc::new(Surface::Plane(Plane::new(Ax3::new(
-        pnt(p0),
-        dir(n)?,
-        dir(out)?,
-    )?)));
-    let face = MakeFace::surface_wire(&pl, &wire, true)?
-        .face_result()?
-        .clone();
-    extrude(face.as_shape(), Vec3::new(sweep[0], sweep[1], sweep[2]))
-}
-
-/// Concave torus sector fillet around a vertical cylinder of radius `r_boss` centered at `(cx, cy)`
-/// meeting the horizontal floor `z = z_floor` from below (`z <= z_floor`), swept from `a0` by `da`.
-fn concave_torus_arc(
-    cx: f64,
-    cy: f64,
-    z_floor: f64,
-    r_boss: f64,
-    r_fillet: f64,
-    a0: f64,
-    da: f64,
-) -> Result<Shape, Refusal> {
-    let (s, c) = a0.sin_cos();
-    let u = [c, s, 0.0];
-    let v = [0.0, 0.0, 1.0];
-    let n = cross(u, v); // [s, -c, 0]
-    let pt = |rad: f64, z: f64| Pnt::new(cx + rad * c, cy + rad * s, z);
-    let center = pt(r_boss + r_fillet, z_floor - r_fillet);
-    let ax2 = Ax2::new(center, dir(n)?, dir(u)?)?;
-    let circ: HCurve = Arc::new(Curve::Circle(Circle::new(ax2, r_fillet)?));
-    // Circle(center, n, u) has y_dir = n × u = +Z.
-    // theta = PI/2 -> (r_boss + r_fillet, z_floor)
-    // theta = PI   -> (r_boss, z_floor - r_fillet)
-    let e0 = MakeEdge::from_points(&pt(r_boss, z_floor), &pt(r_boss + r_fillet, z_floor))?
-        .edge()?
-        .clone();
-    let e1 = MakeEdge::curve_params(&circ, FRAC_PI_2, PI)?.edge()?.clone();
-    let e2 = MakeEdge::from_points(&pt(r_boss, z_floor - r_fillet), &pt(r_boss, z_floor))?
-        .edge()?
-        .clone();
-    let wire = MakeWire::from_edges(&[e0, e1, e2])?.wire()?.clone();
-    let pl: HSurface = Arc::new(Surface::Plane(Plane::new(Ax3::new(
-        pt(r_boss, z_floor),
-        dir(n)?,
-        dir(u)?,
-    )?)));
-    let face = MakeFace::surface_wire(&pl, &wire, true)?
-        .face_result()?
-        .clone();
-    revolve(
-        face.as_shape(),
-        Ax1::new(Pnt::new(cx, cy, z_floor), Dir::DZ),
-        da,
-    )
-}
-
-fn lower_boss() -> Result<(Shape, Shape), Refusal> {
+fn lower_boss() -> Result<Shape, Refusal> {
     let [w, y0, y1, bottom] = LOWER;
     let corners = rounded(&[[-w, y0], [w, y0], [w, y1], [-w, y1]], LOWER_CORNER);
-    let stock = prism_xy(&rounded_outline_edges(&corners, bottom)?, bottom, BODY_FLOOR + 2.0)?;
+    let stock = prism_xy(
+        &rounded_outline_edges(&corners, bottom)?,
+        bottom,
+        BODY_FLOOR + 2.0,
+    )?;
 
     // Longitudinal groove
     let (gy, under) = (y0 - 5.0, bottom - 1.0);
@@ -799,28 +436,10 @@ fn lower_boss() -> Result<(Shape, Shape), Refusal> {
     )?;
     let boss = cut(&boss, &across)?;
 
-    // Exact analytical R4 root fillet ring around the rounded rectangle at z = BODY_FLOOR
-    let rc = LOWER_CORNER;
-    let rf = LOWER_ROOT;
-    let down = [0.0, 0.0, -1.0];
-    let pieces = [
-        concave_strip([w, y0 + rc, BODY_FLOOR], [1.0, 0.0, 0.0], down, rf, [0.0, y1 - y0 - 2.0 * rc, 0.0])?,
-        concave_strip([-w, y0 + rc, BODY_FLOOR], [-1.0, 0.0, 0.0], down, rf, [0.0, y1 - y0 - 2.0 * rc, 0.0])?,
-        concave_strip([-w + rc, y0, BODY_FLOOR], [0.0, -1.0, 0.0], down, rf, [2.0 * (w - rc), 0.0, 0.0])?,
-        concave_strip([-w + rc, y1, BODY_FLOOR], [0.0, 1.0, 0.0], down, rf, [2.0 * (w - rc), 0.0, 0.0])?,
-        concave_torus_arc(w - rc, y0 + rc, BODY_FLOOR, rc, rf, -FRAC_PI_2, FRAC_PI_2)?,
-        concave_torus_arc(w - rc, y1 - rc, BODY_FLOOR, rc, rf, 0.0, FRAC_PI_2)?,
-        concave_torus_arc(-w + rc, y1 - rc, BODY_FLOOR, rc, rf, FRAC_PI_2, FRAC_PI_2)?,
-        concave_torus_arc(-w + rc, y0 + rc, BODY_FLOOR, rc, rf, PI, FRAC_PI_2)?,
-    ];
-    let mut root = pieces[0].clone();
-    for p in &pieces[1..] {
-        root = fuse(&root, p)?;
-    }
-    Ok((boss, root))
+    Ok(boss)
 }
 
-fn leaning_boss() -> Result<(Shape, Shape, Vec<Shape>), Refusal> {
+fn leaning_boss() -> Result<(Shape, Vec<Shape>), Refusal> {
     let [x0, x1] = LEAN_SIDES;
     let (c, r) = ((x0 + x1) / 2.0, (x1 - x0) / 2.0);
     let (far, bottom) = (LEAN_FROM + 15.0, -110.0);
@@ -843,33 +462,13 @@ fn leaning_boss() -> Result<(Shape, Shape, Vec<Shape>), Refusal> {
     let (on, up) = ([0.0, LEAN_FROM, BODY_FLOOR], [0.0, -s, co]);
     let boss = keep_half(&stock, on, up)?;
 
-    // Exact analytical R5 root fillet around the U-shape, clipped above the 22° leaning face
-    let down = [0.0, 0.0, -1.0];
-    let r_right = concave_strip(
-        [x1, LEAN_END, BODY_FLOOR],
-        [1.0, 0.0, 0.0],
-        down,
-        LEAN_ROOT,
-        [0.0, far - LEAN_END, 0.0],
-    )?;
-    let r_left = concave_strip(
-        [x0, LEAN_END, BODY_FLOOR],
-        [-1.0, 0.0, 0.0],
-        down,
-        LEAN_ROOT,
-        [0.0, far - LEAN_END, 0.0],
-    )?;
-    let r_end = concave_torus_arc(c, LEAN_END, BODY_FLOOR, r, LEAN_ROOT, PI, PI)?;
-    let root_raw = fuse(&fuse(&r_right, &r_left)?, &r_end)?;
-    let root = keep_half(&root_raw, on, up)?;
-
     let foot = [c, LEAN_END, BODY_FLOOR - (LEAN_FROM - LEAN_END) * s / co];
     let slope = [0.0, co, s];
     let mut holes = Vec::with_capacity(LEAN_HOLES.len());
     for &(along, bores) in &LEAN_HOLES {
         holes.push(turned(add(foot, scale(slope, along)), up, &drilled(bores))?);
     }
-    Ok((boss, root, holes))
+    Ok((boss, holes))
 }
 
 pub fn build() -> Result<Shape, Refusal> {
@@ -893,38 +492,104 @@ pub fn build() -> Result<Shape, Refusal> {
         }
     }
     for [x, y] in DOWELS {
-        let dowel = turned([x, y, 0.0], [0.0, 0.0, 1.0], &drilled(&[(DOWEL, DOWEL_DEPTH)]))?;
+        let dowel = turned(
+            [x, y, 0.0],
+            [0.0, 0.0, 1.0],
+            &drilled(&[(DOWEL, DOWEL_DEPTH)]),
+        )?;
         part = cut(&part, &dowel)?;
     }
 
-    let top = milled(&top_pocket_walls(), MILL, TOP_FLOOR, PLATE + 1.0)?;
+    let top = pocket(&top_pocket_walls(), MILL, TOP_FLOOR, PLATE + 1.0)?;
     let under = under_pocket()?;
-    for pocket in [&top, &under] {
-        part = cut(&part, pocket)?;
-        part = cut(&part, &mirror_x(pocket)?)?;
+    for p in [&top, &under] {
+        part = cut(&part, p)?;
+        part = cut(&part, &mirror_x(p)?)?;
     }
+    // The pockets' floor and ceiling rims, rounded as the ball-end mill leaves them.
+    let rims: Vec<Edge> = all_edges(&part)
+        .into_iter()
+        .filter(|e| {
+            edge_midpoint(e).is_some_and(|m| {
+                (m.z() - TOP_FLOOR).abs() < 1e-6 || (m.z() - UNDER_CEILING).abs() < 1e-6
+            })
+        })
+        .collect();
+    part = fillet_edges(&part, &rims, MILL)?;
+    // The under pockets' mouths, chamfered 45°.
+    let mouths: Vec<Edge> = all_edges(&part)
+        .into_iter()
+        .filter(|e| {
+            edge_midpoint(e).is_some_and(|m| {
+                let ax = m.x().abs();
+                (m.z() - BODY_FLOOR).abs() < 1e-6
+                    && ax > UNDER_POCKET[0][0] - UNDER_CHAMFER
+                    && ax < UNDER_POCKET[1][0] + UNDER_CHAMFER
+                    && m.y() > UNDER_POCKET[0][1] - UNDER_CHAMFER
+                    && m.y() < UNDER_POCKET[3][1] + UNDER_CHAMFER
+            })
+        })
+        .collect();
+    let mut mouth = MakeChamfer::new(part.clone());
+    for e in &mouths {
+        mouth.add_sym(UNDER_CHAMFER, e);
+    }
+    mouth.build();
+    if !mouth.is_done() {
+        return Err(format!(
+            "MakeChamfer could not chamfer the under pockets' mouths: {:?}",
+            mouth.last_error()
+        )
+        .into());
+    }
+    part = mouth.shape()?.clone();
     part = cut(&part, &slot()?)?;
 
-    let (lboss, lroot) = lower_boss()?;
+    let lboss = lower_boss()?;
     for dy in [0.0, LOWER_PITCH] {
         part = fuse(&part, &translate(&lboss, 0.0, dy, 0.0)?)?;
-        part = fuse(&part, &translate(&lroot, 0.0, dy, 0.0)?)?;
     }
+    let (rboss, rholes) = leaning_boss()?;
+    part = fuse(&part, &rboss)?;
+    part = fuse(&part, &mirror_x(&rboss)?)?;
 
-    let (rboss, rroot, rholes) = leaning_boss()?;
-    for mirrored in [false, true] {
-        let place = |s: &Shape| -> Result<Shape, Refusal> {
-            if mirrored {
-                mirror_x(s)
-            } else {
-                Ok(s.clone())
-            }
-        };
-        part = fuse(&part, &place(&rboss)?)?;
-        part = fuse(&part, &place(&rroot)?)?;
-        for h in &rholes {
-            part = cut(&part, &place(h)?)?;
+    // The bosses' roots on the body's floor: the lower bosses' rounded rectangles, and the
+    // leaning bosses' U-shapes up to where their leaning faces meet the floor.
+    let [w, y0, y1, _] = LOWER;
+    let [x0, x1] = LEAN_SIDES;
+    let (lean_r, lean_c) = ((x1 - x0) / 2.0, (x0 + x1) / 2.0);
+    let mut roots = MakeFillet::new(part.clone());
+    for e in all_edges(&part) {
+        let Some(m) = edge_midpoint(&e) else { continue };
+        if (m.z() - BODY_FLOOR).abs() > 1e-6 {
+            continue;
         }
+        let ax = m.x().abs();
+        let lower = ax <= w + 1e-6
+            && [0.0, LOWER_PITCH]
+                .iter()
+                .any(|dy| m.y() >= y0 + dy - 1e-6 && m.y() <= y1 + dy + 1e-6);
+        let leaning = (ax - lean_c).abs() <= lean_r + 1e-6
+            && m.y() >= LEAN_END - lean_r - 1e-6
+            && m.y() < LEAN_FROM - 1.0;
+        if lower {
+            roots.add_radius(LOWER_ROOT, &e);
+        } else if leaning {
+            roots.add_radius(LEAN_ROOT, &e);
+        }
+    }
+    roots.build();
+    if !roots.is_done() {
+        return Err(format!(
+            "MakeFillet could not round the bosses' roots: {:?}",
+            roots.last_error()
+        )
+        .into());
+    }
+    part = roots.shape()?.clone();
+    for h in &rholes {
+        part = cut(&part, h)?;
+        part = cut(&part, &mirror_x(h)?)?;
     }
     Ok(part)
 }

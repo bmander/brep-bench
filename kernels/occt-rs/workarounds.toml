@@ -1,12 +1,10 @@
 # The cases occt-rs builds by working around a feature it lacks, and what that is
 # (SPEC.md, "A workaround is flagged").
 "chamfer/octahedron-all-edges-mitered" = "no miter where four chamfers meet"
-"chamfer/variable-distance-edge" = "no chamfer with a varying distance"
 "cnc/t-slot-round-a-corner" = "no sweep of a solid"
 "geometry/ellipsoid" = "no ellipsoid"
 "geometry/ellipsoid-half" = "no ellipsoid"
 "integration/nist-ctc-01" = "no round of concave edges mitred round a sharp corner; mitred root rounds carved by cylinders"
-"integration/nist-ctc-04" = "no round of a pocket floor rim through obtuse corners; pocket rounds sewn analytically"
 "integration/nist-ctc-05" = "no round of an edge chain over sharp corners; crown-to-hub blends built with rolling-ball pipes"
 "loft/slab-pinched-on-four-guides" = "no loft along guides"
 "loft/square-spire-on-four-guides" = "no loft along guides"
