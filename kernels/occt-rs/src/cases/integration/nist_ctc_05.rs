@@ -5,7 +5,6 @@
 use crate::helpers::*;
 use crate::Refusal;
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
-use occt_brepfill::api::ThruSections;
 use occt_geom::{Circle, Curve, HCurve, HSurface, Plane, Surface};
 use occt_gp::{Ax1, Ax2, Ax3, Dir, Pnt, Vec3};
 use occt_topo::{Edge, Face, Shape};
@@ -299,7 +298,7 @@ fn outline(corners: &[Corner]) -> Vec<Step> {
 }
 
 fn turned() -> Result<Shape, Refusal> {
-    let (r, t, h, c, f) = (FLANGE_RADIUS, FLANGE_TOP, HUB_RADIUS, HUB_CHAMFER, ROUND);
+    let (r, t, h, c) = (FLANGE_RADIUS, FLANGE_TOP, HUB_RADIUS, HUB_CHAMFER);
     let (face, _) = section_face(
         [0.0; 3],
         Y,
@@ -307,9 +306,8 @@ fn turned() -> Result<Shape, Refusal> {
         &[
             L([0.0, 0.0], [r, 0.0]),
             L([r, 0.0], [r, t]),
-            L([r, t], [h + f, t]),
-            A([h + f, t + f], f, PI, 1.5 * PI),
-            L([h, t + f], [h, HUB_TOP - c]),
+            L([r, t], [h, t]),
+            L([h, t], [h, HUB_TOP - c]),
             L([h, HUB_TOP - c], [h - c, HUB_TOP]),
             L([h - c, HUB_TOP], [0.0, HUB_TOP]),
             L([0.0, HUB_TOP], [0.0, 0.0]),
@@ -335,188 +333,31 @@ fn bore() -> Result<Shape, Refusal> {
     revolve(face.as_shape(), Ax1::new(Pnt::new(0.0, 0.0, 0.0), Dir::DZ), TAU)
 }
 
+/// The bar across the flange: its top a flat between two strips of the crown.
 fn bar() -> Result<Shape, Refusal> {
-    let (w, f, t) = (BAR_HALF, ROUND, FLANGE_TOP);
+    let (w, c) = (BAR_HALF, [0.0, CROWN_AXIS]);
+    let shoulder = (CROWN_RADIUS.powi(2) - w * w).sqrt() + CROWN_AXIS;
+    let crease = (CROWN_RADIUS.powi(2) - (BAR_FLAT - CROWN_AXIS).powi(2)).sqrt();
     section_prism(
         [-BAR_REACH, 0.0, 0.0],
         Y,
         Z,
-        &[
-            L([-w - f, 0.5], [w + f, 0.5]),
-            L([w + f, 0.5], [w + f, t]),
-            A([w + f, t + f], f, PI, 1.5 * PI),
-            L([w, t + f], [w, BAR_FLAT]),
-            L([w, BAR_FLAT], [-w, BAR_FLAT]),
-            L([-w, BAR_FLAT], [-w, t + f]),
-            A([-w - f, t + f], f, -FRAC_PI_2, 0.0),
-            L([-w - f, t], [-w - f, 0.5]),
-        ],
+        &outline(&[
+            ([-w, 0.5], None),
+            ([w, 0.5], None),
+            ([w, shoulder], Some((c, true))),
+            ([crease, BAR_FLAT], None),
+            ([-crease, BAR_FLAT], Some((c, true))),
+            ([-w, shoulder], None),
+        ]),
         2.0 * BAR_REACH,
     )
 }
 
-/// Circular rolling-ball pipe on `+X` swept over `y in [y0, y1]` along the spine `C(y)` at
-/// distance `HUB_RADIUS + ROUND + dr1` from Z and `CROWN_RADIUS + ROUND + dr2` from the crown
-/// axis, of radius `ROUND`, used as a subtractive cutter to carve one quadrant's hub-crown canal.
-fn hub_crown_pipe_range(y0: f64, y1: f64, dr1: f64, dr2: f64) -> Result<Shape, Refusal> {
-    let r1 = HUB_RADIUS + ROUND + dr1;
-    let r2 = CROWN_RADIUS + ROUND + dr2;
-    let zc = CROWN_AXIS;
-    let f = ROUND;
-
-    let mut loft = ThruSections::new(true, false, 1e-6);
-    let n_sec = 7usize;
-    for i in 0..n_sec {
-        let y = y0 + (y1 - y0) * (i as f64) / ((n_sec - 1) as f64);
-        let x0 = (r1 * r1 - y * y).sqrt();
-        let z0 = zc + (r2 * r2 - y * y).sqrt();
-        let c = [x0, y, z0];
-        let t = [-y / x0, 1.0, -y / (z0 - zc)];
-        // Place circle seam outward (+n_h) into empty air so each canal is a single B-spline face
-        let a = [x0 / r1, y / r1, 0.0];
-        let ax2 = Ax2::new(mm_pnt(c), dir(t)?, dir(a)?)?;
-        let w = circle_wire(ax2, f * IN)?;
-        loft.add_wire(&w);
-    }
-    loft.build()?;
-    if !loft.is_done() {
-        return Err(Refusal("hub_crown_pipe: ThruSections not done".into()));
-    }
-    Ok(loft.shape().clone())
-}
-
-fn corner(sx: f64, sy: f64) -> Result<Shape, Refusal> {
-    let f = ROUND;
-    let k = [
-        sx * ((HUB_RADIUS + f).powi(2) - (BAR_HALF + f).powi(2)).sqrt(),
-        sy * (BAR_HALF + f),
-    ];
-    let (hub, wall) = (HUB_RADIUS - 0.05, BAR_HALF - 0.05);
-    let foot = [sx * (hub * hub - wall * wall).sqrt(), sy * wall];
-    let toward = [
-        k[0] * hub / (HUB_RADIUS + f),
-        k[1] * hub / (HUB_RADIUS + f),
-    ];
-    let quad = section_prism(
-        [0.0, 0.0, 0.9],
-        X,
-        Y,
-        &[
-            L(k, [k[0], sy * wall]),
-            L([k[0], sy * wall], foot),
-            L(foot, toward),
-            L(toward, k),
-        ],
-        1.7,
-    )?;
-    let z = FLANGE_TOP + f;
-    let (cutter_face, _) = section_face(
-        [k[0], k[1], 0.0],
-        X,
-        Z,
-        &[
-            L([0.0, z - f], [0.0, 3.0]),
-            L([0.0, 3.0], [f, 3.0]),
-            L([f, 3.0], [f, z]),
-            A([0.0, z], f, -FRAC_PI_2, 0.0),
-        ],
-    )?;
-    let cutter = revolve(
-        cutter_face.as_shape(),
-        Ax1::new(mm_pnt([k[0], k[1], 0.0]), Dir::DZ),
-        TAU,
-    )?;
-    cut(&quad, &cutter)
-}
-
-fn bar_tall() -> Result<Shape, Refusal> {
-    let (w, f, t) = (BAR_HALF, ROUND, FLANGE_TOP);
-    section_prism(
-        [-(BAR_REACH + 0.5), 0.0, 0.0],
-        Y,
-        Z,
-        &[
-            L([-w - f, 0.4], [w + f, 0.4]),
-            L([w + f, 0.4], [w + f, t]),
-            A([w + f, t + f], f, PI, 1.5 * PI),
-            L([w, t + f], [w, 3.0]),
-            L([w, 3.0], [-w, 3.0]),
-            L([-w, 3.0], [-w, t + f]),
-            A([-w - f, t + f], f, -FRAC_PI_2, 0.0),
-            L([-w - f, t], [-w - f, 0.4]),
-        ],
-        2.0 * (BAR_REACH + 0.5),
-    )
-}
-
+/// The flange, hub and bar with the roots between them rounded: around the hub on the flange and
+/// over the bar's top, up the four corners of hub and bar, and along the bar's foot.
 fn body() -> Result<Shape, Refusal> {
-    let crown_cyl = cylinder(
-        Ax2::new(
-            mm_pnt([-(BAR_REACH + 1.0), 0.0, CROWN_AXIS]),
-            Dir::DX,
-            Dir::new(0.0, 0.0, -1.0)?,
-        )?,
-        CROWN_RADIUS * IN,
-        2.0 * (BAR_REACH + 1.0) * IN,
-    )?;
-    let bar_crowned = common(&bar()?, &crown_cyl)?;
-    let mut body = fuse(&turned()?, &bar_crowned)?;
-
-    // Add the 4 vertical/ball corners trimmed by crown_cyl
-    let mut core_env = bar_tall()?;
-    for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
-        let c_raw = corner(sx, sy)?;
-        core_env = fuse(&core_env, &c_raw)?;
-        let c = common(&c_raw, &crown_cyl)?;
-        body = fuse(&body, &c)?;
-    }
-
-    // Fuse a stepped collar inset by `trim = 0.001"` inside the ball center, then carve out the
-    // exact flat torus + 4 rolling-ball pipes + shifted shave cutters that remove any collar lip
-    // beyond the tilted touch curves P_h(y), P_c(y) without touching the true fillet.
-    let trim = 0.001;
-    let hub_fat = cylinder(
-        Ax2::new(mm_pnt([0.0, 0.0, 0.5]), Dir::DZ, Dir::DY)?,
-        (HUB_RADIUS + ROUND - trim) * IN,
-        (BAR_FLAT + ROUND - trim - 0.5) * IN,
-    )?;
-    let crown_fat = cylinder(
-        Ax2::new(
-            mm_pnt([-(BAR_REACH + 1.5), 0.0, CROWN_AXIS]),
-            Dir::DX,
-            Dir::new(0.0, 0.0, -1.0)?,
-        )?,
-        (CROWN_RADIUS + ROUND - trim) * IN,
-        2.0 * (BAR_REACH + 1.5) * IN,
-    )?;
-    let collar = common(&common(&hub_fat, &crown_fat)?, &core_env)?;
-    body = fuse(&body, &collar)?;
-
-    let eps = 2e-5; // 0.5 um clearance -> safely above 7-section spline sag, zero tangency
-    for (dr, dz) in [(eps, eps), (0.02, eps), (eps, 0.02)] {
-        let flat_torus = torus(
-            Ax2::new(
-                mm_pnt([0.0, 0.0, BAR_FLAT + ROUND + dz]),
-                Dir::DZ,
-                Dir::DY,
-            )?,
-            (HUB_RADIUS + ROUND + dr) * IN,
-            ROUND * IN,
-        )?;
-        body = cut(&body, &flat_torus)?;
-    }
-
-    let z_axis = Ax1::new(Pnt::new(0.0, 0.0, 0.0), Dir::DZ);
-    for (ya, yb) in [(1.22, 3.25), (-3.25, -1.22)] {
-        for (dr1, dr2) in [(eps, eps), (0.025, eps), (eps, 0.025)] {
-            let pipe_pos = hub_crown_pipe_range(ya, yb, dr1, dr2)?;
-            let pipe_neg = rotate(&pipe_pos, z_axis, PI)?;
-            body = cut(&body, &pipe_pos)?;
-            body = cut(&body, &pipe_neg)?;
-        }
-    }
-
-    body = cut(&body, &bore()?)?;
+    let mut body = fuse(&turned()?, &bar()?)?;
     for x0 in [FLAT_X, -12.0] {
         let flat = box_corners(
             mm_pnt([x0, -12.0, -1.0]),
@@ -524,7 +365,16 @@ fn body() -> Result<Shape, Refusal> {
         )?;
         body = cut(&body, &flat)?;
     }
-    Ok(body)
+    let near = |a: f64, b: f64| (a - b * IN).abs() < 1e-6;
+    let roots = edges_where(&body, |p| {
+        let on_flange = near(p.z(), FLANGE_TOP);
+        // The hub's seam has its middle above the bar.
+        let on_bar = p.z() > FLANGE_TOP * IN && p.z() < BAR_FLAT * IN + 1e-6;
+        let on_hub = near(p.x().hypot(p.y()), HUB_RADIUS);
+        on_hub && (on_flange || on_bar) || on_flange && near(p.y().abs(), BAR_HALF)
+    });
+    let body = fillet_edges(&body, &roots, ROUND * IN)?;
+    cut(&body, &bore()?)
 }
 
 fn leaning_prism(y0: f64, front: bool, foot: f64, reach: f64) -> Result<Shape, Refusal> {
