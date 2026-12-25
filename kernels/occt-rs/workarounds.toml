@@ -4,7 +4,6 @@
 "cnc/t-slot-round-a-corner" = "no sweep of a solid"
 "geometry/ellipsoid" = "no ellipsoid"
 "geometry/ellipsoid-half" = "no ellipsoid"
-"integration/nist-ctc-01" = "no round of concave edges mitred round a sharp corner; mitred root rounds carved by cylinders"
 "integration/nist-ctc-05" = "no round of an edge chain over sharp corners; crown-to-hub blends built with rolling-ball pipes"
 "loft/slab-pinched-on-four-guides" = "no loft along guides"
 "loft/square-spire-on-four-guides" = "no loft along guides"
