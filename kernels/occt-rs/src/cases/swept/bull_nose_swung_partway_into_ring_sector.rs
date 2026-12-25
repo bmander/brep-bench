@@ -1,11 +1,12 @@
 //! A bull-nose mill swung partway into a curved block.
 
 use crate::helpers::revolve;
-use crate::sweep::{cut_all, plane, ring_sector, turn, turned, SplitCut, SPAN};
+use crate::sweep::{ring_sector, turn};
 use crate::Refusal;
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
 use occt_geom::{Circle, Curve, HCurve, HSurface, Plane, Surface};
 use occt_gp::{Ax1, Ax2, Ax3, Pnt, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 use std::f64::consts::PI;
 use std::sync::Arc;
@@ -55,7 +56,11 @@ fn mill() -> Result<Shape, Refusal> {
 pub fn build() -> Result<Shape, Refusal> {
     let oz = Ax1::from_d(D::Z);
     let tool = turn(&mill()?, oz, START)?;
-    let through_axes = turn(&plane((0.0, 0.0, 0.0), (0.0, 1.0, 0.0))?, oz, START)?;
-    let swept = turned(&tool, oz, STOP - START, &[SplitCut::from(through_axes)], SPAN)?;
-    cut_all(&ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?, &swept)
+    Ok(sweep_cut(
+        &ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?,
+        &tool,
+        &Motion::turn(oz),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }

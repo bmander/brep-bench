@@ -1,9 +1,9 @@
 //! A box slid any way (parameterized via BREP_BENCH_PARAMS).
 
 use crate::helpers::box_corners;
-use crate::sweep::{slid, united};
 use crate::Refusal;
-use occt_gp::Pnt;
+use occt_gp::{Pnt, Vec3};
+use occt_solidsweep::{sweep_solid, Motion};
 use occt_topo::Shape;
 
 fn param(name: &str, default: f64) -> f64 {
@@ -35,11 +35,11 @@ pub fn build() -> Result<Shape, Refusal> {
     let distance = param("distance", 98.0_f64.sqrt());
     let lean = param("lean", (3.0 / 98.0_f64.sqrt()).acos().to_degrees()).to_radians();
     let turn = param("turn", (5.0_f64 / 8.0).atan().to_degrees()).to_radians();
-    let slide = (
+    let slide = Vec3::new(
         distance * lean.sin() * turn.cos(),
         distance * lean.sin() * turn.sin(),
         distance * lean.cos(),
     );
     let start = box_corners(Pnt::new(0.0, 0.0, 0.0), Pnt::new(length, width, height))?;
-    united(&slid(&start, slide, &[])?)
+    Ok(sweep_solid(&start, &Motion::slide(slide), 0.0, 1.0)?)
 }
