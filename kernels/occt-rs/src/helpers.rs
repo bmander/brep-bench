@@ -5,7 +5,7 @@ use occt_bop::{Common, Cut, Defeaturing, Fuse};
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
 use occt_brepbuilder2::modifier::Transform;
 use occt_fillet::{BlendSection, MakeChamfer, MakeFillet};
-use occt_geom::{Circle, Curve, GeomCurve, GeomSurface, Plane, Surface};
+use occt_geom::{BezierCurve, Circle, Curve, GeomCurve, GeomSurface, Plane, Surface};
 use occt_gp::{Ax1, Ax2, Ax3, Dir, Pln, Pnt, Pnt2d, Trsf, Vec3};
 use occt_offset::{DraftAngle, JoinType, MakeOffset, MakeOffsetShape, MakeThickSolid, OffsetMode};
 use occt_prim::api::{MakeBox, MakeOneAxis};
@@ -967,4 +967,31 @@ pub fn revolved_meridian(points: &[(f64, f64)], arcs: &[(usize, f64)]) -> Result
         }
     }
     revolve_meridian(&segs, std::f64::consts::TAU)
+}
+
+/// The solid lofted through its end sections along the cubic Bézier `guide` and its three mirror images in the
+/// xz and yz planes (y, x, or both negated): the kernel's loft along guides. Each end is the polygon through the
+/// four guides' end points, or the point where they all meet.
+pub fn loft_on_four_mirrored_guides(guide: &[[f64; 3]]) -> Result<Shape, Refusal> {
+    use occt_brepfill::api::LoftWithGuides;
+    // counter-clockwise seen from +z
+    let signs = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
+    let mirrored = |sx: f64, sy: f64| -> Vec<Pnt> {
+        guide.iter().map(|&[x, y, z]| Pnt::new(sx * x, sy * y, z)).collect()
+    };
+    let mut loft = LoftWithGuides::new(true);
+    for end in [0, guide.len() - 1] {
+        let corners: Vec<Pnt> = signs.iter().map(|&(sx, sy)| mirrored(sx, sy)[end]).collect();
+        if corners.iter().all(|p| p.distance(&corners[0]) < 1e-9) {
+            loft.add_vertex(&occt_brepbuilder::MakeVertex::new(&corners[0]));
+        } else {
+            loft.add_wire(&polygon_wire(&corners)?);
+        }
+    }
+    for &(sx, sy) in &signs {
+        let curve = Arc::new(Curve::Bezier(BezierCurve::new(mirrored(sx, sy))?));
+        loft.add_guide(occt_brepbuilder::MakeEdge::curve(&curve)?.edge()?.as_shape());
+    }
+    loft.build()?;
+    Ok(loft.shape()?.clone())
 }

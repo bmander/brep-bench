@@ -1,13 +1,6 @@
 # The cases occt-rs builds by working around a feature it lacks, and what that is
 # (SPEC.md, "A workaround is flagged").
-"geometry/ellipsoid" = "no ellipsoid"
-"geometry/ellipsoid-half" = "no ellipsoid"
 "integration/nist-ctc-05" = "no round of an edge chain over sharp corners; crown-to-hub blends built with rolling-ball pipes"
-"loft/slab-pinched-on-four-guides" = "no loft along guides"
-"loft/square-spire-on-four-guides" = "no loft along guides"
-"loft/square-to-octagon" = "no loft pairing a corner with a side"
-"loft/square-to-round" = "no loft pairing a corner with an arc"
-"offset/rounded-boxes-in-translation" = "no general Minkowski sum of solids. Grow the convex hull of the pairwise vertex sums"
 "swept/ball-along-spline-groove" = "no sweep of a solid"
 "swept/ball-swung-across-its-own-center-line" = "no sweep of a solid"
 "swept/bull-nose-along-line-arc-line" = "no sweep of a solid"
