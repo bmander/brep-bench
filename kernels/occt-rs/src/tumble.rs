@@ -8,7 +8,7 @@
 
 use crate::Refusal;
 use occt_envelope::canal::{CanalTool, CircleSpine};
-use occt_envelope::{sweep_canal, CompoundMotion};
+use occt_envelope::{sweep_canal, sweep_canal_boolean, CompoundMotion, Op};
 use occt_topo::Shape;
 
 /// The cases' common description: the torus centred at `centre` (axis z, tube-centre radius 1,
@@ -34,28 +34,21 @@ pub enum Crossed {
 }
 
 /// The crossed pair of the cases `swept/tumbling-torus-crossed-*`: the forward and reverse
-/// sweeps (second turn by −t and by +t), each swept on its own, then combined by `op`.
+/// sweeps (second turn by −t and by +t), combined by `op` directly on their exact envelopes.
 // 0.7071 is the cases' own number, not 1/√2
 #[allow(clippy::approx_constant)]
 pub fn crossed(op: Crossed) -> Result<Shape, Refusal> {
-    let a = tumble([3.0, 0.0, 2.0], 0.22, 45.0, 20.0, 0.7071, 0.7, -1.0, -100.0, 100.0)?;
-    let b = tumble([3.0, 0.0, 2.0], 0.22, 45.0, 20.0, 0.7071, 0.7, 1.0, -100.0, 100.0)?;
-    let out = match op {
-        Crossed::Union => {
-            let mut f = occt_bop::Fuse::new(a, b);
-            f.build();
-            (f.is_done() && !f.has_errors()).then(|| f.shape().clone())
-        }
-        Crossed::Intersection => {
-            let mut f = occt_bop::Common::new(a, b);
-            f.build();
-            (f.is_done() && !f.has_errors()).then(|| f.shape().clone())
-        }
-        Crossed::Difference => {
-            let mut f = occt_bop::Cut::new(a, b);
-            f.build();
-            (f.is_done() && !f.has_errors()).then(|| f.shape().clone())
-        }
+    let (l, a) = (45.0_f64.to_radians(), 20.0_f64.to_radians());
+    let q = [0.0, 0.7071 * l.cos(), 0.7071 * l.sin()];
+    let u = [a.cos(), a.sin() * l.cos(), a.sin() * l.sin()];
+    let tool = CanalTool { spine: CircleSpine { centre: [3.0, 0.0, 2.0], axis: [0.0, 0.0, 1.0], radius: 1.0 }, r: 0.22 };
+    let ma = CompoundMotion::new().turn([2.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.7).turn(q, u, -1.0);
+    let mb = CompoundMotion::new().turn([2.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.7).turn(q, u, 1.0);
+    let (t0, t1) = (-100.0_f64.to_radians(), 100.0_f64.to_radians());
+    let op = match op {
+        Crossed::Union => Op::Fuse,
+        Crossed::Intersection => Op::Common,
+        Crossed::Difference => Op::Cut,
     };
-    out.ok_or_else(|| Refusal("the Boolean operation on the two torus sweeps failed".into()))
+    Ok(sweep_canal_boolean((&tool, &ma, t0, t1), (&tool, &mb, t0, t1), op)?)
 }
