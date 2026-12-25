@@ -16,7 +16,7 @@ in std.front {
   r := point hint((4, 3))
   vertical (axle := line(s, m))
   horizontal (flat := line(m, r))
-  (bowl := arc(center: o, from: s, to: r))
+  (bowl := arc(center: o, start: s, end: r))
   radius(5mm) bowl
   o level(right) m
   o distance(3mm, along: up) m

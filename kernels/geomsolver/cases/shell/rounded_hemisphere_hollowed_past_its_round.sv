@@ -16,7 +16,7 @@ in std.front {
   e := point hint((5, 0))
   n := point hint((0, 5))
   horizontal (flat := line(o, e))
-  (dome := arc(center: o, from: e, to: n))
+  (dome := arc(center: o, start: e, end: n))
   vertical (axle := line(n, o))
   radius(5mm) dome
 }

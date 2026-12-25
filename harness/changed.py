@@ -15,7 +15,7 @@ changed decides it:
 - a kernel's implementation of a case: that kernel runs that case again;
 - whatever runs a case a challenge requires (SPEC.md, "A challenge") runs the challenge too;
 - anything else of a kernel's (kernels/<kernel>/): that kernel runs every case again, except its
-  workarounds.toml and elegance.toml, which only the site reads;
+  workarounds.toml, elegance.toml and modules.toml, which only the site reads;
 - a kernel's entry in kernels.json, added or changed in how it is built or run: that kernel runs
   every case again. A change to which kernel is the reference draws every case again; a change to
   what the board only shows (its licence, languages, note, the files its binary's size counts)
@@ -56,9 +56,9 @@ MEASURER = ("harness/mass/src/", "harness/mass/Cargo.toml",
 PARAMETERIZED = "harness/params.py"
 # the code that draws the cases: a change under it draws every case again
 REDRAW = "harness/draw/"
-# a kernel's flags of its implementations (its workarounds, its elegant ones), which the site reads
-# and no run depends on
-FLAGS = {"workarounds.toml", "elegance.toml"}
+# a kernel's flags of its implementations (its workarounds, its elegant ones), and the modules they
+# are written in, which the site reads and no run depends on
+FLAGS = {"workarounds.toml", "elegance.toml", "modules.toml"}
 # the fields of a kernel's entry in kernels.json that a run depends on
 RUN_FIELDS = ("build", "command", "version", "source", "measured", "step")
 

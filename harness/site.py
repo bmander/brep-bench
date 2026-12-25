@@ -36,8 +36,9 @@ import step  # noqa: E402
 from highlight import loc, pieces, render  # noqa: E402
 import likeness  # noqa: E402
 import markdown  # noqa: E402
+import modules  # noqa: E402
 from run import FROM_MESH, STEP_KEPT, STEP_SUFFIX, STL_KEPT, keep_file  # noqa: E402
-from suite import ROOT, cases as read_cases, kernels as read_kernels, source  # noqa: E402
+from suite import ROOT, cases as read_cases, kernels as read_kernels  # noqa: E402
 SITE = os.path.join(ROOT, "site")
 REPO = "https://github.com/bmander/brep-bench"
 HOME = "https://brepbench.org"
@@ -337,11 +338,7 @@ def board(registry, results, cases, drawings):
 
 def lines_of(kernel, cid):
     """The lines of code of `kernel`'s implementation of case `cid`, or None if it has none."""
-    src = source(kernel, cid)
-    if not src or not os.path.exists(src):
-        return None
-    with open(src, encoding="utf-8") as f:
-        return loc(f.read(), src)
+    return modules.lines(modules.read(kernel, cid))
 
 
 # what a run cost: each measure's name on the board, and the field of a result's row it is read from
@@ -521,11 +518,7 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
             keep_file(stl, os.path.join(SITE, "meshes", name, cid + ".stl"))
             href = f"{up}meshes/{e(name)}/{e(cid)}.stl"
             mb = os.path.getsize(stl) / 1e6
-        src = source(registry.get(name, {}), cid)
-        code = None
-        if src and os.path.exists(src):
-            with open(src, encoding="utf-8") as f:
-                code = f.read()
+        code = modules.read(registry.get(name, {}), cid)
         o = row["outcome"] if row else "missing"
         wa = r["workarounds"].get(cid)
         neat = r["elegance"].get(cid)
@@ -534,8 +527,8 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
                         "step": step_href, "step_mb": step_mb,
                         "writes": registry.get(name, {}).get("step"),
                         "wa": wa,
-                        "neat": neat, "facets": facets, "src": src, "code": code,
-                        "loc": None if code is None else loc(code, src),
+                        "neat": neat, "facets": facets, "code": code,
+                        "loc": modules.lines(code),
                         "label": "–" if o == "missing" else
                                  o + (" †" if wa else "") + (" ✦" if neat else "")
                                  + (" ▦" if facets is not None else "")
@@ -949,7 +942,7 @@ def reference_entry(c, ref_path, mesh_path, up):
                       for k, p in (("step", ref_path), ("stl", mesh_path)) if k in hrefs],
             "origin": likeness.header(c).get("origin"), "made": made,
             "path": os.path.relpath(ref_path, ROOT), "wa": None, "neat": None, "facets": None,
-            "src": None, "code": None, "loc": None, "label": "the answer", "measures": None,
+            "code": [], "loc": None, "label": "the answer", "measures": None,
             "likeness": None, "friends": []}
 
 
@@ -1281,12 +1274,14 @@ def entry(en, exp):
         out.append("<p class=muted>None.</p>")
 
     out.append("<h3>Implementation</h3>")
-    src, code, n = en["src"], en["code"], en["loc"]
-    if code is None:
+    if not en["code"]:
         out.append("<p class=muted>No implementation yet.</p>")
-    else:
+    if len(en["code"]) > 1:
+        out.append(f"<p class=muted>{en['loc']} lines of code in {len(en['code'])} files.</p>")
+    for src, code in en["code"]:
         rel = os.path.relpath(src, ROOT)
         marked, laid = pieces(code, src)
+        n = loc(code, src)
         out.append(f"<p class=muted><a href='{REPO}/blob/main/{e(rel)}'>{e(rel)}</a> · {n} "
                    f"line{'' if n == 1 else 's'} of code{' as laid out here' if laid else ''}, "
                    f"comments left out</p><pre class=code>{render(marked)}</pre>")

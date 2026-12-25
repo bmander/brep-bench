@@ -1,0 +1,9 @@
+# The modules an implementation of geomsolver's is written in beside its own document, whose lines
+# count with it and whose code its case's page shows (SPEC.md, "An implementation"). The outlines of
+# the #3DBenchy's lettering, `benchy/letters.sv`, are the reference's own data and are not listed.
+
+"integration/benchy" = [
+  "cases/integration/benchy/hull.sv",
+  "cases/integration/benchy/cabin.sv",
+  "cases/integration/benchy/fittings.sv",
+]
