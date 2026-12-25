@@ -1,9 +1,7 @@
 //! A helicon face gear hobbed by its worm.
 //!
-//! occt-envelope's hob, as for the worm wheel. It refuses this gear for now: across the ring the
-//! flanks' contact with the gear runs off to infinity (the flank's normal turns square to the
-//! line of centres), and where that curve meets the tip edge the flank's sheet has to be blown up
-//! at a point to meet the edge's path.
+//! occt-envelope's hob, as for the worm wheel. Across the ring the flanks' contact runs off to
+//! infinity in the angle round the worm, so the kernel charts it along the worm instead.
 
 use crate::Refusal;
 use occt_envelope::hob::{Hob, Worm};
