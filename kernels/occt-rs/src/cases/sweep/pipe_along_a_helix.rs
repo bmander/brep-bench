@@ -66,8 +66,10 @@ pub fn build() -> Result<Shape, Refusal> {
 
     let spine = MakeWire::from_edges(&[path])?.wire()?.clone();
     let mut pipe = MakePipeShell::new(&spine);
-    // the fit's error goes into the volume over the section, so it is asked for in the section's size
-    let tol = 1e-8 * section_r;
+    // the fit's error goes into the volume over the section, so it is asked for in the section's size,
+    // but no finer than the coordinates can carry
+    let reach = (radius + section_r).max(pitch * turns);
+    let tol = (1e-8 * section_r).max(1e-12 * reach);
     pipe.set_tolerance(tol, tol, 1e-6);
     pipe.set_mode_frenet(true)?;
     pipe.add(section.as_shape(), false, false)?;
