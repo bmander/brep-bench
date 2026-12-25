@@ -1,14 +1,15 @@
 //! A straight bevel gear's tooth space cut by its pinion.
 //!
-//! occt-envelope's polyhedral sweep: the pinion's tooth is a frustum of a pyramid (a convex
-//! polyhedron), so the solid it fills under the two turns is built from its face, edge and
-//! vertex sheets in closed form (see `tumbling_cube.rs`), then cut from the blank of revolution.
+//! occt-envelope's `cut_revolved_blank`: the pinion's tooth is a frustum of a pyramid (a convex
+//! polyhedron). The blank's shell and the sheets of the tooth's faces, edges and corners that
+//! ever reach the blank (in closed form, see `tumbling_cube.rs`) make the raw boundary of the
+//! cut gear, trimmed against the exact test "in the blank, outside the swept tooth". The tooth's
+//! end faces never reach the blank (certified), which matters: at mid-mesh the motion turns
+//! about the line of contact, square to them, and they slide in their own planes.
 
-use crate::helpers::{cut, polygon_face, revolve};
 use crate::Refusal;
-use occt_envelope::poly::Polyhedron;
-use occt_envelope::{sweep_polyhedron, CompoundMotion};
-use occt_gp::{Ax1, Dir, Pnt};
+use occt_envelope::poly::{Polyhedron, RevolvedBlank};
+use occt_envelope::{cut_revolved_blank, CompoundMotion};
 use occt_topo::Shape;
 use std::f64::consts::PI;
 
@@ -29,8 +30,7 @@ pub fn build() -> Result<Shape, Refusal> {
     // the blank: the quadrilateral s·g + u·d turned about z
     let at = |s: f64, u: f64| add(mul(g, s), mul(d, u));
     let corners = [at(s_out, -2.0), at(s_out, 6.0), at(s_out - 10.0, 6.0), at(s_out - 10.0, -2.0 * (s_out - 10.0) / s_out)];
-    let section: Vec<Pnt> = corners.iter().map(|c| Pnt::new(c[0], 0.0, c[2])).collect();
-    let blank = revolve(&polygon_face(&section)?.into_shape(), Ax1::new(Pnt::new(0.0, 0.0, 0.0), Dir::DZ), 2.0 * PI)?;
+    let blank = RevolvedBlank { profile: corners.iter().map(|c| [c[0], c[2]]).collect() };
     // the tooth: the pyramid with apex O over the trapezoid P + u·d + w·y (|u| ≤ 2.5,
     // |w| ≤ π/2 − u·tan 20°) in the plane square to g through P = 15√5·g, cut off square to g
     // at 15√5 − 12 and 15√5 + 2
@@ -53,6 +53,5 @@ pub fn build() -> Result<Shape, Refusal> {
     // seen from the blank: turned by t about x, then by t/2 about z
     let motion = CompoundMotion::new().turn([0.0; 3], [1.0, 0.0, 0.0], 1.0).turn([0.0; 3], [0.0, 0.0, 1.0], 0.5);
     let a = 60f64.to_radians();
-    let swept = sweep_polyhedron(&tooth, &motion, -a, a)?;
-    cut(&blank, &swept)
+    Ok(cut_revolved_blank(&blank, &tooth, &motion, -a, a)?)
 }

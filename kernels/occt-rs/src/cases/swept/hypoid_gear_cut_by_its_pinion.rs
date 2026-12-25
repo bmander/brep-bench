@@ -1,15 +1,13 @@
 //! A hypoid gear's tooth space cut by its pinion.
 //!
-//! occt-envelope's polyhedral sweep: the pinion's tooth is the straight bevel case's frustum
-//! of a pyramid turned by φ about the gear's axis (a convex polyhedron), swept by its face, edge
-//! and vertex sheets under the two turns about skew axes (see `tumbling_cube.rs`), then cut from
-//! the blank of revolution.
+//! occt-envelope's `cut_revolved_blank`: the pinion's tooth is the straight bevel case's frustum
+//! of a pyramid turned by φ about the gear's axis (a convex polyhedron), swept by the sheets of
+//! its faces, edges and corners that reach the blank under the two turns about skew axes (see
+//! `straight_bevel_gear_cut_by_its_pinion.rs`).
 
-use crate::helpers::{cut, polygon_face, revolve};
 use crate::Refusal;
-use occt_envelope::poly::Polyhedron;
-use occt_envelope::{sweep_polyhedron, CompoundMotion};
-use occt_gp::{Ax1, Dir, Pnt};
+use occt_envelope::poly::{Polyhedron, RevolvedBlank};
+use occt_envelope::{cut_revolved_blank, CompoundMotion};
 use occt_topo::Shape;
 use std::f64::consts::PI;
 
@@ -29,8 +27,7 @@ pub fn build() -> Result<Shape, Refusal> {
     let s_out = 15.0 * r5;
     let at = |s: f64, u: f64| add(mul(g, s), mul(d, u));
     let corners = [at(s_out, -2.0), at(s_out, 6.0), at(s_out - 10.0, 6.0), at(s_out - 10.0, -2.0 * (s_out - 10.0) / s_out)];
-    let section: Vec<Pnt> = corners.iter().map(|c| Pnt::new(c[0], 0.0, c[2])).collect();
-    let blank = revolve(&polygon_face(&section)?.into_shape(), Ax1::new(Pnt::new(0.0, 0.0, 0.0), Dir::DZ), 2.0 * PI)?;
+    let blank = RevolvedBlank { profile: corners.iter().map(|c| [c[0], c[2]]).collect() };
     // the straight bevel case's tooth, turned by φ about z
     let phi = (24.0 / (75.0 - 5.0 * r5)).asin();
     let turn = |p: [f64; 3]| [phi.cos() * p[0] - phi.sin() * p[1], phi.sin() * p[0] + phi.cos() * p[1], p[2]];
@@ -53,6 +50,5 @@ pub fn build() -> Result<Shape, Refusal> {
     // then by 7t/15 about z
     let motion = CompoundMotion::new().turn([0.0, 12.0, 0.0], [1.0, 0.0, 0.0], 1.0).turn([0.0; 3], [0.0, 0.0, 1.0], 7.0 / 15.0);
     let a = 70f64.to_radians();
-    let swept = sweep_polyhedron(&tooth, &motion, -a, a)?;
-    cut(&blank, &swept)
+    Ok(cut_revolved_blank(&blank, &tooth, &motion, -a, a)?)
 }
