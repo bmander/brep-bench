@@ -4,6 +4,7 @@
 
 use crate::helpers::*;
 use crate::Refusal;
+use occt_bop::Cut;
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
 use occt_geom::{Circle, Curve, HCurve, HSurface, Plane, Surface};
 use occt_gp::{Ax1, Ax2, Ax3, Dir, Pnt, Vec3};
@@ -498,20 +499,23 @@ fn drill(at: [f64; 3], axis: [f64; 3], r: f64, top: f64, depth: f64) -> Result<S
     revolve(face.as_shape(), Ax1::new(mm_pnt(at), dir(axis)?), TAU)
 }
 
-fn apply_cuts(mut part: Shape) -> Result<Shape, Refusal> {
+/// What is drilled, milled and engraved: the bolt holes with their counterbores, on each side the
+/// slot, its holes and the block's cross holes, and the two glyphs.
+fn cutters() -> Result<Vec<Shape>, Refusal> {
+    let mut tools = Vec::new();
     for [x, y] in HOLES {
         let through = cylinder(
             Ax2::from_pnt_dir(mm_pnt([x, y, -0.1]), Dir::DZ),
             HOLE_RADIUS * IN,
             1.2 * IN,
         )?;
-        part = cut(&part, &through)?;
+        tools.push(through);
         let cbore = cylinder(
             Ax2::from_pnt_dir(mm_pnt([x, y, COUNTERBORE_FLOOR]), Dir::DZ),
             COUNTERBORE_RADIUS * IN,
             0.6 * IN,
         )?;
-        part = cut(&part, &cbore)?;
+        tools.push(cbore);
     }
     for s in [1.0, -1.0] {
         let (e, w, out) = (s * SLOT_END, SLOT_HALF, s * 11.0);
@@ -529,38 +533,46 @@ fn apply_cuts(mut part: Shape) -> Result<Shape, Refusal> {
             ],
             1.0,
         )?;
-        part = cut(&part, &slot)?;
+        tools.push(slot);
         for x in SLOT_HOLES {
-            let tool = drill(
+            tools.push(drill(
                 [s * x, 0.0, 0.0],
                 Z,
                 SLOT_HOLE_RADIUS,
                 SLOT_FLOOR + 0.1,
                 SLOT_HOLE_DEPTH,
-            )?;
-            part = cut(&part, &tool)?;
+            )?);
         }
         for [y, z] in CROSS {
-            let tool = drill(
+            tools.push(drill(
                 [0.0, y, z],
                 [s, 0.0, 0.0],
                 CROSS_RADIUS,
                 WING_X + 0.1,
                 CROSS_DEPTH,
-            )?;
-            part = cut(&part, &tool)?;
+            )?);
         }
     }
     for glyph in GLYPHS {
-        let tool = section_prism([ENGRAVED_FLOOR, 0.0, 0.0], Y, Z, &outline(glyph), 0.2)?;
-        part = cut(&part, &tool)?;
+        tools.push(section_prism(
+            [ENGRAVED_FLOOR, 0.0, 0.0],
+            Y,
+            Z,
+            &outline(glyph),
+            0.2,
+        )?);
     }
-    Ok(part)
+    Ok(tools)
 }
 
 pub fn build() -> Result<Shape, Refusal> {
     let mut part = body()?;
     part = fuse(&part, &block_on_hub()?)?;
     part = fuse(&part, &shaft()?)?;
-    apply_cuts(part)
+    let mut op = Cut::new_multi(vec![part], cutters()?);
+    op.build();
+    if !op.is_done() {
+        return Err(Refusal("BOP Cut not done".into()));
+    }
+    Ok(op.shape().clone())
 }
