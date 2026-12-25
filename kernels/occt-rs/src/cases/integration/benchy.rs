@@ -1,11 +1,11 @@
 //! #3DBenchy, the original from its designer's CAD file (1385 faces), built stage by stage from
-//! numbers measured on the reference (its nets, planes and radii; nothing is read at run time).
+//! numbers measured on the reference (its nets, planes, radii and font outlines; nothing is read
+//! at run time).
 //!
-//! Built so far: the hull, the gunwale and the deck well. The hull's side is the reference's own 12 × 6 bicubic
-//! net, the other side its mirror image; the transom is ruled across between the two nets' first
-//! rows (it lies on the extrusion of their profile across the boat, as the reference's does); the
-//! keel z = 0 and the plane z = 30 close it, and the stem and the transom's two corners are
-//! rounded to 2.
+//! The hull's side is the reference's own 12 × 6 bicubic net, the other side its mirror image; the
+//! transom is ruled across between the two nets' first rows (it lies on the extrusion of their
+//! profile across the boat, as the reference's does); the keel z = 0 and the plane z = 30 close
+//! it, and the stem and the transom's two corners are rounded to 2.
 //!
 //! The gunwale is a side view (its top and its bottom, each an arc, a ramp and the bow deck's
 //! slope) within its walls: those of the stern and the sides upright, those of the bow square to
@@ -18,8 +18,24 @@
 //! mitres. Cut out of the boat, its rim is rounded to 0.2, then its three corners to 0.6, from the
 //! sheer down the mitres to where they run out on the floor.
 //!
-//! Refused until the rest is built: the wheelhouse, the small parts and the lettering. A pass is
-//! the original itself, within 2e-5.
+//! The wheelhouse and the cargo box (`benchy/house.rs`) are built from their walls' planes,
+//! hollowed, and fused to the boat once their rooms are cut out of its deck. The small parts
+//! (`benchy/parts.rs`) add the tapered chimney, dashboard steering wheel, stern drain, stern rod
+//! holder with its rounds and bore, and bow hawsepipes with their proud bosses. The three
+//! lettering groups add the keel's recessed `CT3D.xyz` (`benchy/bottom.rs`), the transom's raised
+//! `#3DBenchy` nameplate (`benchy/stern.rs`), and the recessed text inside the wheelhouse's back
+//! wall (`benchy/back_text.rs`).
+
+#[path = "benchy/back_text.rs"]
+mod back_text;
+#[path = "benchy/bottom.rs"]
+mod bottom;
+#[path = "benchy/house.rs"]
+mod house;
+#[path = "benchy/parts.rs"]
+mod parts;
+#[path = "benchy/stern.rs"]
+mod stern;
 
 use crate::helpers::*;
 use crate::Refusal;
@@ -96,17 +112,23 @@ fn sewn_solid(faces: &[Shape]) -> Result<Shape, Refusal> {
     Ok(solid.into_shape())
 }
 
+/// One side of the hull (`sign` = 1 port, -1 starboard), its 12 × 6 bicubic net.
+pub(super) fn hull_side(sign: f64) -> Result<BSplineSurface, Refusal> {
+    let poles: Vec<Pnt> = HULL.iter().flatten().map(|p| pnt([p[0], sign * p[1], p[2]])).collect();
+    Ok(BSplineSurface::new(&poles, 6, &HULL_U_KNOTS, &HULL_V_KNOTS, &HULL_U_MULTS, &HULL_V_MULTS, 3, 3, false, false)?)
+}
+
+/// The transom surface: each ruling across the boat at one point of the rows' common profile.
+pub(super) fn transom_surface() -> Result<BSplineSurface, Refusal> {
+    let poles: Vec<Pnt> = HULL[0].iter().flat_map(|p| [pnt(*p), pnt([p[0], -p[1], p[2]])]).collect();
+    Ok(BSplineSurface::new(&poles, 2, &HULL_V_KNOTS, &[0.0, 1.0], &HULL_V_MULTS, &[2, 2], 3, 1, false, false)?)
+}
+
 /// The hull up to z = 30: both sides, the transom, the keel and the top, the stem and the
 /// transom's corners rounded.
 fn hull() -> Result<Shape, Refusal> {
-    let side = |sign: f64| -> Result<BSplineSurface, Refusal> {
-        let poles: Vec<Pnt> = HULL.iter().flatten().map(|p| pnt([p[0], sign * p[1], p[2]])).collect();
-        Ok(BSplineSurface::new(&poles, 6, &HULL_U_KNOTS, &HULL_V_KNOTS, &HULL_U_MULTS, &HULL_V_MULTS, 3, 3, false, false)?)
-    };
-    let (port, starboard) = (side(1.0)?, side(-1.0)?);
-    // the transom: each ruling across the boat at one point of the rows' common profile
-    let poles: Vec<Pnt> = HULL[0].iter().flat_map(|p| [pnt(*p), pnt([p[0], -p[1], p[2]])]).collect();
-    let transom = BSplineSurface::new(&poles, 2, &HULL_V_KNOTS, &[0.0, 1.0], &HULL_V_MULTS, &[2, 2], 3, 1, false, false)?;
+    let (port, starboard) = (hull_side(1.0)?, hull_side(-1.0)?);
+    let transom = transom_surface()?;
     let keel = level_cap(0.0, &[port.v_iso(0.0)?, starboard.v_iso(0.0)?, transom.u_iso(0.0)?])?;
     let top = level_cap(30.0, &[port.v_iso(1.0)?, starboard.v_iso(1.0)?, transom.u_iso(1.0)?])?;
     let solid = sewn_solid(&[natural(&port)?, natural(&starboard)?, natural(&transom)?, keel, top])?;
@@ -321,13 +343,13 @@ fn rim(solid: &Shape, axis: Dir, keep: impl Fn(&Pnt) -> bool) -> Result<Vec<Edge
         let (Some(surface), at) = bt::surface(&f) else { return Err("a face without a surface".into()) };
         let (u1, u2, v1, v2) = occt_shapeanalysis::shape_analysis::get_face_uv_bounds(&f);
         let d = surface.d1((u1 + u2) / 2.0, (v1 + v2) / 2.0)?;
-        let n = d.d1u.crossed(&d.d1v).transformed(&at.transformation());
+        let n = d.d1u.crossed(&d.d1v).transformed(at.transformation());
         Ok((n.x() * axis.x() + n.y() * axis.y() + n.z() * axis.z()).abs() < 1e-9 * n.magnitude())
     };
     let mut out = Vec::new();
     for i in 1..=of.extent() {
         let e = Edge::from_shape_unchecked(of.find_key(i).clone());
-        let faces: Vec<Shape> = of.find_from_index(i).iter().cloned().collect();
+        let faces: Vec<Shape> = of.find_from_index(i).to_vec();
         if faces.len() == 2 && wall(&faces[0])? != wall(&faces[1])? && edge_midpoint(&e).is_some_and(|p| keep(&p)) {
             out.push(e);
         }
@@ -503,10 +525,21 @@ fn hull_with_well() -> Result<Shape, Refusal> {
 }
 
 pub fn build() -> Result<Shape, Refusal> {
-    let _boat = hull_with_well()?;
-    Err("occt-rs has built #3DBenchy's hull, gunwale and deck well with their rounds from numbers measured on \
-         the reference; the wheelhouse, small parts and lettering are not built yet, and a pass needs the original"
-        .into())
+    let mut s = parts::add_rod_holder(hull_with_well()?)?;
+    s = parts::add_hawsepipes(s)?;
+    s = cut(&s, &parts::drain()?)?;
+    s = bottom::cut_bottom_text(s)?;
+    s = stern::add_stern_nameplate(s)?;
+    for room in house::rooms_in_hull()? {
+        s = cut(&s, &room)?;
+    }
+    let mut h = house::house()?;
+    let (chim_out, chim_bore) = parts::chimney()?;
+    h = fuse(&h, &chim_out)?;
+    h = cut(&h, &chim_bore)?;
+    h = fuse(&h, &parts::wheel()?)?;
+    h = back_text::cut_back_text(h)?;
+    fuse(&s, &h)
 }
 
 #[cfg(test)]
@@ -522,6 +555,8 @@ mod stages {
             Ok("wellside") => super::well_side(1.0),
             Ok("well") => super::well(),
             Ok("boat") => super::hull_with_well(),
+            Ok("house") => super::house::house(),
+            Ok("full") => super::build(),
             _ => super::hull(),
         }
         .unwrap();
