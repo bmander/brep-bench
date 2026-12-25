@@ -1,23 +1,31 @@
 //! #3DBenchy, the original from its designer's CAD file (1385 faces), built stage by stage from
 //! numbers measured on the reference (its nets, planes and radii; nothing is read at run time).
 //!
-//! Built so far: the hull. Its side is the reference's own 12 × 6 bicubic net, the other side
-//! its mirror image; the transom is ruled across between the two nets' first rows (it lies on
-//! the extrusion of their profile across the boat, as the reference's does); the keel z = 0 and
-//! the plane z = 30 close it, and the stem and the transom's two corners are rounded to 2.
+//! Built so far: the hull and the gunwale. The hull's side is the reference's own 12 × 6 bicubic
+//! net, the other side its mirror image; the transom is ruled across between the two nets' first
+//! rows (it lies on the extrusion of their profile across the boat, as the reference's does); the
+//! keel z = 0 and the plane z = 30 close it, and the stem and the transom's two corners are
+//! rounded to 2.
 //!
-//! Refused until the rest is built: the gunwale, the deck well, the wheelhouse, the small parts
-//! and the lettering. A pass is the original itself, within 2e-5.
+//! The gunwale is a side view (its top and its bottom, each an arc, a ramp and the bow deck's
+//! slope) within its walls: those of the stern and the sides upright, those of the bow square to
+//! the bow deck. Its rims are rounded to 0.2, each set of walls by itself, and it is fused to the
+//! hull with a round of 0.2 in the hollow between them.
+//!
+//! Refused until the rest is built: the deck well, the wheelhouse, the small parts and the
+//! lettering. A pass is the original itself, within 2e-5.
 
 use crate::helpers::*;
 use crate::Refusal;
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeSolid, MakeWire};
 use occt_brepbuilder2::brep_lib::orient_closed_solid;
-use occt_geom::{BSplineSurface, Curve, GeomSurface, HSurface, Plane, Surface};
-use occt_gp::{Ax3, Dir, Pnt};
+use occt_geom::{BSplineCurve, BSplineSurface, Circle, Curve, GeomCurve, GeomSurface, HSurface, Plane, Surface};
+use occt_geom::geom2d::GeomCurve2d;
+use occt_gp::{Ax2, Ax3, Dir, Pnt, Vec3};
 use occt_sewing::Sewing;
 use occt_topo::top_exp::Explorer;
-use occt_topo::{Shape, ShapeEnum, Shell};
+use occt_topo::{top_exp, Edge, Face, IndexedDataMapOfShapeListOfShape, Orientation, Shape, ShapeEnum, Shell};
+use occt_topo::brep::tool as bt;
 use std::sync::Arc;
 
 /// The hull's side (y ≥ 0), its net from the stern (row 0, on the transom) to the stem (row 11,
@@ -101,10 +109,284 @@ fn hull() -> Result<Shape, Refusal> {
     let corner = |s: f64| edge_with_midpoint(&solid, move |p| p.x() < -24.0 && p.y() * s > 5.0 && p.z() > 1.0 && p.z() < 29.0);
     fillet_edges(&solid, &[stem, corner(1.0)?, corner(-1.0)?], HULL_ROUND)
 }
+/// One step of a sketch from the point before it.
+enum Seg<'a> {
+    Line(f64, f64),
+    /// about (cx, cy) to (x, y), the way round that is under half a turn
+    Arc(f64, f64, f64, f64),
+    /// the cubic of these poles, clamped, its inner knots single
+    Spline(&'a [[f64; 2]], &'a [f64]),
+}
+use Seg::{Arc as Turn, Line, Spline};
+
+/// The face within a closed sketch on the plane of `ax` (x and y in its frame).
+fn sketch(ax: &Ax2, from: [f64; 2], segs: &[Seg]) -> Result<Shape, Refusal> {
+    let (o, u, v) = (ax.location(), ax.x_direction(), ax.y_direction());
+    let at = |x: f64, y: f64| {
+        Pnt::new(o.x() + x * u.x() + y * v.x(), o.y() + x * u.y() + y * v.y(), o.z() + x * u.z() + y * v.z())
+    };
+    let mut p = from;
+    let mut edges = Vec::with_capacity(segs.len());
+    for s in segs {
+        let q = match *s {
+            Line(x, y) => {
+                edges.push(MakeEdge::from_points(&at(p[0], p[1]), &at(x, y))?.edge()?.clone());
+                [x, y]
+            }
+            Turn(cx, cy, x, y) => {
+                let (d0, d1) = ([p[0] - cx, p[1] - cy], [x - cx, y - cy]);
+                let n = if d0[0] * d1[1] - d0[1] * d1[0] > 0.0 { *ax.direction() } else { ax.direction().reversed() };
+                let c = Circle::new(Ax2::new(at(cx, cy), n, *u)?, d0[0].hypot(d0[1]))?;
+                edges.push(MakeEdge::curve_points(&Arc::new(Curve::Circle(c)), &at(p[0], p[1]), &at(x, y))?.edge()?.clone());
+                [x, y]
+            }
+            Spline(poles, inner) => {
+                let pts: Vec<Pnt> = poles.iter().map(|q| at(q[0], q[1])).collect();
+                let knots: Vec<f64> = [0.0].iter().chain(inner).chain(&[1.0]).copied().collect();
+                let mults: Vec<i32> = (0..knots.len()).map(|i| if i == 0 || i + 1 == knots.len() { 4 } else { 1 }).collect();
+                let c = BSplineCurve::new(pts, knots, mults, 3, false)?;
+                edges.push(MakeEdge::curve(&Arc::new(Curve::BSpline(c)))?.edge()?.clone());
+                poles[poles.len() - 1]
+            }
+        };
+        p = q;
+    }
+    let wire = MakeWire::from_edges(&edges)?.wire()?.clone();
+    let pl: HSurface = Arc::new(Surface::Plane(Plane::new(Ax3::from_ax2(ax))));
+    Ok(MakeFace::surface_wire(&pl, &wire, true)?.face_result()?.as_shape().clone())
+}
+
+/// The boat's side view: x to the right, z up, seen from starboard (its normal is -y).
+fn side_view(y: f64) -> Result<Ax2, Refusal> {
+    Ok(Ax2::new(Pnt::new(0.0, y, 0.0), Dir::new(0.0, -1.0, 0.0)?, Dir::DX)?)
+}
+/// The bow deck's normal, pointing down and forward; the bow's frame is (across it, y) with
+/// `BOW_ALONG` its first axis.
+const BOW: [f64; 3] = [0.287206886, 0.0, -0.957868574];
+const BOW_ALONG: [f64; 3] = [0.957868574, 0.0, 0.287206886];
+/// The gunwale's top and bottom in the side view, stern to bow: each the sheer (an arc), a
+/// round, the ramp up to the bow, a round and the bow deck.
+const SHEER: [f64; 2] = [-23.0812226811, 113.724804662];
+/// The band's rounds.
+const RIM: f64 = 0.2;
+/// The gunwale's plan at the bow, square to the bow deck: from the arc of 79.2 at each side to
+/// the round of the tip.
+const BOW_KNOTS: [f64; 9] = [0.015, 0.03, 0.05, 0.15, 0.35, 0.55, 0.75, 0.88, 0.96];
+#[rustfmt::skip]
+const BOW_PORT: [[f64; 2]; 13] = [
+    [15.6, 15.268189436], [15.727278502, 15.248573152], [15.982572094, 15.212187209], [16.399802466, 15.109333706],
+    [17.526770856, 14.83687237], [20.167234927, 14.068588632], [24.137901398, 12.400683843], [28.538905697, 9.692362242],
+    [32.025984409, 6.747595877], [34.416765588, 4.156881377], [35.750443344, 2.473465607], [36.349773344, 1.634784707],
+    [36.547886493, 1.354256833],
+];
+#[rustfmt::skip]
+const BOW_STARBOARD: [[f64; 2]; 13] = [
+    [15.6, 15.259398828], [15.727745557, 15.243375471], [15.984347561, 15.21574574], [16.400955916, 15.108906985],
+    [17.527890181, 14.836618051], [20.168189381, 14.068207843], [24.13862163, 12.40031414], [28.539353636, 9.692013322],
+    [32.026227068, 6.747359413], [34.416873894, 4.156746763], [35.750482672, 2.473413747], [36.34978341, 1.634770455],
+    [36.547886493, 1.354256833],
+];
+
+/// A point `r` from `c` towards `to`.
+fn towards(c: [f64; 2], to: [f64; 2], r: f64) -> [f64; 2] {
+    let l = (to[0] - c[0]).hypot(to[1] - c[1]);
+    [c[0] + r * (to[0] - c[0]) / l, c[1] + r * (to[1] - c[1]) / l]
+}
+
+/// The gunwale's side view, extruded across the boat.
+fn gunwale_side() -> Result<Shape, Refusal> {
+    // the ramp's normal (up and aft) in the side view, and the bow deck's (up and aft)
+    let (ramp, deck) = ([-0.8167244002, 0.5770279490], [-BOW[0], -BOW[2]]);
+    let off = |c: [f64; 2], n: [f64; 2], r: f64| [c[0] + r * n[0], c[1] + r * n[1]];
+    // where the bow deck, `h` along its normal, passes x = 34
+    let bow_end = |h: f64| [34.0, (h - BOW[0] * 34.0) / BOW[2]];
+    // both runs: the sheer's radius, the round into the ramp and its radius, the round out of it
+    let (t1, t2) = ([3.6316713859, 16.2362415187], [10.7972146041, 19.4462662495]);
+    let (b1, b2) = ([4.0588980561, 15.627824622], [11.5384041417, 18.4157227197]);
+    let (rt, rb) = (103.082138151, 104.782138151);
+    let stern = |r: f64| [-32.0, SHEER[1] - (r * r - (-32.0f64 - SHEER[0]).powi(2)).sqrt()];
+    let far = |c: [f64; 2], r: f64| towards(SHEER, c, r);
+    let (s_t, s_b, e_t, e_b) = (stern(rt), stern(rb), bow_end(-17.525932938), bow_end(-15.825932938));
+    let (p1, p2, p3, p4) = (far(t1, rt), off(t1, ramp, -2.0), off(t2, ramp, 2.0), off(t2, deck, 2.0));
+    let (q1, q2, q3, q4) = (far(b1, rb), off(b1, ramp, -3.0), off(b2, ramp, 1.5), off(b2, deck, 1.5));
+    let f = sketch(
+        &side_view(20.0)?,
+        s_b,
+        &[
+            Turn(SHEER[0], SHEER[1], q1[0], q1[1]),
+            Turn(b1[0], b1[1], q2[0], q2[1]),
+            Line(q3[0], q3[1]),
+            Turn(b2[0], b2[1], q4[0], q4[1]),
+            Line(e_b[0], e_b[1]),
+            Line(e_t[0], e_t[1]),
+            Line(p4[0], p4[1]),
+            Turn(t2[0], t2[1], p3[0], p3[1]),
+            Line(p2[0], p2[1]),
+            Turn(t1[0], t1[1], p1[0], p1[1]),
+            Turn(SHEER[0], SHEER[1], s_t[0], s_t[1]),
+            Line(s_b[0], s_b[1]),
+        ],
+    )?;
+    extrude(&f, Vec3::new(0.0, -40.0, 0.0))
+}
+
+/// The gunwale's walls that stand upright, as a prism: the stern, its corners and the long arcs
+/// of the sides, run on past the bow.
+fn upright_walls() -> Result<Shape, Refusal> {
+    let (xs, yc) = (-29.176499, 9.1204334591);
+    let (c, a, b) = ([-27.056499, yc], [-57.9494237, 330.686828], [6.26856057, -25.5125426]);
+    let (p1, p2) = (towards(a, c, 320.926929864), towards(a, b, 320.926929864));
+    let end = [33.0, b[1] + (41.0149730943f64.powi(2) - (33.0 - b[0]).powi(2)).sqrt()];
+    let f = sketch(
+        &Ax2::new(Pnt::new(0.0, 0.0, 0.0), Dir::DZ, Dir::DX)?,
+        [xs, -yc],
+        &[
+            Turn(c[0], -c[1], p1[0], -p1[1]),
+            Turn(a[0], -a[1], p2[0], -p2[1]),
+            Turn(b[0], -b[1], end[0], -end[1]),
+            Line(end[0], end[1]),
+            Turn(b[0], b[1], p2[0], p2[1]),
+            Turn(a[0], a[1], p1[0], p1[1]),
+            Turn(c[0], c[1], xs, yc),
+            Line(xs, -yc),
+        ],
+    )?;
+    extrude(&f, Vec3::new(0.0, 0.0, 40.0))
+}
+
+/// The gunwale's walls square to the bow deck: the bow's two sides and its tip, run back past
+/// the stern.
+fn bow_walls() -> Result<Shape, Refusal> {
+    let frame = Ax2::new(Pnt::new(0.0, 0.0, 0.0), Dir::new(BOW[0], BOW[1], BOW[2])?, Dir::new(BOW_ALONG[0], BOW_ALONG[1], BOW_ALONG[2])?)?;
+    // the frame's second axis is n x along: -y
+    let port = BOW_PORT.map(|p| [p[0], -p[1]]);
+    let mut starboard = BOW_STARBOARD;
+    starboard.reverse();
+    let back: Vec<f64> = BOW_KNOTS.iter().rev().map(|k| 1.0 - k).collect();
+    let (cp, cs) = ([3.5360586194, 63.0076134555], [5.7430381934, -63.3248254408]);
+    let (yp, ys) = (cp[1] - 79.2, cs[1] + 79.2);
+    let f = sketch(
+        &frame,
+        [-45.0, yp],
+        &[
+            Line(cp[0], yp),
+            Turn(cp[0], cp[1], port[0][0], port[0][1]),
+            Spline(&port, &BOW_KNOTS),
+            Turn(34.6302611667, 0.0, starboard[0][0], starboard[0][1]),
+            Spline(&starboard, &back),
+            Turn(cs[0], cs[1], cs[0], ys),
+            Line(-45.0, ys),
+            Line(-45.0, yp),
+        ],
+    )?;
+    let up = |h: f64| Vec3::new(h * BOW[0], h * BOW[1], h * BOW[2]);
+    translate(&extrude(&f, up(50.0))?, -40.0 * BOW[0], 0.0, -40.0 * BOW[2])
+}
+
+/// The gunwale, solid across the boat: its side view within its upright walls and within its bow
+/// walls, each rounded by itself along the top and the bottom, so that the rounds meet in a
+/// mitre where the two walls cross.
+fn gunwale() -> Result<Shape, Refusal> {
+    let side = gunwale_side()?;
+    let upright = common(&side, &upright_walls()?)?;
+    let bow = common(&side, &bow_walls()?)?;
+    let upright = fillet_edges(&upright, &rim(&upright, Dir::DZ, |p| p.x() < 32.9)?, RIM)?;
+    let down = Dir::new(BOW[0], BOW[1], BOW[2])?;
+    let bow = fillet_edges(&bow, &rim(&bow, down, |p| p.x() > -31.9)?, RIM)?;
+    common(&upright, &bow)
+}
+
+/// The edges where a wall along `axis` meets a face that is not one, among those whose midpoint
+/// `keep` takes.
+fn rim(solid: &Shape, axis: Dir, keep: impl Fn(&Pnt) -> bool) -> Result<Vec<Edge>, Refusal> {
+    let mut of = IndexedDataMapOfShapeListOfShape::new();
+    top_exp::map_shapes_and_ancestors(solid, ShapeEnum::Edge, ShapeEnum::Face, &mut of);
+    let wall = |f: &Shape| -> Result<bool, Refusal> {
+        let f = Face::from_shape_unchecked(f.clone());
+        let (Some(surface), at) = bt::surface(&f) else { return Err("a face without a surface".into()) };
+        let (u1, u2, v1, v2) = occt_shapeanalysis::shape_analysis::get_face_uv_bounds(&f);
+        let d = surface.d1((u1 + u2) / 2.0, (v1 + v2) / 2.0)?;
+        let n = d.d1u.crossed(&d.d1v).transformed(&at.transformation());
+        Ok((n.x() * axis.x() + n.y() * axis.y() + n.z() * axis.z()).abs() < 1e-9 * n.magnitude())
+    };
+    let mut out = Vec::new();
+    for i in 1..=of.extent() {
+        let e = Edge::from_shape_unchecked(of.find_key(i).clone());
+        let faces: Vec<Shape> = of.find_from_index(i).iter().cloned().collect();
+        if faces.len() == 2 && wall(&faces[0])? != wall(&faces[1])? && edge_midpoint(&e).is_some_and(|p| keep(&p)) {
+            out.push(e);
+        }
+    }
+    Ok(out)
+}
+
+/// The edges where the solid's two faces meet at an angle, hollow (a root) or not, among those
+/// whose midpoint `keep` takes.
+fn creases(solid: &Shape, hollow: bool, keep: impl Fn(&Pnt) -> bool) -> Result<Vec<Edge>, Refusal> {
+    let mut of = IndexedDataMapOfShapeListOfShape::new();
+    top_exp::map_shapes_and_ancestors(solid, ShapeEnum::Edge, ShapeEnum::Face, &mut of);
+    let mut out = Vec::new();
+    for i in 1..=of.extent() {
+        let e = Edge::from_shape_unchecked(of.find_key(i).clone());
+        let faces: Vec<Face> = of.find_from_index(i).iter().map(|f| Face::from_shape_unchecked(f.clone())).collect();
+        if faces.len() != 2 || bt::degenerated(&e) || !edge_midpoint(&e).is_some_and(|p| keep(&p)) {
+            continue;
+        }
+        let (Some(c), a, b) = bt::curve_transformed(&e)? else { continue };
+        let t = (a + b) / 2.0;
+        let mut normals = Vec::new();
+        for f in &faces {
+            let (Some(pc), ..) = bt::curve_on_surface(&e, f) else { return Err("an edge without a curve on its face".into()) };
+            let (Some(surface), uv) = (bt::surface_transformed(f)?, pc.value(t)?) else { return Err("a face without a surface".into()) };
+            let d = surface.d1(uv.x(), uv.y())?;
+            let n = d.d1u.crossed(&d.d1v).normalized()?;
+            normals.push(if f.orientation() == Orientation::Reversed { n.multiplied(-1.0) } else { n });
+        }
+        let along = c.d1(t)?.d1.normalized()?;
+        // the edge as the first face runs along it, that face on its left
+        let in_first = Explorer::new(faces[0].as_shape(), ShapeEnum::Edge, ShapeEnum::Shape).find(|x| x.is_same(e.as_shape()));
+        let backwards = in_first.is_some_and(|x| x.orientation() == Orientation::Reversed);
+        let turn = normals[0].crossed(&normals[1]).dot(&along) * if backwards { -1.0 } else { 1.0 };
+        if turn.abs() > 1e-3 && (turn < 0.0) == hollow {
+            out.push(e);
+        }
+    }
+    Ok(out)
+}
+
+/// The hull up to a level inside the gunwale, half way between its bottom and its top: the arc of
+/// the sheer, the ramp and the bow deck.
+fn hull_below_gunwale() -> Result<Shape, Refusal> {
+    let r = 103.932138151;
+    let (foot, head) = (towards(SHEER, [5.37456221, 13.76402412], r), [10.08690796, 20.43387046]);
+    let stern = [-32.0, SHEER[1] - (r * r - (-32.0f64 - SHEER[0]).powi(2)).sqrt()];
+    let f = sketch(
+        &side_view(20.0)?,
+        stern,
+        &[
+            Turn(SHEER[0], SHEER[1], foot[0], foot[1]),
+            Line(head[0], head[1]),
+            Line(34.0, 27.6039613155),
+            Line(34.0, -1.0),
+            Line(-32.0, -1.0),
+            Line(stern[0], stern[1]),
+        ],
+    )?;
+    common(&hull()?, &extrude(&f, Vec3::new(0.0, -40.0, 0.0))?)
+}
+
+/// The hull and the gunwale in one, the hollow edge between them rounded.
+fn hull_and_gunwale() -> Result<Shape, Refusal> {
+    let below = hull_below_gunwale()?;
+    let s = fuse(&below, &gunwale()?)?;
+    let roots = creases(&s, true, |_| true)?;
+    fillet_edges(&s, &roots, RIM)
+}
+
 pub fn build() -> Result<Shape, Refusal> {
-    let _hull = hull()?;
-    Err("occt-rs has built #3DBenchy's hull from the reference's net, its stem and transom rounded; \
-         the gunwale, deck well, wheelhouse, small parts and lettering are not built yet, and a pass \
+    let _boat = hull_and_gunwale()?;
+    Err("occt-rs has built #3DBenchy's hull and gunwale with their rounds from numbers measured on \
+         the reference; the deck well, wheelhouse, small parts and lettering are not built yet, and a pass \
          needs the original"
         .into())
 }
@@ -116,7 +398,12 @@ mod stages {
     #[test]
     #[ignore]
     fn write_stage() {
-        let s = super::hull().unwrap();
+        let s = match std::env::var("BENCHY_STAGE").as_deref() {
+            Ok("gunwale") => super::gunwale(),
+            Ok("band") => super::hull_and_gunwale(),
+            _ => super::hull(),
+        }
+        .unwrap();
         let out = std::env::var("BENCHY_OUT").unwrap_or_else(|_| "benchy-stage.step".into());
         std::fs::write(out, occt_io::write_step(&s, "benchy").unwrap()).unwrap();
     }
