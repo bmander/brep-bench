@@ -3,7 +3,6 @@
 "integration/nist-ctc-05" = "no round of an edge chain over sharp corners; crown-to-hub blends built with rolling-ball pipes"
 "swept/ball-along-spline-groove" = "no sweep of a solid"
 "swept/ball-swung-across-its-own-center-line" = "no sweep of a solid"
-"swept/bull-nose-along-line-arc-line" = "no sweep of a solid"
 "swept/coin-turned-about-a-line-through-its-rim" = "no sweep of a solid"
 "swept/cone-spun-about-a-line-through-it" = "no sweep of a solid"
 "swept/cube-spun-on-its-diagonal-inside-a-block" = "no sweep of a solid"
