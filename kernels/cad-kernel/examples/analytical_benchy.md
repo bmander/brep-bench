@@ -7,7 +7,7 @@ The scoreboard case, `src/cases/swept/tumbling_benchy.rs`, needs none of
 what follows: it makes one kernel call, `swept::shell::sweep`, which does
 in Rust and without Open CASCADE what this example does in two programs.
 Through the bench's own harness on four cores, run with `--timeout 120`,
-four runs took 92 to 107 s, and it writes a 31 MB STEP stating 1 µm. This example stays as the independent route.
+four runs took 95 to 102 s, and it writes a 31 MB STEP stating 1 µm. This example stays as the independent route.
 
 Build both release examples, then time the native sweep from the command line.
 

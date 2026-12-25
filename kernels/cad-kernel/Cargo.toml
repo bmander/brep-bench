@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 # WIP dependency for geomsolver#1287. Restore a release pin before merging.
-cad-kernel = { git = "https://github.com/bmander/geomsolver.git", rev = "9fc4bb926189ea040774c921cd417be745f1a815" }
+cad-kernel = { git = "https://github.com/bmander/geomsolver.git", rev = "39379ed18281576a026f062df0f9248c5c9f4005" }
 
 [features]
 # what needs the kernel's next release (built against it by a path dependency until it is out)
