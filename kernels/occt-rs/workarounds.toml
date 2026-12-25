@@ -1,5 +1,6 @@
 # The cases occt-rs builds by working around a feature it lacks, and what that is
 # (SPEC.md, "A workaround is flagged").
+"cnc/t-slot-round-a-corner" = "no sweep of a solid"
 "geometry/ellipsoid" = "no ellipsoid"
 "geometry/ellipsoid-half" = "no ellipsoid"
 "integration/nist-ctc-05" = "no round of an edge chain over sharp corners; crown-to-hub blends built with rolling-ball pipes"
