@@ -42,6 +42,7 @@ use cad_kernel::geom::{tolerance, Frame, BSpline, V};
 use cad_kernel::nurbs::Net;
 use cad_kernel::sew::sewn;
 use cad_kernel::topo::Brep;
+use cad_kernel::util::fmath::Det;
 use cad_kernel::util::space::{add, cross, distance as dist, dot, norm, scale, sub, unit};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
@@ -295,11 +296,11 @@ fn edges(o: V, x: V, y: V, corners: &[Corner], mirror: bool) -> Vec<ProfileEdge>
             out.push(match corners[k].1 {
                 None => { let e = ProfileEdge::Line { a: at(p), b: at(q) }; p = q; e }
                 Some(c) => {
-                    let r = (p[0] - c[0]).hypot(p[1] - c[1]);
-                    let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
+                    let r = (p[0] - c[0]).dhypot(p[1] - c[1]);
+                    let angle = |p: [f64; 2]| (p[1] - c[1]).datan2(p[0] - c[0]);
                     let (ta, mut tb) = (angle(p), angle(q));
                     if tb - ta > PI { tb -= TAU } else if ta - tb > PI { tb += TAU }
-                    p = [c[0] + r * tb.cos(), c[1] + r * tb.sin()];
+                    p = [c[0] + r * tb.dcos(), c[1] + r * tb.dsin()];
                     let span = if m > 0. { [ta.min(tb), ta.max(tb)] }
                                else { [-ta.max(tb), -ta.min(tb)] };
                     ProfileEdge::Arc { frame: Frame::new(at(c), normal, x), r, span: Some(span) }
@@ -360,7 +361,7 @@ fn refitted(nets: &[Net]) -> Result<Net, String> {
         let [c0, c1] = [n.column(0), n.column(1)];
         for i in 0..=400 {
             if i == 0 && !t.is_empty() { continue; }
-            let u = a + (b - a) * (0.5 - 0.5 * (PI * i as f64 / 400.).cos());
+            let u = a + (b - a) * (0.5 - 0.5 * (PI * i as f64 / 400.).dcos());
             let p = c0.point(u);
             t.push(rails[0].last().map_or(0., |&q| t[t.len() - 1] + dist(p, q)));
             rails[0].push(p);
@@ -433,15 +434,15 @@ fn spline_of(o: V, x: V, y: V, corners: &[Corner]) -> Result<BSpline, String> {
             None => { poles.extend([at([0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])]), at(q)]);
                       weights.extend([1., 1.]); p = q; }
             Some(c) => {
-                let r = (p[0] - c[0]).hypot(p[1] - c[1]);
-                let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
+                let r = (p[0] - c[0]).dhypot(p[1] - c[1]);
+                let angle = |p: [f64; 2]| (p[1] - c[1]).datan2(p[0] - c[0]);
                 let (ta, mut tb) = (angle(p), angle(q));
                 if tb - ta > PI { tb -= TAU } else if ta - tb > PI { tb += TAU }
                 let (h, m) = (0.5 * (tb - ta), 0.5 * (ta + tb));
-                let e = [c[0] + r * tb.cos(), c[1] + r * tb.sin()];
-                let mid = [c[0] + r / h.cos() * m.cos(), c[1] + r / h.cos() * m.sin()];
+                let e = [c[0] + r * tb.dcos(), c[1] + r * tb.dsin()];
+                let mid = [c[0] + r / h.dcos() * m.dcos(), c[1] + r / h.dcos() * m.dsin()];
                 poles.extend([at(mid), at(e)]);
-                weights.extend([h.cos(), 1.]);
+                weights.extend([h.dcos(), 1.]);
                 p = e;
             }
         }
@@ -531,7 +532,7 @@ fn smooth(o: V, x: V, y: V, corners: &[Corner]) -> Result<(BSpline, Vec<f64>), S
     let (mut u, mut pts, mut t, mut joints) = (vec![0.], vec![exact.point(0.)], vec![0.], vec![0.]);
     for k in 0..corners.len() - 1 {
         for i in 1..=400 {
-            let v = k as f64 + 0.5 - 0.5 * (PI * i as f64 / 400.).cos();
+            let v = k as f64 + 0.5 - 0.5 * (PI * i as f64 / 400.).dcos();
             let p = exact.point(v);
             t.push(t[t.len() - 1] + dist(p, pts[pts.len() - 1]));
             u.push(v);
@@ -553,7 +554,7 @@ fn band() -> Result<Brep, String> {
                              [-27.05649931161, -9.120436814916]);
     let (rb, rm): (f64, f64) = (320.92692986437, 41.01497309429);
     let toward = |a: [f64; 2], r: f64, b: [f64; 2]| {
-        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let l = (b[0] - a[0]).dhypot(b[1] - a[1]);
         [a[0] + (b[0] - a[0]) * r / l, a[1] + (b[1] - a[1]) * r / l]
     };
     let front = [34., mid[1] - (rm * rm - (34. - mid[0]).powi(2)).sqrt()];
@@ -829,12 +830,12 @@ const FOOT: f64 = 3.;
 fn deck_from(floor: f64) -> Result<Brep, String> {
     let [_, a, b, c, d, e] = DECK.map(|[x, z]| [x, 0., z]);
     let (u, w) = (unit(sub(b, a)), unit(sub(c, b)));
-    let half = 0.5 * dot(u, w).clamp(-1., 1.).acos();
-    let (t1, t2) = (sub(b, scale(u, half.tan())), add(b, scale(w, half.tan())));
+    let half = 0.5 * dot(u, w).clamp(-1., 1.).dacos();
+    let (t1, t2) = (sub(b, scale(u, half.dtan())), add(b, scale(w, half.dtan())));
     let a = add(a, scale(u, (floor - a[2]) / u[2]));
     let mid = |p: V, q: V| scale(add(p, q), 0.5);
     let poles = vec![a, mid(a, t1), t1, b, t2, mid(t2, c), c];
-    let weights = vec![1., 1., 1., half.cos(), 1., 1., 1.];
+    let weights = vec![1., 1., 1., half.dcos(), 1., 1., 1.];
     let knots = vec![0., 0., 0., 1., 1., 2., 2., 3., 3., 3.];
     let ramp = BSpline::rational(2, knots, poles, weights)?;
     let f = [-40., 0., floor];
@@ -925,16 +926,16 @@ fn hawse_bores() -> Result<Vec<Brep>, String> {
 /// into the cone by an arc of 0.3 tangent to both, the cap's underside taken up between them — its
 /// section turned about its axis.
 fn chimney() -> Result<Brep, String> {
-    let (r, (sin, cos)) = (0.3, 2f64.to_radians().sin_cos());
+    let (r, (sin, cos)) = (0.3, 2f64.to_radians().dsin_cos());
     let x = |rho: f64| -4. + rho;
     // the arc into the cone: on the cone's offset by `r`, `2 r` from the cap's rim's arc's centre
     let rim = [3.5 - r, 45. + r];
     let offset = |z: f64| 2.75 + (z - 37.) * sin / cos + r / cos;
-    let gap = |z: f64| (offset(z) - rim[0]).hypot(z - rim[1]) - 2. * r;
+    let gap = |z: f64| (offset(z) - rim[0]).dhypot(z - rim[1]) - 2. * r;
     let (mut lo, mut hi) = (rim[1] - 2. * r, rim[1]);
     for _ in 0..200 { let m = 0.5 * (lo + hi); if gap(m) > 0. { lo = m } else { hi = m } }
     let into = [offset(lo), lo];
-    let angle = |c: [f64; 2], p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
+    let angle = |c: [f64; 2], p: [f64; 2]| (p[1] - c[1]).datan2(p[0] - c[0]);
     let foot = [into[0] - r * cos, into[1] + r * sin];
     let touch = [0.5 * (into[0] + rim[0]), 0.5 * (into[1] + rim[1])];
     let arc = |c: [f64; 2], a: f64, b: f64| ProfileEdge::Arc {
@@ -1060,7 +1061,7 @@ fn fittings() -> Result<Vec<Brep>, String> {
         let axis = mirror(RING_AXIS);
         // (its side drafted 5°, narrowing into the hull as the reference's does)
         let post = {
-            let draft = 5f64.to_radians().tan();
+            let draft = 5f64.to_radians().dtan();
             cad_kernel::build::cone(add(mirror(RING_AT), scale(axis, -1.)), axis, 2.763 + draft,
                                     2.763 - 0.8 * draft, 1.8)?
         };
