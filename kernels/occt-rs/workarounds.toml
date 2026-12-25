@@ -1,7 +1,6 @@
 # The cases occt-rs builds by working around a feature it lacks, and what that is
 # (SPEC.md, "A workaround is flagged").
 "integration/nist-ctc-05" = "no round of an edge chain over sharp corners; crown-to-hub blends built with rolling-ball pipes"
-"swept/ball-along-spline-groove" = "no sweep of a solid"
 "swept/ball-swung-across-its-own-center-line" = "no sweep of a solid"
 "swept/coin-turned-about-a-line-through-its-rim" = "no sweep of a solid"
 "swept/cone-spun-about-a-line-through-it" = "no sweep of a solid"
