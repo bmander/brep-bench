@@ -1,9 +1,10 @@
 //! A slot cut by an end mill slid across a block.
 
 use crate::helpers::{box_corners, cylinder};
-use crate::sweep::{cut_all, plane, slid, SplitCut};
+use crate::sweep::slid;
 use crate::Refusal;
-use occt_gp::{Ax2, Pnt, D};
+use occt_gp::{Ax2, Pnt, Vec3, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 
 const MILL_FOOT: (f64, f64, f64) = (-5.0, 0.0, 7.0);
@@ -17,11 +18,12 @@ pub fn build() -> Result<Shape, Refusal> {
         RADIUS,
         HEIGHT,
     )?;
-    let swept = slid(
-        &mill,
-        SLIDE,
-        &[SplitCut::from(plane(MILL_FOOT, (1.0, 0.0, 0.0))?)],
-    )?;
     let block = box_corners(Pnt::new(0.0, -5.0, 0.0), Pnt::new(20.0, 5.0, 10.0))?;
-    cut_all(&block, &swept)
+    Ok(sweep_cut(
+        &block,
+        &mill,
+        &Motion::slide(Vec3::new(SLIDE.0, SLIDE.1, SLIDE.2)),
+        0.0,
+        1.0,
+    )?)
 }

@@ -1,9 +1,10 @@
 //! A curved block cut by a bar's side facing the axis squarely.
 
 use crate::helpers::box_axes;
-use crate::sweep::{cut_all, flat_contacts_turned, ring_sector, turn, turned, SPAN};
+use crate::sweep::{ring_sector, turn};
 use crate::Refusal;
 use occt_gp::{Ax1, Ax2, Dir, Pnt, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 
 const THICK: f64 = 3.0;
@@ -29,7 +30,11 @@ pub fn build() -> Result<Shape, Refusal> {
     let oz = Ax1::from_d(D::Z);
     let bar = box_axes(frame, THICK, 2.0 * HALF_WIDTH, 2.0 * HALF_LENGTH)?;
     let bar = turn(&bar, oz, START)?;
-    let cuts = flat_contacts_turned(&bar, oz)?;
-    let swept = turned(&bar, oz, STOP - START, &cuts, STOP - START)?;
-    cut_all(&ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?, &swept)
+    Ok(sweep_cut(
+        &ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?,
+        &bar,
+        &Motion::turn(oz),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }

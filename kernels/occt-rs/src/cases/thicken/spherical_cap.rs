@@ -1,57 +1,23 @@
+//! The cap of the sphere of radius 10 about the origin where z >= 6, thickened by 2 away from the sphere's
+//! centre.
+
+use crate::helpers::*;
 use crate::Refusal;
-use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
-use occt_geom::{Circle, Curve, Plane, Surface};
-use occt_gp::{Ax1, Ax2, Ax3, Dir, Pnt};
-use occt_prim::revol::MakeRevol;
+use occt_brepbuilder::MakeFace;
+use occt_geom::{HSurface, SphericalSurface, Surface};
+use occt_gp::Ax3;
 use occt_topo::Shape;
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 
 const RADIUS: f64 = 10.0;
 const FLOOR: f64 = 6.0;
 const THICKNESS: f64 = 2.0;
 
-fn ensure_positive_volume(shape: Shape) -> Shape {
-    if let Ok(vp) = occt_gprop::volume_properties(&shape, false, false) {
-        if vp.mass() < 0.0 {
-            return shape.reversed();
-        }
-    }
-    shape
-}
-
 pub fn build() -> Result<Shape, Refusal> {
+    // latitude v from where z = 6 to the pole
+    let sphere: HSurface = Arc::new(Surface::Sphere(SphericalSurface::new(Ax3::default(), RADIUS)?));
     let v0 = (FLOOR / RADIUS).asin();
-    let r_in = RADIUS;
-    let r_out = RADIUS + THICKNESS;
-    let ny = Dir::new(0.0, -1.0, 0.0)?;
-    let ax2 = Ax2::new(Pnt::new(0.0, 0.0, 0.0), ny, Dir::DX)?;
-    let inner_c = Arc::new(Curve::Circle(Circle::new(ax2, r_in)?));
-    let outer_c = Arc::new(Curve::Circle(Circle::new(ax2, r_out)?));
-
-    let p_in = Pnt::new(r_in * v0.cos(), 0.0, r_in * v0.sin());
-    let p_out = Pnt::new(r_out * v0.cos(), 0.0, r_out * v0.sin());
-
-    let edges = [
-        MakeEdge::curve_params(&inner_c, v0, FRAC_PI_2)?
-            .edge()?
-            .clone(),
-        MakeEdge::from_points(&Pnt::new(0.0, 0.0, r_in), &Pnt::new(0.0, 0.0, r_out))?
-            .edge()?
-            .clone(),
-        MakeEdge::curve_params(&outer_c, v0, FRAC_PI_2)?
-            .edge()?
-            .clone(),
-        MakeEdge::from_points(&p_out, &p_in)?.edge()?.clone(),
-    ];
-    let wire = MakeWire::from_edges(&edges)?.wire()?.clone();
-    let pl = Arc::new(Surface::Plane(Plane::new(Ax3::from_ax2(&ax2))));
-    let section = MakeFace::surface_wire(&pl, &wire, true)?
-        .face_result()?
-        .clone();
-    let oz = Ax1::new(Pnt::new(0.0, 0.0, 0.0), Dir::DZ);
-    let solid = MakeRevol::full(section.as_shape(), &oz, true)?
-        .shape()
-        .clone();
-    Ok(ensure_positive_volume(solid))
+    let sheet = MakeFace::surface_bounds(&sphere, 0.0, TAU, v0, FRAC_PI_2, 1e-7)?.face_result()?.clone();
+    thicken(sheet.as_shape(), THICKNESS)
 }

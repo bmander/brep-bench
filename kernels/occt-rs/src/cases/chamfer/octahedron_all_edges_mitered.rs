@@ -1,12 +1,16 @@
 use crate::helpers::*;
 use crate::Refusal;
 use occt_brepbuilder::MakeSolid;
-use occt_gp::{Ax2, Dir, Pnt};
+use occt_fillet::MakeChamfer;
+use occt_gp::Pnt;
 use occt_sewing::Sewing;
 use occt_topo::{Explorer, Shape, ShapeEnum, Shell};
 
 const SIZE: f64 = 10.0;
 const CHAMFER: f64 = SIZE - 2.0;
+/// The chamfer distance across a face, square to the edge: the plane x + y = CHAMFER meets the
+/// face x + y + z = SIZE in the line z = SIZE − CHAMFER, (SIZE − CHAMFER)·√(3/2) from the edge.
+const DISTANCE: f64 = 2.449_489_742_783_178;
 
 fn octahedron() -> Result<Shape, Refusal> {
     let mut sewing = Sewing::new(1e-6, true, true, true, false);
@@ -39,35 +43,21 @@ fn octahedron() -> Result<Shape, Refusal> {
     Ok(solid.into_shape())
 }
 
-
-fn half_space_box(point: Pnt, normal: Dir) -> Result<Shape, Refusal> {
-    let ax = Ax2::from_pnt_dir(point, normal);
-    let vx = ax.x_direction();
-    let vy = ax.y_direction();
-    let half = 50.0;
-    let origin = Pnt::new(
-        point.x() - half * (vx.x() + vy.x()),
-        point.y() - half * (vx.y() + vy.y()),
-        point.z() - half * (vx.z() + vy.z()),
-    );
-    let box_ax = Ax2::new(origin, normal, *vx)?;
-    box_axes(box_ax, 2.0 * half, 2.0 * half, 50.0)
-}
-
 pub fn build() -> Result<Shape, Refusal> {
-    let mut solid = octahedron()?;
-    for &(u, v) in &[(0usize, 1usize), (1, 2), (2, 0)] {
-        for &su in &[1.0_f64, -1.0] {
-            for &sv in &[1.0_f64, -1.0] {
-                let mut n = [0.0; 3];
-                n[u] = su;
-                n[v] = sv;
-                let mut p = [0.0; 3];
-                p[u] = su * CHAMFER;
-                let tool = half_space_box(Pnt::new(p[0], p[1], p[2]), Dir::new(n[0], n[1], n[2])?)?;
-                solid = cut(&solid, &tool)?;
-            }
-        }
+    let solid = octahedron()?;
+    // Mitred, the four chamfers at each corner meet in a point, such as (8, 0, 0).
+    let mut chamfer = MakeChamfer::new(solid.clone());
+    chamfer.set_mitre(true);
+    for e in all_edges(&solid) {
+        chamfer.add_sym(DISTANCE, &e);
     }
-    Ok(solid)
+    chamfer.build();
+    if !chamfer.is_done() {
+        return Err(format!(
+            "MakeChamfer could not mitre the octahedron: {:?}",
+            chamfer.last_error()
+        )
+        .into());
+    }
+    Ok(chamfer.shape()?.clone())
 }

@@ -1,9 +1,10 @@
 //! A helical groove milled by a drum screwed across a ring sector.
 
 use crate::helpers::cylinder;
-use crate::sweep::{cut_all, plane, ring_sector, screw, screwed, SplitCut};
+use crate::sweep::{ring_sector, screw, screwed};
 use crate::Refusal;
-use occt_gp::{Ax2, Pnt, D};
+use occt_gp::{gp, Ax2, Pnt, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 
 const AXIS_X: f64 = 10.0;
@@ -22,10 +23,12 @@ pub fn build() -> Result<Shape, Refusal> {
         HIGH - LOW,
     )?;
     let tool = screw(&drum, LEAD, START)?;
-    let through_axes = screw(&plane((0.0, 0.0, 0.0), (0.0, 1.0, 0.0))?, LEAD, START)?;
     let block = ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?;
-    cut_all(
+    Ok(sweep_cut(
         &block,
-        &screwed(&tool, LEAD, START, STOP, &[SplitCut::from(through_axes)])?,
-    )
+        &tool,
+        &Motion::screw(gp::OZ, LEAD),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }

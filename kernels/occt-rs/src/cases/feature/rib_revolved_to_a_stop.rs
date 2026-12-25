@@ -1,7 +1,6 @@
-use crate::helpers::{cylinder_z, fuse, polygon_face, revolve};
+use crate::helpers::{cylinder_z, face_through, fuse, polygon_face, revol_up_to};
 use crate::Refusal;
 use occt_gp::{gp, Ax2, Dir, Pnt};
-use occt_gprop::volume_properties;
 use occt_prim::api::MakeOneAxis;
 use occt_topo::Shape;
 
@@ -35,10 +34,9 @@ pub fn build() -> Result<Shape, Refusal> {
         Pnt::new(20.0, 0.0, 4.0),
         Pnt::new(5.0, 0.0, 4.0),
     ])?;
-    // Extend 5° into the stop (120°..135°) so union trims cleanly against the stop face at 120°.
-    let mut rib = revolve(rib_profile.as_shape(), gp::OZ, (STOP_FROM + 5.0).to_radians())?;
-    if volume_properties(&rib, false, false)?.mass() < 0.0 {
-        rib = rib.reversed();
-    }
-    fuse(&base, &rib)
+    // The stop's face in the half-plane at 120°, through a point of it between the hub and the stop's rim.
+    let r = 0.5 * (HUB_RADIUS + STOP_RADIUS);
+    let stop_face = face_through(&base, Pnt::new(r * from_rad.cos(), r * from_rad.sin(), 0.5 * HUB_HEIGHT))?;
+    // BRepFeat_MakeRevol: the rib turned about the z axis until it meets that face, fused with the base.
+    revol_up_to(&base, &rib_profile, None, gp::OZ, true, stop_face.as_shape())
 }

@@ -1,3 +1,7 @@
+//! Two flat faces meeting square at a crease, thickened by 1 to the inside of the crease: the
+//! general offset engine's thickening (the moved faces cross near the crease and are cut where they
+//! meet; walls between the sheet's free boundary and its moved copy).
+
 use crate::helpers::*;
 use crate::Refusal;
 use occt_gp::{Pnt, Vec3};
@@ -7,25 +11,17 @@ const LEG: f64 = 10.0;
 const WIDTH: f64 = 8.0;
 const THICKNESS: f64 = 1.0;
 
-fn ensure_positive_volume(shape: Shape) -> Shape {
-    if let Ok(vp) = occt_gprop::volume_properties(&shape, false, false) {
-        if vp.mass() < 0.0 {
-            return shape.reversed();
-        }
-    }
-    shape
-}
-
 pub fn build() -> Result<Shape, Refusal> {
-    let pts = [
-        Pnt::new(0.0, 0.0, 0.0),
-        Pnt::new(LEG, 0.0, 0.0),
-        Pnt::new(LEG, 0.0, THICKNESS),
-        Pnt::new(THICKNESS, 0.0, THICKNESS),
-        Pnt::new(THICKNESS, 0.0, LEG),
-        Pnt::new(0.0, 0.0, LEG),
-    ];
-    let section = polygon_face(&pts)?;
-    let solid = extrude(section.as_shape(), Vec3::new(0.0, WIDTH, 0.0))?;
-    Ok(ensure_positive_volume(solid))
+    let sheet = creased_sheet(
+        &[
+            Pnt::new(LEG, 0.0, 0.0),
+            Pnt::new(0.0, 0.0, 0.0),
+            Pnt::new(0.0, 0.0, LEG),
+        ],
+        Vec3::new(0.0, WIDTH, 0.0),
+    )?;
+    // the inside of the crease is above the floor (+z)
+    let n = flat_face_normal_at(&sheet, Pnt::new(0.5 * LEG, 0.5 * WIDTH, 0.0))?;
+    let distance = if n.z() > 0.0 { THICKNESS } else { -THICKNESS };
+    thicken_by_arc(&sheet, distance)
 }

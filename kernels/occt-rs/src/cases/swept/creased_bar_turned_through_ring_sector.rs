@@ -1,12 +1,13 @@
 //! A groove cut by a bar drafted both ways from a parting line.
 
 use crate::helpers::polygon_face;
-use crate::sweep::{cut_all, flat_contacts_turned, found, outward, ring_sector, turn, turned, SPAN};
+use crate::sweep::{found, outward, ring_sector, turn};
 use crate::Refusal;
 use occt_brepbuilder::MakeSolid;
 use occt_brepbuilder2::brep_lib::orient_closed_solid;
 use occt_gp::{Ax1, Pnt, D};
 use occt_sewing::Sewing;
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::{Shape, ShapeEnum, Shell};
 
 const INNER: f64 = 10.0;
@@ -63,7 +64,11 @@ fn bar() -> Result<Shape, Refusal> {
 pub fn build() -> Result<Shape, Refusal> {
     let oz = Ax1::from_d(D::Z);
     let tool = turn(&bar()?, oz, START)?;
-    let cuts = flat_contacts_turned(&tool, oz)?;
-    let swept = turned(&tool, oz, STOP - START, &cuts, STOP - START)?;
-    cut_all(&ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?, &swept)
+    Ok(sweep_cut(
+        &ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?,
+        &tool,
+        &Motion::turn(oz),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }
