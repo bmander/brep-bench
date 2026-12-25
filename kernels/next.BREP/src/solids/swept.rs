@@ -1,8 +1,8 @@
 //! Helpers for the swept cases built by elementary geometry where next.BREP's own sweep of a solid
 //! (`sweep_solid_within`) does not reach: a solid of revolution's meridian drawn in a plane, the
-//! curved block the ring-sector cases cut, a solid slid along a line by its faces, and an upright
-//! solid of revolution slid along a line or turned partway about an upright axis. And, for the
-//! cases it does reach, the tools and motions `sweep_solid` takes, in the cases' own terms.
+//! curved block the ring-sector cases cut, and a solid slid along a line by its faces.
+//! And, for the cases it does reach, the tools and motions `sweep_solid` takes, in the cases' own
+//! terms.
 #![allow(unused_imports)]
 use super::*;
 use super::sweep::{moved, turn_z};
@@ -11,7 +11,7 @@ use brep_kernel::{
     boolean_operation_nary, extrude_profile_brep, make_arc, make_line, revolve_profile_brep,
     BooleanOperation, BrepSolid, NurbsCurve, OutlinePiece, ScrewStep, SolidMotion, SolidTool, Vec3,
 };
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::TAU;
 
 /// One piece of a planar chain in (r, z) coordinates: r along a chosen direction, z along another.
 #[derive(Clone, Copy, Debug)]
@@ -21,21 +21,6 @@ pub enum Piece {
     /// The arc about `centre` of `radius` from angle `start` to `end` (radians, from +r toward
     /// +z; `end < start` runs clockwise).
     Arc { centre: [f64; 2], radius: f64, start: f64, end: f64 },
-}
-
-impl Piece {
-    /// The piece mirrored in r = 0 and run backwards.
-    fn mirrored_back(self) -> Piece {
-        match self {
-            Piece::Line { from, to } => Piece::Line { from: [-to[0], to[1]], to: [-from[0], from[1]] },
-            Piece::Arc { centre, radius, start, end } => Piece::Arc {
-                centre: [-centre[0], centre[1]],
-                radius,
-                start: PI - end,
-                end: PI - start,
-            },
-        }
-    }
 }
 
 /// The curves of `pieces` in the plane through `origin` with r along the unit `r` and z along the
@@ -84,13 +69,6 @@ impl Meridian {
         let (start, end) = self.ends();
         let mut pieces = self.0.clone();
         pieces.push(Piece::Line { from: end, to: start });
-        pieces
-    }
-
-    /// The whole section through the axis: the chain and its mirror image in the axis.
-    pub fn whole(&self) -> Vec<Piece> {
-        let mut pieces = self.0.clone();
-        pieces.extend(self.0.iter().rev().map(|piece| piece.mirrored_back()));
         pieces
     }
 
@@ -150,46 +128,6 @@ pub fn box_faces(o: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec<Vec<Vec3>> {
 /// The translation by `v`.
 pub fn slide(v: Vec3) -> Result<brep_kernel::AffineTransform, String> {
     turn_z(0.0, v)
-}
-
-/// What an upright solid of revolution (`meridian`, its axis the upright line through `foot`)
-/// passes through as it slides without turning by `v`, a level vector: the tool where it starts
-/// and where it stops, and its whole section through its axis square to the slide extruded along
-/// the slide from where it starts.
-///
-/// Each line along the slide at height z meets the tool, a disc of radius r(z) in that level, in a
-/// chord about the axis's foot, or not at all, as its distance from the axis is within r(z) or not:
-/// so the points the tool passes on that line run from the start's chord to the stop's, and between
-/// them are exactly those of the section slid.
-pub fn upright_slid(meridian: &Meridian, foot: Vec3, v: Vec3) -> Result<Vec<BrepSolid>, Refusal> {
-    let start = meridian.upright_solid(foot)?;
-    let stop = moved(&start, slide(v)?)?;
-    let along = v.scale(1.0 / v.length());
-    let across = p(0.0, 0.0, 1.0).cross(along);
-    let section = planar(&meridian.whole(), foot, across, p(0.0, 0.0, 1.0))?;
-    Ok(vec![start, extrude_profile_brep(&section, along, v.length())?, stop])
-}
-
-/// What an upright solid of revolution passes through as it turns rigidly about the z axis from
-/// `from` to `to` (radians, right-handed), its own axis the upright line through (`d`, 0) when the
-/// turn is 0: the tool where it starts and where it stops, and its section by the half plane
-/// through the z axis and its own (r from `d` − r(z) to `d` + r(z)) turned from the start to the
-/// stop.
-///
-/// In each level the tool is a disc of radius r(z) about its axis, d from the z axis, and a circle
-/// about the z axis meets a disc in one arc symmetric about the disc's centre's angle, holding that
-/// angle when it meets it at all. So the angles at which the tool covers a point of that circle, as
-/// it turns, run from the start's arc to the stop's, and between them are exactly the section's.
-/// `meridian` may be the tool's own or, where the tool has a hole, that of the tool with its hole
-/// filled, when the case shows that the turn sweeps the hole too.
-pub fn upright_turned(meridian: &Meridian, d: f64, from: f64, to: f64)
-    -> Result<Vec<BrepSolid>, Refusal> {
-    let tool = meridian.upright_solid(p(d, 0.0, 0.0))?;
-    let (x, z) = (p(1.0, 0.0, 0.0), p(0.0, 0.0, 1.0));
-    let section = planar(&meridian.whole(), p(d, 0.0, 0.0), x, z)?;
-    let turned = revolve_profile_brep(&section, p(0.0, 0.0, 0.0), z, to - from)?;
-    let at = |angle: f64| -> Result<BrepSolid, String> { moved(&tool, turn_z(angle, p(0.0, 0.0, 0.0))?) };
-    Ok(vec![at(from)?, moved(&turned, turn_z(from, p(0.0, 0.0, 0.0))?)?, at(to)?])
 }
 
 /// The box with corner `o` and edges `a`, `b`, `c`, as a tool for the kernel's sweep of a solid: a

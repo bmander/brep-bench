@@ -1,7 +1,8 @@
 //! Finds the case implementations and the next.BREP kernel version for the runner.
 //!
 //! Every `src/cases/<category>/<name_snake>.rs` is one case, `<category>/<name>` with the name's
-//! underscores as hyphens, and must define `pub fn build() -> Result<BrepSolid, E>`, where `E` is
+//! underscores as hyphens, and must define `pub fn build() -> Result<BrepSolid, E>` (or
+//! `Result<Vec<BrepSolid>, E>`, for a case of several separate solids), where `E` is
 //! a `KernelRefusal`, the kernel's `String` error or, for a case that refuses in its own words, the
 //! runner's `Refusal`. This
 //! writes `$OUT_DIR/cases.rs`: a module per file (a raw identifier, so `box.rs` is one) and
@@ -46,7 +47,7 @@ fn main() {
             .unwrap();
             writeln!(
                 table,
-                "    ({:?}, || {category}::r#{name}::build().map_err(Refusal::from)),",
+                "    ({:?}, || {category}::r#{name}::build().map(Bodies::bodies).map_err(Refusal::from)),",
                 format!("{category}/{}", name.replace('_', "-"))
             )
             .unwrap();

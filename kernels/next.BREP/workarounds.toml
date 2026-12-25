@@ -1,2 +1,11 @@
 # The cases next.BREP builds by working around a feature it lacks, and what that is
 # (SPEC.md, "A workaround is flagged").
+"cnc/t-slot-round-a-corner" = "no slide of a stepped cutter"
+"fillet/polynomial-round-with-zero-end-curvature" = "no fillet with a section of the user's own"
+"fillet/spherical-octant-variable-round" = "no rolling-ball fillet whose ball grows"
+"offset/box-grown-by-oblate-spheroid" = "no sum with a spheroid"
+"shell/d-shaped-cup-with-a-thicker-back" = "no shell with a thickness for each wall"
+"swept/ball-turned-while-slid" = "no sweep of a solid along a motion that is not a screw"
+"swept/ring-slid-flat-past-its-hole" = "no slide of a ring past its hole"
+"swept/rounded-block-slid-aslant" = "no slide of a rounded block"
+"swept/torus-slid-past-its-hole" = "no slide of a ring past its hole"
