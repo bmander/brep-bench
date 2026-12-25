@@ -7,8 +7,8 @@ description = "The brep-bench runner for cad-kernel: one cad-kernel program per 
 publish = false
 
 [dependencies]
-# WIP dependency for geomsolver#1287. Restore a release pin before merging.
-cad-kernel = { git = "https://github.com/bmander/geomsolver.git", rev = "d0e686718b20ef1e9bb5cb3e14321ca24a739d2a" }
+# a release, exactly: the scoreboard says which, and moving to another is a change made here
+cad-kernel = "=0.43.0"
 
 [features]
 # what needs the kernel's next release (built against it by a path dependency until it is out)
