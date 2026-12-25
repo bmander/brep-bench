@@ -190,7 +190,7 @@ pub fn fillet_edges(shape: &Shape, edges: &[Edge], r: f64) -> Result<Shape, Refu
     }
     f.build();
     if !f.is_done() {
-        return Err(Refusal(format!("MakeFillet not done: {:?}", f.last_error())));
+        return Err(Refusal(format!("MakeFillet could not round the edges: {:?}", f.last_error())));
     }
     Ok(f.shape()?.clone())
 }
