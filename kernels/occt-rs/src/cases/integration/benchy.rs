@@ -1,7 +1,7 @@
 //! #3DBenchy, the original from its designer's CAD file (1385 faces), built stage by stage from
 //! numbers measured on the reference (its nets, planes and radii; nothing is read at run time).
 //!
-//! Built so far: the hull and the gunwale. The hull's side is the reference's own 12 × 6 bicubic
+//! Built so far: the hull, the gunwale and the deck well. The hull's side is the reference's own 12 × 6 bicubic
 //! net, the other side its mirror image; the transom is ruled across between the two nets' first
 //! rows (it lies on the extrusion of their profile across the boat, as the reference's does); the
 //! keel z = 0 and the plane z = 30 close it, and the stem and the transom's two corners are
@@ -12,8 +12,14 @@
 //! the bow deck. Its rims are rounded to 0.2, each set of walls by itself, and it is fused to the
 //! hull with a round of 0.2 in the hollow between them.
 //!
-//! Refused until the rest is built: the deck well, the wheelhouse, the small parts and the
-//! lettering. A pass is the original itself, within 2e-5.
+//! The well is what lies over its floor (level, up a ramp, over a round to the bow deck), between
+//! its two side walls (another net, 16 × 8, and its mirror image) and forward of its stern wall (a
+//! spline in the side view). Each wall's foot is rounded to 1 by itself, so the rounds meet in
+//! mitres. Cut out of the boat, its rim is rounded to 0.2, then its three corners to 0.6, from the
+//! sheer down the mitres to where they run out on the floor.
+//!
+//! Refused until the rest is built: the wheelhouse, the small parts and the lettering. A pass is
+//! the original itself, within 2e-5.
 
 use crate::helpers::*;
 use crate::Refusal;
@@ -114,7 +120,7 @@ enum Seg<'a> {
     Line(f64, f64),
     /// about (cx, cy) to (x, y), the way round that is under half a turn
     Arc(f64, f64, f64, f64),
-    /// the cubic of these poles, clamped, its inner knots single
+    /// the cubic of these poles, clamped, each inner knot as often as it is listed
     Spline(&'a [[f64; 2]], &'a [f64]),
 }
 use Seg::{Arc as Turn, Line, Spline};
@@ -142,8 +148,17 @@ fn sketch(ax: &Ax2, from: [f64; 2], segs: &[Seg]) -> Result<Shape, Refusal> {
             }
             Spline(poles, inner) => {
                 let pts: Vec<Pnt> = poles.iter().map(|q| at(q[0], q[1])).collect();
-                let knots: Vec<f64> = [0.0].iter().chain(inner).chain(&[1.0]).copied().collect();
-                let mults: Vec<i32> = (0..knots.len()).map(|i| if i == 0 || i + 1 == knots.len() { 4 } else { 1 }).collect();
+                let (mut knots, mut mults) = (vec![0.0], vec![4]);
+                for &k in inner {
+                    if k == knots[knots.len() - 1] {
+                        mults[knots.len() - 1] += 1;
+                    } else {
+                        knots.push(k);
+                        mults.push(1);
+                    }
+                }
+                knots.push(1.0);
+                mults.push(4);
                 let c = BSplineCurve::new(pts, knots, mults, 3, false)?;
                 edges.push(MakeEdge::curve(&Arc::new(Curve::BSpline(c)))?.edge()?.clone());
                 poles[poles.len() - 1]
@@ -383,11 +398,114 @@ fn hull_and_gunwale() -> Result<Shape, Refusal> {
     fillet_edges(&s, &roots, RIM)
 }
 
+/// The well's side wall (y > 0), its net from the stern to past the stem, each row from below the
+/// floor to above the sheer. The other side is its mirror image.
+const WELL_U_KNOTS: [f64; 10] =
+    [0.0, 0.505209458052, 0.51294056027, 0.520671662488, 0.536133866924, 0.567058275796, 0.628907093539, 0.752604729026, 0.876302364513, 1.0];
+const WELL_U_MULTS: [i32; 10] = [4, 2, 1, 1, 1, 1, 2, 2, 2, 4];
+const WELL_V_MULTS: [i32; 4] = [4, 2, 2, 4];
+#[rustfmt::skip]
+const WELL: [[[f64; 3]; 8]; 16] = [
+    [[-24.879234462, 4.699998315, 0.957623655], [-26.433925898, 6.468162523, 4.269618285], [-27.962796985, 8.099364509, 7.519928803], [-29.608582948, 10.126880403, 13.737204362], [-29.762690366, 10.623046855, 16.937129393], [-29.920944607, 11.41827102, 23.538423939], [-29.928452926, 11.712604355, 26.845452781], [-29.937859907, 12.008832577, 30.177858809]],
+    [[-16.541927549, 5.200550279, 1.387117631], [-17.903548768, 7.239600954, 4.305056938], [-19.211525295, 9.061705896, 7.589539386], [-20.039094679, 11.169253466, 13.686027796], [-19.607771394, 11.580887812, 16.850624436], [-19.204538994, 12.104976612, 23.440141338], [-19.237503966, 12.219531529, 26.73585008], [-19.271684035, 12.331340879, 30.073451249]],
+    [[-6.818412085, 5.744965464, 1.334251455], [-8.8938522, 8.041599308, 4.386277541], [-10.913957069, 9.966611174, 7.667475144], [-11.525460721, 12.108446692, 13.636921814], [-10.207354867, 12.475872894, 16.761137558], [-8.942439126, 12.770896037, 23.345099425], [-8.998518658, 12.712133383, 26.630945979], [-9.055211859, 12.650021345, 29.966840567]],
+    [[0.229334335, 6.091911366, 1.768990676], [-0.687177357, 8.828193898, 4.396051809], [-1.561706146, 11.004091164, 7.725162529], [-0.749428376, 13.269529788, 13.586959469], [0.864455952, 13.529176548, 16.67121046], [2.394975227, 13.511388745, 23.238992072], [2.310455656, 13.266804044, 26.515001746], [2.227084565, 13.008730669, 29.855389345]],
+    [[0.404365869, 6.129260877, 1.730909819], [-0.464057324, 8.839812185, 4.399199809], [-1.304896666, 11.030474381, 7.723717181], [-0.452425275, 13.301459598, 13.596111143], [1.170064789, 13.555211396, 16.680625504], [2.70881202, 13.529149814, 23.237497903], [2.624892799, 13.279357784, 26.511217386], [2.541705335, 13.01676186, 29.851471352]],
+    [[0.773034468, 6.176953554, 1.685151355], [-0.004980122, 8.860509253, 4.404096685], [-0.77359578, 11.075722544, 7.723003672], [0.163278653, 13.355638199, 13.608487523], [1.801623388, 13.598399375, 16.692671393], [3.355072115, 13.554884604, 23.233844898], [3.271251877, 13.295081267, 26.504205704], [3.187643396, 13.023107052, 29.844331592]],
+    [[1.401280906, 6.240618642, 1.599772725], [0.78948456, 8.872744857, 4.413376888], [0.156285856, 11.130270442, 7.721772859], [1.245370397, 13.423506779, 13.633311237], [2.908034528, 13.644908193, 16.717279011], [4.483762975, 13.570764686, 23.228601386], [4.399967941, 13.2949922, 26.492717827], [4.31543683, 13.007964157, 29.83256139]],
+    [[2.640160405, 6.261666183, 1.447668126], [2.373138025, 8.815424663, 4.434433609], [2.046668883, 11.142774702, 7.723636084], [3.460730099, 13.448711979, 13.681457687], [5.15889911, 13.623391354, 16.764241051], [6.765478178, 13.487261993, 23.220509155], [6.679575025, 13.185246243, 26.473531344], [6.591332643, 12.872239985, 29.812668734]],
+    [[3.639845152, 6.120942126, 1.375787025], [3.702272701, 8.625891644, 4.45252519], [3.688575515, 10.980751371, 7.731088017], [5.408256263, 13.26868934, 13.725874028], [7.116278978, 13.39895373, 16.807416101], [8.729152618, 13.212943231, 23.218823555], [8.640184173, 12.898657186, 26.463303457], [8.547302698, 12.5712307, 29.801949734]],
+    [[5.557074997, 5.682483634, 1.222715555], [6.305540782, 8.069960106, 4.496126981], [6.962379985, 10.412350788, 7.751899822], [9.314563675, 12.610755027, 13.817578432], [11.019005578, 12.656781633, 16.89647637], [12.624556802, 12.385383554, 23.223195006], [12.53137071, 12.059608596, 26.452331005], [12.430269629, 11.715557971, 29.78937735]],
+    [[6.697994448, 5.175065192, 1.236223488], [7.968865445, 7.46445258, 4.52207793], [9.137121834, 9.703866611, 7.776379816], [11.944170696, 11.766778755, 13.876266301], [13.613217464, 11.765427258, 16.954034717], [15.184078829, 11.457909239, 23.236203146], [15.090158587, 11.142338332, 26.456540689], [14.984138484, 10.803468928, 29.793602876]],
+    [[8.775322478, 3.933748419, 1.189167129], [11.049155874, 5.824476491, 4.594277915], [13.206557902, 7.661222773, 7.840547029], [16.871399044, 9.293145719, 13.995827832], [18.450238816, 9.233044143, 17.069539806], [19.953982443, 8.911599933, 23.284471662], [19.881337976, 8.641252098, 26.490531043], [19.788578467, 8.345097978, 29.827015711]],
+    [[9.684674216, 3.189815736, 1.282201903], [12.471955407, 4.788801862, 4.623424004], [15.110105599, 6.319963844, 7.880101781], [19.182262283, 7.65247743, 14.048801862], [20.705321918, 7.58388925, 17.121195243], [22.173803346, 7.287496688, 23.319236051], [22.122058362, 7.05301268, 26.519471054], [22.046649301, 6.794176429, 29.857060856]],
+    [[11.39422432, 1.49299035, 1.38297078], [14.969259354, 2.342590361, 4.694132992], [18.424054843, 3.146975688, 7.96656632], [23.168926077, 3.779732462, 14.15093206], [24.599611789, 3.714542082, 17.216151403], [26.053088151, 3.503711549, 23.407238845], [26.075372218, 3.351774796, 26.601754668], [26.076398298, 3.185284842, 29.940561071]],
+    [[12.13524265, 0.523273496, 1.541510207], [16.051810561, 0.929713378, 4.717835437], [19.840276189, 1.304990243, 8.011019739], [24.855866856, 1.534163893, 14.193006529], [26.249542777, 1.483363449, 17.254883833], [27.72131978, 1.336213821, 23.459784159], [27.796397625, 1.232787092, 26.65451281], [27.854747067, 1.1206368, 29.994516269]],
+    [[12.874634388, -0.588510934, 1.551960355], [16.903038844, -0.631617471, 4.755709861], [20.944163358, -0.673479504, 8.054378391], [26.144577664, -0.845203305, 14.232625484], [27.51571798, -0.892540878, 17.286912149], [29.045235318, -0.987241015, 23.517064893], [29.191399789, -1.044416795, 26.716809792], [29.332184049, -1.104252611, 30.057070842]],
+];
+/// The profile of the well's stern wall, in the side view.
+const WELL_STERN: [[f64; 2]; 6] = [
+    [-26.7025899295, 9.2065136789], [-26.8340835171, 9.6348233865], [-26.9536377007, 10.0611412883],
+    [-27.2458485149, 11.2289402253], [-27.3946430857, 11.981267919], [-27.5117475266, 12.7417874517],
+];
+const WELL_STERN_KNOTS: [f64; 2] = [0.363368327232; 2];
+/// The radius of the rounds at the well's floor, and of those up its corners.
+const WELL_FLOOR: f64 = 1.0;
+const WELL_CORNER: f64 = 0.6;
+
+/// The well's floor and what is over it, seen from the side: level, up a ramp, over a round on to
+/// the bow deck.
+fn over_floor() -> Result<Shape, Refusal> {
+    let crest = [10.856747205, 13.641213329];
+    let f = sketch(
+        &side_view(20.0)?,
+        [-40.0, 8.5],
+        &[
+            Line(6.0, 8.5),
+            Line(crest[0] - 0.8167244002, crest[1] + 0.577027949),
+            Turn(crest[0], crest[1], crest[0] - BOW[0], crest[1] - BOW[2]),
+            Line(40.0, (10.948357 + BOW[0] * 40.0) / -BOW[2]),
+            Line(40.0, 45.0),
+            Line(-40.0, 45.0),
+            Line(-40.0, 8.5),
+        ],
+    )?;
+    extrude(&f, Vec3::new(0.0, -40.0, 0.0))
+}
+
+/// What is over the floor on the well's side of one of its side walls, the edges at the floor and
+/// the foot of the ramp rounded by one ball.
+fn well_side(side: f64) -> Result<Shape, Refusal> {
+    let poles: Vec<Pnt> = WELL.iter().flatten().map(|p| Pnt::new(p[0], side * p[1], p[2])).collect();
+    let wall = BSplineSurface::new(&poles, 8, &WELL_U_KNOTS, &HULL_V_KNOTS, &WELL_U_MULTS, &WELL_V_MULTS, 3, 3, false, false)?;
+    let inside = extrude(&natural(&wall)?, Vec3::new(0.0, side * -40.0, 0.0))?;
+    let s = common(&over_floor()?, &inside)?;
+    let foot = |p: &Pnt| (p.x() - 6.0).hypot(p.z() - 8.5) < 1e-6;
+    let floor = creases(&s, false, |p| foot(p) || p.z() < 21.0 && p.y() * side > -1.5 && p.x() > -29.0 && p.x() < 29.0)?;
+    fillet_edges(&s, &floor, WELL_FLOOR)
+}
+
+/// What is forward of the well's stern wall, the round at its foot in the side view already.
+fn well_stern() -> Result<Shape, Refusal> {
+    let ([x, z], top) = (WELL_STERN[0], WELL_STERN[5]);
+    let foot = [x + (WELL_FLOOR.powi(2) - (9.5 - z).powi(2)).sqrt(), 9.5];
+    let f = sketch(
+        &side_view(20.0)?,
+        [foot[0], 8.5],
+        &[
+            Turn(foot[0], foot[1], WELL_STERN[0][0], WELL_STERN[0][1]),
+            Spline(&WELL_STERN, &WELL_STERN_KNOTS),
+            Line(-8.0, top[1]),
+            Line(4.0, 29.0),
+            Line(40.0, 29.0),
+            Line(40.0, 8.5),
+            Line(foot[0], 8.5),
+        ],
+    )?;
+    extrude(&f, Vec3::new(0.0, -40.0, 0.0))
+}
+
+/// The room the well takes, over its floor and past the sheer.
+fn well() -> Result<Shape, Refusal> {
+    let sides = common(&well_side(1.0)?, &well_side(-1.0)?)?;
+    common(&sides, &well_stern()?)
+}
+
+/// The hull with the well cut into it: the rim rounded first, then the well's three corners from the
+/// sheer down to where the rounds at its floor run out.
+fn hull_with_well() -> Result<Shape, Refusal> {
+    let s = cut(&hull_and_gunwale()?, &well()?)?;
+    // (the gunwale's outer rounds meet over the ramp at shallow angles, further out)
+    let rim = creases(&s, false, |p| p.z() > 10.0 && p.y().abs() < 14.0)?;
+    let s = fillet_edges(&s, &rim, RIM)?;
+    let corners = creases(&s, true, |p| p.x() < -25.0 && p.y().abs() > 5.0 || p.x() > 26.0 && p.y().abs() < 1e-3)?;
+    fillet_edges(&s, &corners, WELL_CORNER)
+}
+
 pub fn build() -> Result<Shape, Refusal> {
-    let _boat = hull_and_gunwale()?;
-    Err("occt-rs has built #3DBenchy's hull and gunwale with their rounds from numbers measured on \
-         the reference; the deck well, wheelhouse, small parts and lettering are not built yet, and a pass \
-         needs the original"
+    let _boat = hull_with_well()?;
+    Err("occt-rs has built #3DBenchy's hull, gunwale and deck well with their rounds from numbers measured on \
+         the reference; the wheelhouse, small parts and lettering are not built yet, and a pass needs the original"
         .into())
 }
 
@@ -401,6 +519,9 @@ mod stages {
         let s = match std::env::var("BENCHY_STAGE").as_deref() {
             Ok("gunwale") => super::gunwale(),
             Ok("band") => super::hull_and_gunwale(),
+            Ok("wellside") => super::well_side(1.0),
+            Ok("well") => super::well(),
+            Ok("boat") => super::hull_with_well(),
             _ => super::hull(),
         }
         .unwrap();
