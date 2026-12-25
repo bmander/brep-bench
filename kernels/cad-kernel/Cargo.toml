@@ -16,8 +16,3 @@ next = []
 
 [profile.release]
 debug = 0
-
-[[example]]
-name = "trim_kernel"
-path = "examples/trim_kernel/lib.rs"
-crate-type = ["cdylib"]
