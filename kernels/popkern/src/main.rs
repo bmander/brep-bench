@@ -120,10 +120,9 @@ fn build(script: &Path, out: &str, out_step: Option<&Path>) -> Result<Value, Fai
         return Ok(json!({"status": "ok"}));
     }
     let brep = part.brep();
-    let tolerance = part.tolerance();
-    let volume = popkern_measure::body_volume(brep, &tolerance)
+    let volume = popkern_measure::body_volume(brep)
         .map_err(|e| Failure::Refused(format!("no volume: {e}")))?;
-    let area = popkern_measure::body_surface_area(brep, &tolerance)
+    let area = popkern_measure::body_surface_area(brep)
         .map_err(|e| Failure::Refused(format!("no area: {e}")))?;
     let mut faces: BTreeMap<&str, usize> = BTreeMap::new();
     for (_, face) in &brep.faces {
