@@ -13,6 +13,7 @@ use cad_kernel::query::{Located, Place};
 use cad_kernel::topo::Brep;
 use cad_kernel::util::par::map;
 use cad_kernel::util::space::{add, cross, distance, dot, norm, scale, sub, unit};
+use cad_kernel::util::fmath::Det;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// The closed polygon through `points` as a profile of lines, its normal by Newell's rule (so a
@@ -73,9 +74,9 @@ pub fn rounded_rectangle(lo: [f64; 2], hi: [f64; 2], r: f64, z: f64) -> Profile 
         let (c, a) = corners[k];
         let frame = Frame::new([c[0], c[1], z], [0., 0., 1.], [1., 0., 0.]);
         edges.push(ProfileEdge::Arc { frame, r, span: Some([a, a + FRAC_PI_2]) });
-        let end = [c[0] + r * (a + FRAC_PI_2).cos(), c[1] + r * (a + FRAC_PI_2).sin(), z];
+        let end = [c[0] + r * (a + FRAC_PI_2).dcos(), c[1] + r * (a + FRAC_PI_2).dsin(), z];
         let (n, b) = corners[(k + 1) % 4];
-        let start = [n[0] + r * b.cos(), n[1] + r * b.sin(), z];
+        let start = [n[0] + r * b.dcos(), n[1] + r * b.dsin(), z];
         edges.push(ProfileEdge::Line { a: end, b: start });
     }
     Profile { origin: [0., 0., z], normal: [0., 0., 1.], loops: vec![edges], names: Vec::new() }
@@ -195,7 +196,7 @@ pub fn deleted_where(b: &Brep, which: impl Fn(&Surface) -> bool) -> Result<Brep,
 /// `below·tan draft` out of its material, tapered from there.
 pub fn drafted_through(p: &Profile, below: f64, above: f64, draft: f64) -> Result<Brep, String> {
     let down = Rigid { t: scale(unit(p.normal), -below), ..Rigid::identity() };
-    drafted(&offset(p, -below * draft.tan())?.moved(&down), 0., below + above, draft).map_err(String::from)
+    drafted(&offset(p, -below * draft.dtan())?.moved(&down), 0., below + above, draft).map_err(String::from)
 }
 
 /// `solid` with its upright plane face through `on`, facing `outward` (horizontal), drafted by
@@ -203,7 +204,7 @@ pub fn drafted_through(p: &Profile, below: f64, above: f64, draft: f64) -> Resul
 /// its line in that plane until it leans `draft` from z, inward as it rises. The solid is kept
 /// inside the turned plane, which trims the faces beside it.
 pub fn drafted_face(solid: &Brep, on: V, outward: V, draft: f64) -> Result<Brep, String> {
-    let (s, c) = draft.sin_cos();
+    let (s, c) = draft.dsin_cos();
     kept(solid, on, [-c * outward[0], -c * outward[1], -s], 0.).map_err(String::from)
 }
 
@@ -231,7 +232,7 @@ pub fn mitred(section: &Profile, path: &[V], closed: bool, reach: f64) -> Result
             // carried along the last run, then turned at the corner from its direction to this one
             let last = direction(k - 1);
             let carry = Rigid { t: sub(path[k], path[k - 1]), ..Rigid::identity() };
-            let turn = Rigid::turn(path[k], cross(last, d), dot(last, d).clamp(-1., 1.).acos());
+            let turn = Rigid::turn(path[k], cross(last, d), dot(last, d).clamp(-1., 1.).dacos());
             section = section.moved(&carry.then(&turn));
         }
         let before = (k > 0 || closed).then(|| direction((k + runs - 1) % runs));
