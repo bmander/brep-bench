@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 # a release, exactly: the scoreboard says which, and moving to another is a change made here
-cad-kernel = "=0.43.0"
+cad-kernel = "=0.44.0"
 
 [features]
 # what needs the kernel's next release (built against it by a path dependency until it is out)
