@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 # a release, exactly: the scoreboard says which, and moving to another is a change made here
-truck-craft = { version = "=0.1.1", features = ["full"] }
+truck-craft = { version = "=0.1.2", features = ["full"] }
 serde_json = "1"
 
 [profile.release]
