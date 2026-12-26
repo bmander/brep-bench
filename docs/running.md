@@ -83,7 +83,7 @@ as `step`, or `{"refused": why}` where the kernel's writer declined it, or `{"er
 the run failed. The run prints each one's verdict (`STEP brep`, `STEP refused: …`) at the end of
 its line. The file
 is kept beside the triangles, gzipped, as `results/meshes/<kernel>/<case>.step.gz`, for the case
-page's viewer (which unzips it), if it zips to no more than 10 MB: a faceted solid's can run to
+page's viewer (which unzips it), if it zips to no more than 15 MB: a faceted solid's can run to
 tens of megabytes even so (`python3
 harness/step.py FILE` prints the make-up and its verdict for any STEP file). The triangles are
 kept if they are no more than 25 MB (half a million triangles). Each result records the sizes beside
