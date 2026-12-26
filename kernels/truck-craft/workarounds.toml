@@ -11,7 +11,6 @@
 "boolean/linked-tori" = "no torus primitive"
 "boolean/napkin-ring" = "no sphere primitive"
 "boolean/nested-shells" = "no sphere primitive"
-"boolean/ring-of-balls" = "no sphere primitive"
 "boolean/sphere-lens" = "no sphere primitive"
 "boolean/sphere-pocket" = "no sphere primitive"
 "boolean/spheres-union" = "no sphere primitive"

@@ -334,9 +334,9 @@
     {
       "name": "truck-craft",
       "kernel": "https://crates.io/crates/truck-craft",
-      "license": "MIT OR Apache-2.0",
+      "license": "Apache-2.0",
       "backend": "Rust",
-      "frontend": "Rust (truck-craft 0.1.1 meta-crate, full features)",
+      "frontend": "Rust (truck-craft 0.1.2 meta-crate, full features)",
       "build": ["cargo", "build", "--release", "--manifest-path", "kernels/truck-craft/Cargo.toml"],
       "command": ["kernels/truck-craft/target/release/brep-bench-truck-craft"],
       "version": ["kernels/truck-craft/target/release/brep-bench-truck-craft", "--version"],
