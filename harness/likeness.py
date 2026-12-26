@@ -23,7 +23,8 @@ import tomllib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import stl  # noqa: E402
-from suite import ROOT, cases, kernels, source  # noqa: E402
+import modules  # noqa: E402
+from suite import ROOT, cases, kernels  # noqa: E402
 
 # the grid's spacing, as a fraction of the reference's largest extent
 SPACING = 1 / 500
@@ -139,13 +140,8 @@ def main(argv):
         return 2
     ref = triangles(reference_mesh(case))
     if argv[1] == "--kernel":
-        from highlight import loc
         k = next(k for k in kernels() if k["name"] == argv[2])
-        src = source(k, case["id"])
-        lines = None
-        if src and os.path.exists(src):
-            with open(src, encoding="utf-8") as f:
-                lines = loc(f.read(), src)
+        lines = modules.lines(modules.read(k, case["id"]))
         files = [os.path.join(ROOT, "results", "meshes", k["name"], case["id"] + ".stl")]
     else:
         lines, files = None, argv[1:]

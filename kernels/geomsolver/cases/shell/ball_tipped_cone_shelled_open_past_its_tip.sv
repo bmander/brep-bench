@@ -20,7 +20,7 @@ in std.front {
   construction cone := line(b, apex)
   horizontal (base := line(o, b))
   (side := line(b, t))
-  (tip := arc(center: k, from: t, to: top))
+  (tip := arc(center: k, start: t, end: top))
   vertical (axle := line(top, o))
   // the cone: radius 6 at its base, its apex on the axis 12 up
   o distance(6) b

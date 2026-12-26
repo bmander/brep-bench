@@ -17,7 +17,7 @@ in std.front {
   n := point hint((0, 15))
   horizontal (base := line(o, b))
   vertical (side := line(b, c))
-  (dome := arc(center: m, from: c, to: n))
+  (dome := arc(center: m, start: c, end: n))
   vertical (axle := line(n, o))
   m coincident axle
   o distance(5) b

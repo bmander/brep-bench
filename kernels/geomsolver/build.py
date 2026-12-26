@@ -4,10 +4,10 @@
     python3 kernels/geomsolver/build.py
 
 geomsolver's command-line compiler, `solventc`, is built from its source at the commit COMMIT
-names (its release tag TAG), checked out into kernels/geomsolver/upstream/: it is what a Solvent
-user runs to turn a `.sv` document into a solid and write it as STEP. It is the pure-Rust build,
-the one the project releases: its own B-rep kernel (cad-kernel), with no Open CASCADE. Needs Rust
-(`cargo`) and git. Standard library only.
+names (TAG its release, or `RELEASE+N` for one N commits past it), checked out into
+kernels/geomsolver/upstream/: it is what a Solvent user runs to turn a `.sv` document into a solid
+and write it as STEP. It is the pure-Rust build, the one the project releases: its own B-rep kernel
+(cad-kernel), with no Open CASCADE. Needs Rust (`cargo`) and git. Standard library only.
 """
 import os
 import shutil
@@ -17,8 +17,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 UPSTREAM = os.path.join(HERE, "upstream")
 REPOSITORY = "https://github.com/bmander/geomsolver"
-TAG = "v0.1.64"
-COMMIT = "9f2bd1ac12a4b5df530c0848104e587a74fbbd4f"
+TAG = "v0.1.64+423"
+COMMIT = "f7db1eabec1a339f239d3f0a20dcc532e5b78e00"
 # where the runner finds the compiler, and the tag it names in --version
 BINARY = os.path.join(HERE, "bin", "solventc")
 

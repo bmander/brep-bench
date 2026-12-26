@@ -27,13 +27,13 @@ in std.top {
   c3 := point hint((2, 12))
   c4 := point hint((2, 2))
   horizontal (south := line(p0, p1))
-  (se := arc(center: c1, from: p1, to: p2))
+  (se := arc(center: c1, start: p1, end: p2))
   vertical (east := line(p2, p3))
-  (ne := arc(center: c2, from: p3, to: p4))
+  (ne := arc(center: c2, start: p3, end: p4))
   horizontal (north := line(p4, p5))
-  (nw := arc(center: c3, from: p5, to: p6))
+  (nw := arc(center: c3, start: p5, end: p6))
   vertical (west := line(p6, p7))
-  (sw := arc(center: c4, from: p7, to: p0))
+  (sw := arc(center: c4, start: p7, end: p0))
   radius(2mm) se
   radius(2mm) ne
   radius(2mm) nw

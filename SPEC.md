@@ -301,7 +301,13 @@ An implementation builds the described solid the way a user of its kernel would:
   sphere as a revolved half disk, where there is no sphere primitive), place things with rigid
   motions, and select edges and faces however the kernel does. A small helper module shared by one
   kernel's implementations is fine. Each case file should still read as an example of that kernel's
-  use.
+  use. One that keeps parts of the solid in modules beside it lists them in
+  `kernels/<kernel>/modules.toml`, by the case's id, each path from the kernel's folder: their lines
+  count with its own, and the case's page shows them after it:
+
+  ```
+  "integration/benchy" = ["cases/integration/benchy/hull.sv", "cases/integration/benchy/cabin.sv"]
+  ```
 - **It may not:**
   - compute the expected answer;
   - build geometry outside the kernel (no hand-made meshes or surfaces);
