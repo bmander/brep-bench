@@ -71,7 +71,7 @@ descending, then back to the order drawn, with blank cells last. It has:
   drawn again in its place, with a sentence under the viewer saying how finely and how many
   triangles (a solid whose finer mesh was dropped for another entry stays rough); only where it has no
   STEP file to show (its kernel writes none,
-  or the file, gzipped, was larger than 10 MB and deleted) or the file cannot be read, its triangles
+  or the file, gzipped, was larger than 15 MB and deleted) or the file cannot be read, its triangles
   instead (Open CASCADE's of the file, or its runner's own), with a sentence saying which and why,
   and with any open edges of the mesh marked in red; and where its triangles were too large to keep
   as well (over 25 MB), no solid, and a sentence saying so;
