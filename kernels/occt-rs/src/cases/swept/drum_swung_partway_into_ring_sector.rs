@@ -1,9 +1,10 @@
 //! A drum swung partway into a curved block.
 
 use crate::helpers::cylinder;
-use crate::sweep::{cut_all, plane, ring_sector, turn, turned, SplitCut, SPAN};
+use crate::sweep::{ring_sector, turn};
 use crate::Refusal;
 use occt_gp::{Ax1, Ax2, Pnt, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 
 const DRUM_X: f64 = 10.0;
@@ -22,7 +23,11 @@ pub fn build() -> Result<Shape, Refusal> {
         DRUM_HIGH - DRUM_LOW,
     )?;
     let tool = turn(&drum, oz, START)?;
-    let through_axes = turn(&plane((0.0, 0.0, 0.0), (0.0, 1.0, 0.0))?, oz, START)?;
-    let swept = turned(&tool, oz, STOP - START, &[SplitCut::from(through_axes)], SPAN)?;
-    cut_all(&ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?, &swept)
+    Ok(sweep_cut(
+        &ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?,
+        &tool,
+        &Motion::turn(oz),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }

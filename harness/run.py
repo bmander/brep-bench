@@ -550,7 +550,7 @@ def grade_step(case, measured):
 # <case>.step.gz, and the viewer unzips it): STEP has no binary form a reader takes, and its text
 # zips to a fifth or less; a faceted solid's still runs to tens of megabytes, which the results'
 # cache and the site would carry for every run; its make-up is kept whatever its size
-STEP_KEPT = 10_000_000
+STEP_KEPT = 15_000_000
 # what a kept STEP file's name ends in
 STEP_SUFFIX = ".step.gz"
 # the largest STL file kept for the viewer and the drawings, in bytes (binary STL, 50 bytes a

@@ -1,11 +1,12 @@
 //! A helical groove milled by a ball-end mill screwed across a ring sector.
 
 use crate::helpers::revolve;
-use crate::sweep::{cut_all, plane, ring_sector, screw, screwed, SplitCut};
+use crate::sweep::{ring_sector, screw};
 use crate::Refusal;
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
 use occt_geom::{Circle, Curve, HCurve, HSurface, Plane, Surface};
-use occt_gp::{Ax1, Ax2, Ax3, Pnt, D};
+use occt_gp::{gp, Ax1, Ax2, Ax3, Pnt, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 use std::f64::consts::PI;
 use std::sync::Arc;
@@ -50,11 +51,12 @@ fn mill() -> Result<Shape, Refusal> {
 
 pub fn build() -> Result<Shape, Refusal> {
     let tool = screw(&mill()?, LEAD, START)?;
-    let k = LEAD / (2.0 * PI);
-    let cuts = [
-        SplitCut::from(screw(&plane((AXIS, 0.0, 0.0), (0.0, AXIS, k))?, LEAD, START)?),
-        SplitCut::from(screw(&plane((0.0, 0.0, 0.0), (0.0, 1.0, 0.0))?, LEAD, START)?),
-    ];
     let block = ring_sector(8.0, 12.0, -2.0, 2.0, -30.0, 30.0)?;
-    cut_all(&block, &screwed(&tool, LEAD, START, STOP, &cuts)?)
+    Ok(sweep_cut(
+        &block,
+        &tool,
+        &Motion::screw(gp::OZ, LEAD),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }

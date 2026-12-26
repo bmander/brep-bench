@@ -6,17 +6,18 @@ license = "MIT OR Apache-2.0"
 description = "The brep-bench runner for popkern: it runs each case's Rhai script and reports the part."
 publish = false
 
-# popkern is not on crates.io: its crates come from its repository, at the commit Cargo.lock holds
+# popkern is not on crates.io: its crates come from its repository, at one commit: the scoreboard
+# says which, and moving to another is a change made here
 [dependencies]
-popkern-core = { git = "https://github.com/popkern-dev/popkern" }
-popkern-rhai = { git = "https://github.com/popkern-dev/popkern" }
-popkern-assembly = { git = "https://github.com/popkern-dev/popkern" }
-popkern-part = { git = "https://github.com/popkern-dev/popkern" }
-popkern-mesh = { git = "https://github.com/popkern-dev/popkern" }
-popkern-measure = { git = "https://github.com/popkern-dev/popkern" }
+popkern-core = { git = "https://github.com/popkern-dev/popkern", rev = "99c74c4867b794b0d71451b13434bcfd9d22ec83" }
+popkern-rhai = { git = "https://github.com/popkern-dev/popkern", rev = "99c74c4867b794b0d71451b13434bcfd9d22ec83" }
+popkern-assembly = { git = "https://github.com/popkern-dev/popkern", rev = "99c74c4867b794b0d71451b13434bcfd9d22ec83" }
+popkern-part = { git = "https://github.com/popkern-dev/popkern", rev = "99c74c4867b794b0d71451b13434bcfd9d22ec83" }
+popkern-mesh = { git = "https://github.com/popkern-dev/popkern", rev = "99c74c4867b794b0d71451b13434bcfd9d22ec83" }
+popkern-measure = { git = "https://github.com/popkern-dev/popkern", rev = "99c74c4867b794b0d71451b13434bcfd9d22ec83" }
 # the weld popkern uses to make one indexed mesh of a part's faces
-popkern-analysis = { git = "https://github.com/popkern-dev/popkern" }
-popkern-analysis-brep = { git = "https://github.com/popkern-dev/popkern" }
+popkern-analysis = { git = "https://github.com/popkern-dev/popkern", rev = "99c74c4867b794b0d71451b13434bcfd9d22ec83" }
+popkern-analysis-brep = { git = "https://github.com/popkern-dev/popkern", rev = "99c74c4867b794b0d71451b13434bcfd9d22ec83" }
 serde_json = "1"
 
 [profile.release]

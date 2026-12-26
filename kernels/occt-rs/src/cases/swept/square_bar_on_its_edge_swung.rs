@@ -1,9 +1,9 @@
 //! A square bar standing on its edge, swung a quarter turn.
 
 use crate::helpers::{extrude, polygon_face};
-use crate::sweep::{flat_contacts_turned, turned, united, SPAN};
 use crate::Refusal;
 use occt_gp::{gp, Pnt, Vec3};
+use occt_solidsweep::{sweep_solid, Motion};
 use occt_topo::Shape;
 
 const HEIGHT: f64 = 3.0;
@@ -18,6 +18,5 @@ pub fn build() -> Result<Shape, Refusal> {
     ];
     let square = polygon_face(&pts)?;
     let bar = extrude(square.as_shape(), Vec3::new(0.0, 0.0, HEIGHT))?;
-    let cuts = flat_contacts_turned(&bar, gp::OZ)?;
-    united(&turned(&bar, gp::OZ, TURN, &cuts, SPAN)?)
+    Ok(sweep_solid(&bar, &Motion::turn(gp::OZ), 0.0, TURN.to_radians())?)
 }

@@ -1,9 +1,9 @@
 //! A slot punched by a drum pushed aslant (parameterized via BREP_BENCH_PARAMS).
 
 use crate::helpers::{box_corners, cylinder};
-use crate::sweep::{cut_all, plane_reach, slid, SplitCut};
 use crate::Refusal;
-use occt_gp::{Ax2, Pnt, D};
+use occt_gp::{Ax2, Pnt, Vec3, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 
 fn param(name: &str, default: f64) -> f64 {
@@ -50,12 +50,10 @@ pub fn build() -> Result<Shape, Refusal> {
         span,
     )?;
     let travel = (thickness + 6.0 * radius) / along.2;
-    let push = (travel * along.0, travel * along.1, travel * along.2);
-    let across = plane_reach(start, (0.0, along.1, along.2), span + radius)?;
-    let swept = slid(&drum, push, &[SplitCut::from(across)])?;
+    let push = Vec3::new(travel * along.0, travel * along.1, travel * along.2);
     let plate = box_corners(
         Pnt::new(0.0, -width / 2.0, 0.0),
         Pnt::new(length, width / 2.0, thickness),
     )?;
-    cut_all(&plate, &swept)
+    Ok(sweep_cut(&plate, &drum, &Motion::slide(push), 0.0, 1.0)?)
 }

@@ -1,9 +1,9 @@
 //! A hole bored by a drill pushed along its own axis.
 
 use crate::helpers::{box_corners, polygon_face, revolve};
-use crate::sweep::{cut_all, slid};
 use crate::Refusal;
-use occt_gp::{Ax1, Pnt, D};
+use occt_gp::{Ax1, Pnt, Vec3, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 use std::f64::consts::PI;
 
@@ -28,7 +28,8 @@ pub fn build() -> Result<Shape, Refusal> {
         Ax1::from_pnt_d(Pnt::new(AXIS_X, AXIS_Y, 0.0), D::Z),
         2.0 * PI,
     )?;
-    let swept = slid(&drill, (0.0, 0.0, -20.0), &[])?;
+    let push: (f64, f64, f64) = (0.0, 0.0, -20.0);
+    let motion = Motion::slide(Vec3::new(push.0, push.1, push.2));
     let plate = box_corners(Pnt::new(0.0, -5.0, 0.0), Pnt::new(20.0, 5.0, 4.0))?;
-    cut_all(&plate, &swept)
+    Ok(sweep_cut(&plate, &drill, &motion, 0.0, 1.0)?)
 }

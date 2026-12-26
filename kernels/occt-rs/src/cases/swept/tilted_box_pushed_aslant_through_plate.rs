@@ -1,9 +1,9 @@
 //! A tilted box pushed aslant wholly through a plate.
 
 use crate::helpers::{box_axes, box_corners};
-use crate::sweep::{cut_all, slid};
 use crate::Refusal;
-use occt_gp::{Ax2, Dir, Pnt};
+use occt_gp::{Ax2, Dir, Pnt, Vec3};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 
 const CENTRE: [f64; 3] = [-2.0, -1.0, -8.0];
@@ -25,7 +25,8 @@ pub fn build() -> Result<Shape, Refusal> {
         Dir::new(E1[0], E1[1], E1[2])?,
     )?;
     let tool = box_axes(frame, 2.0 * HALF[0], 2.0 * HALF[1], 2.0 * HALF[2])?;
-    let swept = slid(&tool, PUSH, &[])?;
+    let push: (f64, f64, f64) = PUSH;
+    let motion = Motion::slide(Vec3::new(push.0, push.1, push.2));
     let plate = box_corners(Pnt::new(-15.0, -15.0, 0.0), Pnt::new(15.0, 15.0, 4.0))?;
-    cut_all(&plate, &swept)
+    Ok(sweep_cut(&plate, &tool, &motion, 0.0, 1.0)?)
 }

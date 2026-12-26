@@ -1,9 +1,10 @@
 //! A half drum swung partway into a curved block, its arcs ending at its cut.
 
-use crate::sweep::{cut_all, ring_sector, turn, turned, SPAN};
+use crate::sweep::{ring_sector, turn};
 use crate::Refusal;
 use occt_gp::{gp, Ax2, Pnt, D};
 use occt_prim::api::MakeOneAxis;
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 use std::f64::consts::PI;
 
@@ -24,6 +25,11 @@ pub fn build() -> Result<Shape, Refusal> {
     .solid()?
     .into_shape();
     let tool = turn(&half, gp::OZ, START)?;
-    let swept = turned(&tool, gp::OZ, STOP - START, &[], SPAN)?;
-    cut_all(&ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?, &swept)
+    Ok(sweep_cut(
+        &ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?,
+        &tool,
+        &Motion::turn(gp::OZ),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }

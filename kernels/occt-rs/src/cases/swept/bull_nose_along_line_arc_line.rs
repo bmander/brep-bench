@@ -1,22 +1,19 @@
 //! A bull-nose mill run along a line, an arc and a line.
 
 use crate::helpers::{box_corners, revolve};
-use crate::sweep::{cut_all, plane, shift, slid, turn, turned, SplitCut, SPAN};
 use crate::Refusal;
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
-use occt_geom::{Circle, Curve, HCurve, HSurface, Plane, Surface};
-use occt_gp::{Ax1, Ax2, Ax3, Pnt, D};
+use occt_geom::{BSplineCurve, Circle, Curve, HCurve, HSurface, Plane, Surface};
+use occt_gp::{Ax1, Ax2, Ax3, Dir, Pnt, D};
+use occt_solidsweep::{sweep_cut_general, PathMotion, PathOrientation};
 use occt_topo::Shape;
-use std::f64::consts::PI;
+use std::f64::consts::{FRAC_1_SQRT_2, PI};
 use std::sync::Arc;
 
 const RADIUS: f64 = 2.0;
 const ROUND: f64 = 0.5;
 const BOTTOM: f64 = -1.5;
 const TOP: f64 = 5.0;
-const FIRST: (f64, f64, f64) = (20.0, 0.0, 0.0);
-const PIVOT: (f64, f64) = (20.0, 10.0);
-const LAST: (f64, f64, f64) = (0.0, 20.0, 0.0);
 
 fn mill() -> Result<Shape, Refusal> {
     let flat = RADIUS - ROUND;
@@ -48,31 +45,28 @@ fn mill() -> Result<Shape, Refusal> {
     revolve(half.as_shape(), Ax1::from_d(D::Z), 2.0 * PI)
 }
 
+/// The path: a line to (20, 0), a quarter circle about (20, 10) to (30, 10) and a line to
+/// (30, 30), one rational quadratic B-spline (the arc exact), over t in [0, 3].
+fn path() -> Result<BSplineCurve, Refusal> {
+    let poles = [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (30.0, 0.0), (30.0, 10.0), (30.0, 20.0), (30.0, 30.0)]
+        .iter()
+        .map(|&(x, y)| Pnt::new(x, y, 0.0))
+        .collect();
+    Ok(BSplineCurve::new_rational(
+        poles,
+        vec![1.0, 1.0, 1.0, FRAC_1_SQRT_2, 1.0, 1.0, 1.0],
+        vec![0.0, 1.0, 2.0, 3.0],
+        vec![3, 2, 2, 3],
+        2,
+        false,
+        true,
+    )?)
+}
+
 pub fn build() -> Result<Shape, Refusal> {
-    // Rotate the axisymmetric mill 45 deg about its axis so its revolution seam stays clear of
-    // both the x=const and y=const contact-splitting planes.
-    let tool = turn(&mill()?, Ax1::from_d(D::Z), 45.0)?;
-    let mut swept = slid(
-        &tool,
-        FIRST,
-        &[SplitCut::from(plane((0.0, 0.0, 0.0), (1.0, 0.0, 0.0))?)],
-    )?;
-    let last_pos = (PIVOT.0 + 10.0, PIVOT.1, 0.0);
-    let at_last = shift(&tool, last_pos)?;
-    swept.extend(slid(
-        &at_last,
-        LAST,
-        &[SplitCut::from(plane(last_pos, (0.0, 1.0, 0.0))?)],
-    )?);
-    let at_turn = shift(&tool, FIRST)?;
-    let pivot = Ax1::from_pnt_d(Pnt::new(PIVOT.0, PIVOT.1, 0.0), D::Z);
-    swept.extend(turned(
-        &at_turn,
-        pivot,
-        90.0,
-        &[SplitCut::from(plane(FIRST, (1.0, 0.0, 0.0))?)],
-        SPAN,
-    )?);
+    // The mill's frame follows the path (the arc is a turn), its axis kept on z.
+    let up = Dir::new(0.0, 0.0, 1.0)?;
+    let motion = PathMotion::new(Arc::new(Curve::BSpline(path()?)), PathOrientation::Follow { up });
     let block = box_corners(Pnt::new(-10.0, -10.0, -10.0), Pnt::new(40.0, 40.0, 0.0))?;
-    cut_all(&block, &swept)
+    Ok(sweep_cut_general(&block, &mill()?, &motion, 0.0, 3.0)?)
 }

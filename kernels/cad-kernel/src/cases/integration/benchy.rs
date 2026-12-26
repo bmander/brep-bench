@@ -34,17 +34,19 @@
 //! inner rim's corner patches over the transom's sides' rounds and the bow's (the rim rolls on
 //! over them as one canal, within 0.05 of the reference's patches).
 use crate::sketch::{block, named, rolled};
-use cad_kernel::boolean::{combined, split, Op};
-use cad_kernel::fillet::roll;
+use cad_kernel::boolean::{combined, combined_known, split, Op};
+use cad_kernel::fillet::{roll, Rolled};
 use cad_kernel::props::volume;
 use cad_kernel::build::{disc, face, kept, lofted, prism, revolve, sheet, Profile, ProfileEdge};
 use cad_kernel::geom::{tolerance, Frame, BSpline, V};
 use cad_kernel::nurbs::Net;
 use cad_kernel::sew::sewn;
 use cad_kernel::topo::Brep;
+use cad_kernel::util::fmath::Det;
 use cad_kernel::util::space::{add, cross, distance as dist, dot, norm, scale, sub, unit};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
+use std::thread::{scope, ScopedJoinHandle};
 #[path = "benchy/data.rs"]
 mod data;
 #[path = "benchy/letters.rs"]
@@ -195,6 +197,8 @@ const HOUSE: [[f64; 4]; 3] = [[-0.9996573, 0., -0.0261769, 6.7751],
 const ROOM: [[f64; 4]; 3] = [[-0.9996573, 0., -0.0261769, 4.775096],
                              [-0.055451, -0.9981182, -0.0261769, 5.15248],
                              [0.9969173, 0., -0.0784591, 8.299188]];
+/// The back wall's normal, into the house.
+const BACK: V = [0.9996573, 0., 0.0261769];
 const CONSOLE: f64 = 5.806895;
 const CEILING: f64 = 36.6136507;
 /// The roof: its normal, its underside's and its top's distances from the origin, and its outline
@@ -230,8 +234,36 @@ const DOORWAY: [[Corner; 5]; 2] = [
     [([4.4593, -19.43995], None), ([5.98077, -0.47998], Some([0., 0.])),
      ([0., 6.], Some([0., 0.])), ([-5.99816, -0.14855], None), ([-5.52049, -19.43995], None)]];
 
+/// What a thread started beside this one built: the parts that wait on nothing of each other's are
+/// built side by side, each a function of its own inputs, so the boat is the same whatever finished
+/// first.
+fn built<T>(thread: ScopedJoinHandle<Result<T, String>>) -> Result<T, String> {
+    thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+/// The round of `r` along `b`'s crease through `p`, `b`'s faces named apart as `rolled` names them.
+fn round_of(b: &Brep, p: V, r: f64) -> Result<Rolled, String> {
+    let b = named(b.clone());
+    roll(&b, p, r, tolerance(b.size())).map_err(|e| format!("the edge at {p:?}: {e}"))
+}
+/// `b` with `round` filled into it, or cut from it, `b`'s faces named apart as `rolled` names them.
+fn with_round(b: &Brep, round: &Rolled) -> Result<Brep, String> {
+    let op = if round.concave { Op::Union } else { Op::Cut };
+    combined(&named(b.clone()), &round.piece, op, 0.).map_err(|e| format!("the round applied: {e}"))
+}
+
+/// `a` combined with each of `bs` in turn, all by one operation.
 fn op(a: Brep, bs: &[Brep], op: Op) -> Result<Brep, String> {
-    bs.iter().try_fold(a, |a, b| Ok(combined(&a, b, op, 0.)?))
+    in_turn(a, bs.iter().map(|b| (op, b)))
+}
+/// `a` combined with each solid in turn, each by its own operation, each Boolean told what the one
+/// before it knew of the faces it carried whole.
+fn in_turn<'a>(a: Brep, steps: impl IntoIterator<Item = (Op, &'a Brep)>) -> Result<Brep, String> {
+    let (mut a, mut known) = (a, None);
+    for (op, b) in steps {
+        let (made, of) = combined_known(&a, known.as_ref(), b, op, 0.)?;
+        (a, known) = (made, Some(of));
+    }
+    Ok(a)
 }
 
 /// The common part of the half-spaces a·x + b·y + c·z ≤ d: a block kept under each plane.
@@ -264,11 +296,11 @@ fn edges(o: V, x: V, y: V, corners: &[Corner], mirror: bool) -> Vec<ProfileEdge>
             out.push(match corners[k].1 {
                 None => { let e = ProfileEdge::Line { a: at(p), b: at(q) }; p = q; e }
                 Some(c) => {
-                    let r = (p[0] - c[0]).hypot(p[1] - c[1]);
-                    let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
+                    let r = (p[0] - c[0]).dhypot(p[1] - c[1]);
+                    let angle = |p: [f64; 2]| (p[1] - c[1]).datan2(p[0] - c[0]);
                     let (ta, mut tb) = (angle(p), angle(q));
                     if tb - ta > PI { tb -= TAU } else if ta - tb > PI { tb += TAU }
-                    p = [c[0] + r * tb.cos(), c[1] + r * tb.sin()];
+                    p = [c[0] + r * tb.dcos(), c[1] + r * tb.dsin()];
                     let span = if m > 0. { [ta.min(tb), ta.max(tb)] }
                                else { [-ta.max(tb), -ta.min(tb)] };
                     ProfileEdge::Arc { frame: Frame::new(at(c), normal, x), r, span: Some(span) }
@@ -329,7 +361,7 @@ fn refitted(nets: &[Net]) -> Result<Net, String> {
         let [c0, c1] = [n.column(0), n.column(1)];
         for i in 0..=400 {
             if i == 0 && !t.is_empty() { continue; }
-            let u = a + (b - a) * (0.5 - 0.5 * (PI * i as f64 / 400.).cos());
+            let u = a + (b - a) * (0.5 - 0.5 * (PI * i as f64 / 400.).dcos());
             let p = c0.point(u);
             t.push(rails[0].last().map_or(0., |&q| t[t.len() - 1] + dist(p, q)));
             rails[0].push(p);
@@ -402,15 +434,15 @@ fn spline_of(o: V, x: V, y: V, corners: &[Corner]) -> Result<BSpline, String> {
             None => { poles.extend([at([0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])]), at(q)]);
                       weights.extend([1., 1.]); p = q; }
             Some(c) => {
-                let r = (p[0] - c[0]).hypot(p[1] - c[1]);
-                let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
+                let r = (p[0] - c[0]).dhypot(p[1] - c[1]);
+                let angle = |p: [f64; 2]| (p[1] - c[1]).datan2(p[0] - c[0]);
                 let (ta, mut tb) = (angle(p), angle(q));
                 if tb - ta > PI { tb -= TAU } else if ta - tb > PI { tb += TAU }
                 let (h, m) = (0.5 * (tb - ta), 0.5 * (ta + tb));
-                let e = [c[0] + r * tb.cos(), c[1] + r * tb.sin()];
-                let mid = [c[0] + r / h.cos() * m.cos(), c[1] + r / h.cos() * m.sin()];
+                let e = [c[0] + r * tb.dcos(), c[1] + r * tb.dsin()];
+                let mid = [c[0] + r / h.dcos() * m.dcos(), c[1] + r / h.dcos() * m.dsin()];
                 poles.extend([at(mid), at(e)]);
-                weights.extend([h.cos(), 1.]);
+                weights.extend([h.dcos(), 1.]);
                 p = e;
             }
         }
@@ -500,7 +532,7 @@ fn smooth(o: V, x: V, y: V, corners: &[Corner]) -> Result<(BSpline, Vec<f64>), S
     let (mut u, mut pts, mut t, mut joints) = (vec![0.], vec![exact.point(0.)], vec![0.], vec![0.]);
     for k in 0..corners.len() - 1 {
         for i in 1..=400 {
-            let v = k as f64 + 0.5 - 0.5 * (PI * i as f64 / 400.).cos();
+            let v = k as f64 + 0.5 - 0.5 * (PI * i as f64 / 400.).dcos();
             let p = exact.point(v);
             t.push(t[t.len() - 1] + dist(p, pts[pts.len() - 1]));
             u.push(v);
@@ -522,7 +554,7 @@ fn band() -> Result<Brep, String> {
                              [-27.05649931161, -9.120436814916]);
     let (rb, rm): (f64, f64) = (320.92692986437, 41.01497309429);
     let toward = |a: [f64; 2], r: f64, b: [f64; 2]| {
-        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let l = (b[0] - a[0]).dhypot(b[1] - a[1]);
         [a[0] + (b[0] - a[0]) * r / l, a[1] + (b[1] - a[1]) * r / l]
     };
     let front = [34., mid[1] - (rm * rm - (34. - mid[0]).powi(2)).sqrt()];
@@ -573,35 +605,44 @@ fn band() -> Result<Brep, String> {
         let d = sub(p, c);
         (norm(sub(d, scale(axis, dot(d, axis)))) - 79.2).abs() < 1e-3
     });
-    let mut halves = Vec::new();
-    for y in [[-50., 0.], [0., 50.]] {
-        let mut half = op(band.clone(), &[block([-50., y[0], -10.], [50., y[1], 50.])?], Op::Common)?;
+    let half_of = |y: [f64; 2]| -> Result<Brep, String> {
+        let half = op(band.clone(), &[block([-50., y[0], -10.], [50., y[1], 50.])?], Op::Common)?;
         // each rim one run from the stern to the bow, turning across the creases at the bow: rolled
-        // once, through the first of its edges
+        // once, through the first of its edges, the top's and the underside's side by side
         let whole = named(half.clone());
-        let mut runs: Vec<V> = Vec::new();
-        let mut taken: Vec<usize> = Vec::new();
-        for s in [1., -1.] {
+        let along = |s: f64| -> Result<Vec<(V, Rolled)>, String> {
+            let mut runs: Vec<(V, Rolled)> = Vec::new();
             for p in rims(&half, s).into_iter().filter(|&p| !on_carrier(p)) {
                 let e = (0..whole.edges().len()).find(|&e| {
                     let ed = &whole.edges()[e];
                     dist(ed.point(0.5 * (ed.t[0] + ed.t[1]), whole.vertices()), p) < 1e-9
                 });
-                if e.is_some_and(|e| taken.contains(&e)) { continue; }
+                if e.is_some_and(|e| runs.iter().any(|(_, r)| r.chain.contains(&e))) { continue; }
                 let round = roll(&whole, p, 0.2, tolerance(whole.size()))
                     .map_err(|e| format!("the edge at {p:?}: {e}"))?;
-                taken.extend(round.chain);
-                runs.push(p);
+                runs.push((p, round));
             }
-        }
-        for p in runs.into_iter().rev() {
-            half = rolled(&half, &[p], 0.2)?;
+            Ok(runs)
+        };
+        let (top, under) = scope(|s| {
+            let under = s.spawn(|| along(-1.));
+            (along(1.), built(under))
+        });
+        // each run cut as it was rolled, on the half as it stood: no two of them meet
+        let (mut half, mut known) = (whole.clone(), None);
+        for (_, round) in [top?, under?].concat().iter().rev() {
+            let (made, of) = combined_known(&half, known.as_ref(), &round.piece, Op::Cut, 0.)?;
+            (half, known) = (named(made), Some(of));
         }
         // (sewn at y = 0: each half's cut there taken off, its rounds' facets and other planes kept)
-        halves.push(half.filter_faces(|_, f| {
+        Ok(half.filter_faces(|_, f| {
             !matches!(f.surface, cad_kernel::geom::Surface::Plane(fr) if fr.z[1].abs() > 1. - 1e-12)
-        }));
-    }
+        }))
+    };
+    let halves = scope(|s| {
+        let port = s.spawn(|| half_of([0., 50.]));
+        Ok::<_, String>([half_of([-50., 0.])?, built(port)?])
+    })?;
     let band = sewn(&halves, tolerance(60.))?;
     Ok(band)
 }
@@ -789,12 +830,12 @@ const FOOT: f64 = 3.;
 fn deck_from(floor: f64) -> Result<Brep, String> {
     let [_, a, b, c, d, e] = DECK.map(|[x, z]| [x, 0., z]);
     let (u, w) = (unit(sub(b, a)), unit(sub(c, b)));
-    let half = 0.5 * dot(u, w).clamp(-1., 1.).acos();
-    let (t1, t2) = (sub(b, scale(u, half.tan())), add(b, scale(w, half.tan())));
+    let half = 0.5 * dot(u, w).clamp(-1., 1.).dacos();
+    let (t1, t2) = (sub(b, scale(u, half.dtan())), add(b, scale(w, half.dtan())));
     let a = add(a, scale(u, (floor - a[2]) / u[2]));
     let mid = |p: V, q: V| scale(add(p, q), 0.5);
     let poles = vec![a, mid(a, t1), t1, b, t2, mid(t2, c), c];
-    let weights = vec![1., 1., 1., half.cos(), 1., 1., 1.];
+    let weights = vec![1., 1., 1., half.dcos(), 1., 1., 1.];
     let knots = vec![0., 0., 0., 1., 1., 2., 2., 3., 3., 3.];
     let ramp = BSpline::rational(2, knots, poles, weights)?;
     let f = [-40., 0., floor];
@@ -824,19 +865,17 @@ fn rounded_well(t: Brep, sides: [Brep; 2], aft: &Brep) -> Result<Brep, String> {
         cad_kernel::fillet::corner_at(&t, p, 1., tol).map_err(|e| format!("the well's corner at {p:?}: {e}"))
     });
     let corners = corners.into_iter().collect::<Result<Vec<_>, String>>()?;
-    let mut pieces = Vec::new();
-    for p in [[-10.24, 10.208, 8.5], [-10.24, -10.208, 8.5], [6., 0., 8.5]] {
-        let run = roll_at(p, 1.)?;
-        let mut piece = run.clone();
+    let run = |p: V| -> Result<Brep, String> {
+        let mut piece = roll_at(p, 1.)?;
         for c in &corners { piece.piece = c.trimmed(&piece).map_err(|e| format!("the run at {p:?} trimmed: {e}"))?; }
-        pieces.push(piece.piece);
-    }
+        Ok(piece.piece)
+    };
     // each side's rim along the deck rolled on its half with all beyond y = 0 filled, cut off at
     // y = 0 where the two sides cross at the bow (the two rounds meet there, mirror images), and at
     // the corner's section its edge on the well crosses
-    for (half, s) in sides.into_iter().zip([1., -1.]) {
+    let rim = |half: &Brep, s: f64| -> Result<Brep, String> {
         let beyond = if s > 0. { block([-28.5, -16., 6.], [31., 0., 44.])? } else { block([-28.5, 0., 6.], [31., 16., 44.])? };
-        let alone = op(op(half, &[beyond], Op::Union).map_err(|e| format!("half and beyond: {e}"))?, &[deck_from(FOOT)?], Op::Common)
+        let alone = op(op(half.clone(), &[beyond], Op::Union).map_err(|e| format!("half and beyond: {e}"))?, &[deck_from(FOOT)?], Op::Common)
             .map_err(|e| format!("half on the deck: {e}"))?;
         let alone = named(bored(op(alone, &[aft.clone()], Op::Cut)?)?);
         let p = [16.924, 9.657 * s, 16.504];
@@ -851,13 +890,21 @@ fn rounded_well(t: Brep, sides: [Brep; 2], aft: &Brep) -> Result<Brep, String> {
                 if e == edge { piece = cad_kernel::build::kept(&piece, c.centre, n, 0.).map_err(|e| format!("the rim along the deck kept past the corner: {e}"))?; }
             }
         }
-        pieces.push(piece);
-    }
+        Ok(piece)
+    };
+    let (pieces, foot) = scope(|s| {
+        let rims = [s.spawn(|| rim(&sides[0], 1.)), s.spawn(|| rim(&sides[1], -1.))];
+        let runs = s.spawn(|| [[-10.24, 10.208, 8.5], [-10.24, -10.208, 8.5], [6., 0., 8.5]]
+            .into_iter().map(run).collect::<Result<Vec<_>, String>>());
+        let foot = roll_at([-26.486, 0., 8.5], 1.)?;
+        let mut pieces = built(runs)?;
+        for rim in rims { pieces.push(built(rim)?); }
+        Ok::<_, String>((pieces, foot))
+    })?;
     // (in an order each shares a section with one before it)
     let pieces = [&pieces[0], &corners[0].piece, &pieces[2], &corners[1].piece, &pieces[1], &pieces[3], &pieces[4]]
         .map(|p| p.clone());
     let ring = cad_kernel::fillet::joined(&pieces, tol).map_err(|e| format!("the well's rounds joined: {e}"))?;
-    let foot = roll_at([-26.486, 0., 8.5], 1.)?;
     let t = combined(&t, &ring, Op::Cut, 0.).map_err(|e| format!("the well's floor rounded: {e}"))?;
     let t = combined(&t, &foot.piece, Op::Cut, 0.).map_err(|e| format!("the transom's foot rounded: {e}"))?;
     // the transom's sides after the rounds of 1, each run on down between the transom's foot's
@@ -879,16 +926,16 @@ fn hawse_bores() -> Result<Vec<Brep>, String> {
 /// into the cone by an arc of 0.3 tangent to both, the cap's underside taken up between them — its
 /// section turned about its axis.
 fn chimney() -> Result<Brep, String> {
-    let (r, (sin, cos)) = (0.3, 2f64.to_radians().sin_cos());
+    let (r, (sin, cos)) = (0.3, 2f64.to_radians().dsin_cos());
     let x = |rho: f64| -4. + rho;
     // the arc into the cone: on the cone's offset by `r`, `2 r` from the cap's rim's arc's centre
     let rim = [3.5 - r, 45. + r];
     let offset = |z: f64| 2.75 + (z - 37.) * sin / cos + r / cos;
-    let gap = |z: f64| (offset(z) - rim[0]).hypot(z - rim[1]) - 2. * r;
+    let gap = |z: f64| (offset(z) - rim[0]).dhypot(z - rim[1]) - 2. * r;
     let (mut lo, mut hi) = (rim[1] - 2. * r, rim[1]);
     for _ in 0..200 { let m = 0.5 * (lo + hi); if gap(m) > 0. { lo = m } else { hi = m } }
     let into = [offset(lo), lo];
-    let angle = |c: [f64; 2], p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
+    let angle = |c: [f64; 2], p: [f64; 2]| (p[1] - c[1]).datan2(p[0] - c[0]);
     let foot = [into[0] - r * cos, into[1] + r * sin];
     let touch = [0.5 * (into[0] + rim[0]), 0.5 * (into[1] + rim[1])];
     let arc = |c: [f64; 2], a: f64, b: f64| ProfileEdge::Arc {
@@ -914,89 +961,86 @@ fn rod_holder() -> Result<Brep, String> {
     Ok(holder)
 }
 
-pub fn build() -> Result<Brep, String> {
-    // the hull, its stem and its transom's corners rounded to 2, under the band's underside
-    let deck = deck()?;
+/// A box of leaning walls: the common part of `planes`' half-spaces (`HOUSE`, `ROOM`), the side's
+/// mirrored, the front's at `front`, under `top` and above `floor`.
+fn walls(planes: &[[f64; 4]; 3], top: [f64; 4], floor: f64, front: f64) -> Result<Brep, String> {
+    let mut all = planes.to_vec();
+    let [a, b, c, d] = planes[1];
+    all.extend([[a, -b, c, d], top, [0., 0., -1., -floor]]);
+    all[2][3] = front;
+    convex(&all)
+}
+
+/// A doorway: the prism of its outline (`DOORWAY`'s `k`, to port where `m` is −1) in the plane of
+/// its side from `h[0]` to `h[1]` along the side's normal, the door's no deeper than the deck.
+fn doorway(k: usize, m: f64, h: [f64; 2]) -> Result<Brep, String> {
+    let corners = DOORWAY[k].map(|([u, v], c)| ([m * u, v], c));
+    let [o, x, y] = [DOOR[k], SIDE_U, SIDE_V].map(|[a, b, c]| [a, m * b, c]);
+    let p = prism(&outline(o, scale(x, m), y, &corners), h[0], h[1])?;
+    if k == 0 { op(p, &[convex(&[[0., 0., -1., -8.5]])?], Op::Common) } else { Ok(p) }
+}
+
+/// The prism `depth` deep of the rectangle from `lo` to `hi` in the plane through `o` spanned by
+/// `x` and `y`, its corners rounded to 0.5.
+fn rounded(o: V, x: V, y: V, lo: [f64; 2], hi: [f64; 2], depth: f64) -> Result<Brep, String> {
+    let r = 0.5;
+    let ([u0, v0], [u1, v1]) = (lo, hi);
+    let corners = [([u1, v0 + r], None), ([u1, v1 - r], Some([u1 - r, v1 - r])),
+                   ([u1 - r, v1], None), ([u0 + r, v1], Some([u0 + r, v1 - r])),
+                   ([u0, v1 - r], None), ([u0, v0 + r], Some([u0 + r, v0 + r])),
+                   ([u0 + r, v0], None), ([u1 - r, v0], Some([u1 - r, v0 + r])),
+                   ([u1, v0 + r], None)];
+    Ok(prism(&Profile { origin: o, normal: cross(x, y), names: Vec::new(),
+                        loops: vec![edges(o, x, y, &corners, false)] }, 0., depth)?)
+}
+
+/// The hull, its stem and its transom's corners rounded to 2, under the band's underside.
+fn rounded_hull() -> Result<Brep, String> {
     let corners = [hull_edge(HULL.len() - 1, 0.4, 1.), hull_edge(0, 0.4, 1.),
                    hull_edge(0, 0.4, -1.)];
     let hull = rolled(&hull()?, &corners, 2.)?;
-    let hull = op(hull, &[above_band()?], Op::Cut)?;
-    let rail = band()?;
+    op(hull, &[above_band()?], Op::Cut)
+}
+
+/// The deck well, above the deck and forward of the transom's inside, its edges rounded.
+fn well() -> Result<Brep, String> {
+    let (deck, aft) = (deck()?, stern()?);
     let [port, starboard] = well_halves().map_err(|e| format!("well: {e}"))?;
-    let aft = stern()?;
     let well = op(op(port.clone(), &[starboard.clone()], Op::Union)?, &[deck.clone()], Op::Common)
         .map_err(|e| format!("well kept above the deck: {e}"))?;
     let well = op(well, &[aft.clone()], Op::Cut)?;
-    let well = rounded_well(well, [port, starboard], &aft)?;
-    let joined = op(hull, &[rail], Op::Union).map_err(|e| format!("hull with the band: {e}"))?;
-    let boat = op(joined, &[well], Op::Cut).map_err(|e| format!("the well cut: {e}"))?;
-    // the gunwale's outer rim, between the hull and the band's underside, rounded to 0.2 round
-    // the whole boat in one run; where the underside is narrower than the ball's touch, the ball
-    // rolls on onto the band's rounded rim
-    let boat = rolled(&boat, &[[5.638, 14.839, 13.077]], 0.2).map_err(|e| format!("the gunwale's outer rim: {e}"))?;
-    // the well's bow, where its walls meet at the stem, rounded to 0.6: run on down between the
-    // floor's rounds, narrowing to a point there
-    let boat = rolled(&boat, &[[27.67, 0., 23.16]], 0.6).map_err(|e| format!("the well's bow: {e}"))?;
-    // the gunwale's inner rim, where its top meets the well's walls and the transom's inside,
-    // rounded to 0.2: after the bow's round and the transom's side rounds, so it runs round them,
-    // one smooth crease closing round the well
-    let boat = rolled(&boat, &[[-10.38, 11.48, 11.78]], 0.2).map_err(|e| format!("the gunwale's inner rim: {e}"))?;
-    // the wheelhouse: its walls, their upright corners rounded to 0.5; the roof, its rims rounded
-    // to 0.4; where the walls meet the roof's underside, rounded to 0.75, each round rolled along
-    // its wall against the underside run on past the roof
-    let walls = |planes: &[[f64; 4]; 3], top: [f64; 4], floor: f64, front: f64| {
-        let mut all = planes.to_vec();
-        let [a, b, c, d] = planes[1];
-        all.extend([[a, -b, c, d], top, [0., 0., -1., -floor]]);
-        all[2][3] = front;
-        convex(&all)
-    };
+    rounded_well(well, [port, starboard], &aft)
+}
+
+/// The wheelhouse's walls, their upright corners rounded to 0.5, and its roof, its rims rounded
+/// to 0.4; where the walls meet the roof's underside, rounded to 0.75, each round rolled along
+/// its wall against the underside run on past the roof.
+fn house() -> Result<Brep, String> {
     let [nx, nz] = ROOF_N;
     let up_roof = [nx, 0., nz];
-    let walled = walls(&HOUSE, [nx, 0., nz, ROOF[1]], 8., HOUSE[2][3])?;
-    let house = rolled(&walled, &[[-7.2995, 7.2853, 20.], [-7.2995, -7.2853, 20.],
-                                  [11.905, 8.3518, 20.], [11.905, -8.3518, 20.]], 0.5)?;
+    let house = rolled(&walls(&HOUSE, [nx, 0., nz, ROOF[1]], 8., HOUSE[2][3])?,
+                       &[[-7.2995, 7.2853, 20.], [-7.2995, -7.2853, 20.],
+                         [11.905, 8.3518, 20.], [11.905, -8.3518, 20.]], 0.5)?;
     let o = scale(up_roof, ROOF[0]);
     let slab = prism(&outline(o, [nz, 0., -nx], [0., 1., 0.], &EAVES), 0., ROOF[1] - ROOF[0])?;
     // the eaves: where the walls meet the roof's underside, rounded to 0.75, one crease round the
     // house; then the underside's rims to 0.4, rolled on onto the eaves' round where the underside
     // is narrower than the ball's touch (the back and the front)
-    let mut parts = {
-        let _ = walled;
-        let roof = rolled(&slab, &ROOF_EDGES[..8], 0.4)?;
-        let body = op(house, &[roof], Op::Union)?;
-        let body = rolled(&body, &[EAVE_EDGES[1]], 0.75).map_err(|e| format!("the eaves: {e}"))?;
-        let body = rolled(&body, &ROOF_EDGES[8..], 0.4)
-            .map_err(|e| format!("the roof's underside rim: {e}"))?;
-        vec![body]
-    };
-    // the doors and their frames, each the prism of its outline in the plane of its side, the
-    // doors no deeper than the deck
-    let doorway = |k: usize, m: f64, h: [f64; 2]| {
-        let corners = DOORWAY[k].map(|([u, v], c)| ([m * u, v], c));
-        let [o, x, y] = [DOOR[k], SIDE_U, SIDE_V].map(|[a, b, c]| [a, m * b, c]);
-        let p = prism(&outline(o, scale(x, m), y, &corners), h[0], h[1])?;
-        if k == 0 { op(p, &[convex(&[[0., 0., -1., -8.5]])?], Op::Common) } else { Ok(p) }
-    };
-    // the front window's frame, 0.3 proud of the wall, and its opening, each a rectangle with
-    // its corners rounded to 0.5; the back window round, its frame a ring proud as much
-    let rounded = |o: V, x: V, y: V, lo: [f64; 2], hi: [f64; 2], depth: f64| {
-        let r = 0.5;
-        let ([u0, v0], [u1, v1]) = (lo, hi);
-        let corners = [([u1, v0 + r], None), ([u1, v1 - r], Some([u1 - r, v1 - r])),
-                       ([u1 - r, v1], None), ([u0 + r, v1], Some([u0 + r, v1 - r])),
-                       ([u0, v1 - r], None), ([u0, v0 + r], Some([u0 + r, v0 + r])),
-                       ([u0 + r, v0], None), ([u1 - r, v0], Some([u1 - r, v0 + r])),
-                       ([u1, v0 + r], None)];
-        prism(&Profile { origin: o, normal: cross(x, y), names: Vec::new(),
-                         loops: vec![edges(o, x, y, &corners, false)] }, 0., depth)
-    };
-    let (y, up) = ([0., 1., 0.], [0., 0., 1.]);
-    let back = [0.9996573, 0., 0.0261769];
-    parts.extend([doorway(1, 1., [-1.4525, 0.])?, doorway(1, -1., [-1.4525, 0.])?,
-                  rounded([10.03092, 0., 0.], y, [0.0784591, 0., 0.9969173], [-6.75, 23.2343],
-                          [6.75, 35.7642], 0.59919)?,
-                  cylinder([-7.7906516, 0., 27.2333024], back, 6., 1.)?]);
+    let roof = rolled(&slab, &ROOF_EDGES[..8], 0.4)?;
+    let body = op(house, &[roof], Op::Union)?;
+    let body = rolled(&body, &[EAVE_EDGES[1]], 0.75).map_err(|e| format!("the eaves: {e}"))?;
+    let body = rolled(&body, &ROOF_EDGES[8..], 0.4)
+        .map_err(|e| format!("the roof's underside rim: {e}"))?;
+    Ok(body)
+}
+
+/// What stands on the boat but the wheelhouse: the forward doors' frames and the windows', the
+/// chimney, the cargo box, the rod holder and the hawse pipes' rings.
+fn fittings() -> Result<Vec<Brep>, String> {
+    let mut parts = vec![doorway(1, 1., [-1.4525, 0.])?, doorway(1, -1., [-1.4525, 0.])?,
+                         rounded([10.03092, 0., 0.], [0., 1., 0.], [0.0784591, 0., 0.9969173],
+                                 [-6.75, 23.2343], [6.75, 35.7642], 0.59919)?,
+                         cylinder([-7.7906516, 0., 27.2333024], BACK, 6., 1.)?];
     // the chimney, tapering 2° to its cap; the cargo box, its walls leaning 5° to 13.77 and upright
     // above, its back corners rounded to 1.285; the rod holder
     parts.push(chimney()?);
@@ -1017,7 +1061,7 @@ pub fn build() -> Result<Brep, String> {
         let axis = mirror(RING_AXIS);
         // (its side drafted 5°, narrowing into the hull as the reference's does)
         let post = {
-            let draft = 5f64.to_radians().tan();
+            let draft = 5f64.to_radians().dtan();
             cad_kernel::build::cone(add(mirror(RING_AT), scale(axis, -1.)), axis, 2.763 + draft,
                                     2.763 - 0.8 * draft, 1.8)?
         };
@@ -1025,36 +1069,86 @@ pub fn build() -> Result<Brep, String> {
         let within = cells.into_iter().max_by(|a, b| volume(a).total_cmp(&volume(b)));
         parts.push(within.ok_or("no ring")?);
     }
-    let boat = op(boat, &parts, Op::Union)?;
-    // the rod holder's foot rounded to 0.2 where it stands through the transom's top and the well
-    // (one crease round it, across the round at the transom's foot)
-    let boat = rolled(&boat, &[[-24.606042495, 1.158122476, 8.5]], 0.2)
-        .map_err(|e| format!("the rod holder's foot: {e}"))?;
-    // the room, the doors, the windows, the cargo box's hold, the chimney's bore, the rod holder's
-    // bore, the drain, what is engraved in the keel and the hawse pipes
+    Ok(parts)
+}
+
+/// What is cut from the boat: the room, the doors, the windows, the cargo box's hold, the chimney's
+/// bore, the rod holder's bore, the drain, what is engraved in the keel and the hawse pipes.
+fn cuts() -> Result<Vec<Brep>, String> {
     let [r0, r1] = [(8.5, CONSOLE), (20.5, ROOM[2][3])]
         .map(|(floor, front)| walls(&ROOM, [0., 0., 1., CEILING], floor, front));
     let mut cuts = vec![r0?, r1?, doorway(0, 1., [-3., 4.])?, doorway(0, -1., [-3., 4.])?,
-                        rounded([9., 0., 0.], y, up, [-5.25, 24.6109335], [5.25, 34.1116481], 7.)?,
-                        cylinder([-18.486985, 0., 26.953209], back, 4.5, 20.)?,
+                        rounded([9., 0., 0.], [0., 1., 0.], [0., 0., 1.], [-5.25, 24.6109335],
+                                [5.25, 34.1116481], 7.)?,
+                        cylinder([-18.486985, 0., 26.953209], BACK, 4.5, 20.)?,
                         convex(&[[1., 0., 0., -8.9948], [-1., 0., 0., 15.9978],
                                  [0., 1., 0., 3.9978], [0., -1., 0., 3.9978], [0., 0., -1., -6.5],
                                  [0., 0., 1., 16.]])?,
-                        cylinder([-4., 0., 37.], up, 1.5, 12.)?,
+                        cylinder([-4., 0., 37.], [0., 0., 1.], 1.5, 12.)?,
                         cylinder([-24.8905886, 0., 4.795902], [-0.2804565, 0., 0.9598667], 1.,
                                  10.)?,
                         cylinder([-20., 0., 1.6], [-1., 0., 0.], 1., 6.5)?];
     cuts.extend(letters::keel()?);
     cuts.extend(hawse_bores()?);
-    // the wheel on the console's face, 1.5 thick, a ring 0.5 deep sunk in its face round its boss
+    Ok(cuts)
+}
+
+/// The wheel on the console's face, 1.5 thick, a ring 0.5 deep sunk in its face round its boss.
+fn wheel() -> Result<Brep, String> {
     let aft = [-0.9969173, 0., 0.0784591];
     let hub = [6.6220836, 0., 19.6889206];
     let sunk = add(hub, scale(aft, -0.5));
-    let wheel = op(op(cylinder(add(hub, scale(aft, -1.5)), aft, 5., 1.5)?,
-                      &[cylinder(sunk, aft, 3.5, 1.)?], Op::Cut)?,
-                   &[cylinder(sunk, aft, 1.25, 0.5)?], Op::Union)?;
-    let boat = op(op(boat, &cuts, Op::Cut)?, &[wheel], Op::Union)?;
-    // the lettering last, its many small faces carried through no other Boolean: the words cut in
-    // the back wall from the room, and the plaque on the transom, the name cut through it
-    op(op(boat, &[letters::wall()?], Op::Cut)?, &[letters::stern()?], Op::Union)
+    op(op(cylinder(add(hub, scale(aft, -1.5)), aft, 5., 1.5)?,
+          &[cylinder(sunk, aft, 3.5, 1.)?], Op::Cut)?,
+       &[cylinder(sunk, aft, 1.25, 0.5)?], Op::Union)
+}
+
+pub fn build() -> Result<Brep, String> {
+    scope(|s| {
+        let rail = s.spawn(band);
+        let well = s.spawn(well);
+        let hull = s.spawn(rounded_hull);
+        let joined = op(built(hull)?, &[built(rail)?], Op::Union).map_err(|e| format!("hull with the band: {e}"))?;
+        let well = built(well)?;
+        // what joins the boat after its rims are rounded, made while they are
+        let house = s.spawn(house);
+        let fittings = s.spawn(fittings);
+        let cuts = s.spawn(cuts);
+        let wheel = s.spawn(wheel);
+        let wall = s.spawn(letters::wall);
+        let plaque = s.spawn(letters::stern);
+        let boat = op(joined, &[well], Op::Cut).map_err(|e| format!("the well cut: {e}"))?;
+        // the gunwale's outer rim, between the hull and the band's underside, rounded to 0.2 round
+        // the whole boat in one run; where the underside is narrower than the ball's touch, the ball
+        // rolls on onto the band's rounded rim
+        let outer = { let boat = boat.clone(); s.spawn(move || round_of(&boat, [5.638, 14.839, 13.077], 0.2)) };
+        // the well's bow, where its walls meet at the stem, rounded to 0.6: run on down between the
+        // floor's rounds, narrowing to a point there; and the gunwale's inner rim, where its top meets
+        // the well's walls and the transom's inside, rounded to 0.2: after the bow's round and the
+        // transom's side rounds, so it runs round them, one smooth crease closing round the well
+        // (both rolled while the outer rim, which meets neither, is)
+        let within = {
+            let boat = boat.clone();
+            s.spawn(move || {
+                let bow = round_of(&boat, [27.67, 0., 23.16], 0.6)?;
+                let bowed = with_round(&boat, &bow)?;
+                Ok::<_, String>([bow, round_of(&bowed, [-10.38, 11.48, 11.78], 0.2)?])
+            })
+        };
+        let boat = with_round(&boat, &built(outer)?).map_err(|e| format!("the gunwale's outer rim: {e}"))?;
+        let [bow, inner] = built(within)?;
+        let boat = with_round(&boat, &bow).map_err(|e| format!("the well's bow: {e}"))?;
+        let boat = with_round(&boat, &inner).map_err(|e| format!("the gunwale's inner rim: {e}"))?;
+        let parts = [vec![built(house)?], built(fittings)?].concat();
+        let boat = op(boat, &parts, Op::Union)?;
+        // the rod holder's foot rounded to 0.2 where it stands through the transom's top and the well
+        // (one crease round it, across the round at the transom's foot)
+        let boat = rolled(&boat, &[[-24.606042495, 1.158122476, 8.5]], 0.2)
+            .map_err(|e| format!("the rod holder's foot: {e}"))?;
+        // the lettering last, its many small faces carried through no other Boolean: the words cut in
+        // the back wall from the room, and the plaque on the transom, the name cut through it
+        let (cuts, wheel, wall, plaque) = (built(cuts)?, built(wheel)?, built(wall)?, built(plaque)?);
+        in_turn(boat, cuts.iter().map(|c| (Op::Cut, c))
+            .chain([(Op::Union, &wheel), (Op::Cut, &wall), (Op::Union, &plaque)]))
+    })
 }

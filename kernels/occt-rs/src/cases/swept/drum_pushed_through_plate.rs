@@ -1,9 +1,9 @@
 //! A slot punched by a drum pushed edge first.
 
 use crate::helpers::{box_corners, cylinder};
-use crate::sweep::{cut_all, plane, slid, SplitCut};
 use crate::Refusal;
-use occt_gp::{Ax2, Pnt, D};
+use occt_gp::{Ax2, Pnt, Vec3, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 
 const DRUM_START: (f64, f64, f64) = (6.0, 0.0, -5.0);
@@ -17,11 +17,8 @@ pub fn build() -> Result<Shape, Refusal> {
         DRUM_RADIUS,
         DRUM_LENGTH,
     )?;
-    let swept = slid(
-        &drum,
-        PUSH,
-        &[SplitCut::from(plane(DRUM_START, (0.0, 0.0, 1.0))?)],
-    )?;
+    let push: (f64, f64, f64) = PUSH;
+    let motion = Motion::slide(Vec3::new(push.0, push.1, push.2));
     let plate = box_corners(Pnt::new(0.0, -5.0, 0.0), Pnt::new(20.0, 5.0, 4.0))?;
-    cut_all(&plate, &swept)
+    Ok(sweep_cut(&plate, &drum, &motion, 0.0, 1.0)?)
 }

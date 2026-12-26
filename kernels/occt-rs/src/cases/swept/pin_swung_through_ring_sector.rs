@@ -1,9 +1,10 @@
 //! A slot swung by a pin lying along a radius.
 
 use crate::helpers::cylinder;
-use crate::sweep::{cut_all, plane, ring_sector, turn, turned, SplitCut};
+use crate::sweep::{ring_sector, turn};
 use crate::Refusal;
 use occt_gp::{gp, Ax2, Pnt, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 
 const RADIUS: f64 = 0.5;
@@ -19,14 +20,12 @@ pub fn build() -> Result<Shape, Refusal> {
         FAR - NEAR,
     )?;
     let tool = turn(&pin, gp::OZ, START)?;
-    let through_axes = turn(&plane((0.0, 0.0, 0.0), (0.0, 1.0, 0.0))?, gp::OZ, START)?;
-    let swept = turned(
+    let block = ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?;
+    Ok(sweep_cut(
+        &block,
         &tool,
-        gp::OZ,
-        STOP - START,
-        &[SplitCut::from(through_axes)],
-        STOP - START,
-    )?;
-    let cut = cut_all(&ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?, &swept)?;
-    Ok(cut)
+        &Motion::turn(gp::OZ),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }

@@ -1,11 +1,11 @@
 //! A helical groove milled by a tapered cutter screwed across a ring sector.
 
 use crate::helpers::cone;
-use crate::sweep::{cut_all, plane, ring_sector, screw, screwed, SplitCut};
+use crate::sweep::{ring_sector, screw};
 use crate::Refusal;
-use occt_gp::{Ax2, Pnt, D};
+use occt_gp::{gp, Ax2, Pnt, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
-use std::f64::consts::PI;
 
 const AXIS: f64 = 10.0;
 const LOW: f64 = -0.6;
@@ -24,17 +24,12 @@ pub fn build() -> Result<Shape, Refusal> {
         HIGH - LOW,
     )?;
     let tool = screw(&frustum, LEAD, START)?;
-    let alpha = ((HIGH_RADIUS - LOW_RADIUS) / (HIGH - LOW)).atan();
-    let apex = (AXIS, 0.0, LOW - LOW_RADIUS / alpha.tan());
-    let sin_theta = LEAD / (2.0 * PI) * alpha.tan() / AXIS;
-    let contact = screw(
-        &plane(apex, (0.0, -alpha.cos(), alpha.sin() * sin_theta))?,
-        LEAD,
-        START,
-    )?;
     let block = ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?;
-    cut_all(
+    Ok(sweep_cut(
         &block,
-        &screwed(&tool, LEAD, START, STOP, &[SplitCut::from(contact)])?,
-    )
+        &tool,
+        &Motion::screw(gp::OZ, LEAD),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }

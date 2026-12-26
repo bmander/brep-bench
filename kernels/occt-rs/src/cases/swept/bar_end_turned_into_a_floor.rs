@@ -1,9 +1,10 @@
 //! A floor cut by a leaning bar's flat end, turned.
 
 use crate::helpers::{extrude, polygon_face};
-use crate::sweep::{cut_all, flat_contacts_turned, ring_sector, turn, turned, SPAN};
+use crate::sweep::{ring_sector, turn, turned};
 use crate::Refusal;
 use occt_gp::{Ax1, Pnt, Vec3, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 
 const ORIGIN: (f64, f64, f64) = (10.0, 0.0, 0.0);
@@ -40,10 +41,17 @@ pub fn build() -> Result<Shape, Refusal> {
         })
         .collect();
     let end = polygon_face(&corners)?;
-    let prism = extrude(end.as_shape(), Vec3::new(DEPTH * n.0, DEPTH * n.1, DEPTH * n.2))?;
+    let prism = extrude(
+        end.as_shape(),
+        Vec3::new(DEPTH * n.0, DEPTH * n.1, DEPTH * n.2),
+    )?;
     let oz = Ax1::from_d(D::Z);
     let bar = turn(&prism, oz, START)?;
-    let cuts = flat_contacts_turned(&bar, oz)?;
-    let swept = turned(&bar, oz, STOP - START, &cuts, STOP - START)?;
-    cut_all(&ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?, &swept)
+    Ok(sweep_cut(
+        &ring_sector(8.0, 12.0, -1.0, 1.0, 0.0, 60.0)?,
+        &bar,
+        &Motion::turn(oz),
+        0.0,
+        (STOP - START).to_radians(),
+    )?)
 }

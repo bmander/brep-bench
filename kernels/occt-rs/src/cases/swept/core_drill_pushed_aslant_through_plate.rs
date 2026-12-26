@@ -1,9 +1,9 @@
 //! A core drill pushed along its leaning axis through a plate.
 
 use crate::helpers::{box_corners, cut, cylinder};
-use crate::sweep::{cut_all, slid};
 use crate::Refusal;
-use occt_gp::{Ax2, Dir, Pnt};
+use occt_gp::{Ax2, Dir, Pnt, Vec3};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 
 const CENTRE: (f64, f64, f64) = (0.0, 0.0, 2.0);
@@ -25,7 +25,8 @@ pub fn build() -> Result<Shape, Refusal> {
     let outer = cylinder(axis, OUTER, TO - FROM)?;
     let inner = cylinder(axis, INNER, TO - FROM)?;
     let tube = cut(&outer, &inner)?;
-    let swept = slid(&tube, (PUSH * u.0, PUSH * u.1, PUSH * u.2), &[])?;
+    let push: (f64, f64, f64) = (PUSH * u.0, PUSH * u.1, PUSH * u.2);
+    let motion = Motion::slide(Vec3::new(push.0, push.1, push.2));
     let plate = box_corners(Pnt::new(-10.0, -10.0, 0.0), Pnt::new(10.0, 10.0, 4.0))?;
-    cut_all(&plate, &swept)
+    Ok(sweep_cut(&plate, &tube, &motion, 0.0, 1.0)?)
 }
