@@ -1,16 +1,15 @@
-//! NIST CTC-01: machined dog-bone plate with V-notches, slot notches, 4 lugs with mitred root
-//! fillets trimmed by the waist walls, hexagonal boss with chamfered top and mitred foot fillet,
-//! through holes/slot/window, and two 118° side drills.
+//! NIST CTC-01: machined dog-bone plate with V-notches, slot notches, 4 lugs whose root rounds
+//! mitre at the lugs' corners and end on the waist walls, a hexagonal boss with a chamfered top and
+//! a round foot that mitres at its corners, through holes/slot/window, and two 118° side drills.
+//! The rounds and the chamfer are MakeFillet's and MakeChamfer's.
 
 use crate::helpers::*;
 use crate::Refusal;
-use occt_brepbuilder::{MakeEdge, MakeFace, MakeSolid, MakeWire};
-use occt_brepbuilder2::brep_lib::orient_closed_solid;
+use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
+use occt_fillet::MakeFillet;
 use occt_geom::{Circle, Curve, HCurve, HSurface, Plane, Surface};
 use occt_gp::{Ax2, Ax3, Dir, Pnt, Vec3};
-use occt_sewing::Sewing;
-use occt_topo::top_exp::Explorer;
-use occt_topo::{Edge, Shape, ShapeEnum, Shell};
+use occt_topo::{Edge, Shape};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
@@ -54,52 +53,6 @@ const DRILL_POINT: f64 = 118.0 * PI / 180.0;
 const FRONT: f64 = -125.0;
 
 type Corner = ([f64; 2], Option<[f64; 2]>);
-
-fn pnt(p: [f64; 3]) -> Pnt {
-    Pnt::new(p[0], p[1], p[2])
-}
-
-fn dir(d: [f64; 3]) -> Result<Dir, Refusal> {
-    Ok(Dir::new(d[0], d[1], d[2])?)
-}
-
-fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn scale(a: [f64; 3], s: f64) -> [f64; 3] {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn unit(a: [f64; 3]) -> [f64; 3] {
-    let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
-    [a[0] / l, a[1] / l, a[2] / l]
-}
-
-/// Half-space box keeping points with `dot(p - on, keep_normal) >= 0`.
-fn keep_half(shape: &Shape, on: [f64; 3], keep_normal: [f64; 3]) -> Result<Shape, Refusal> {
-    let n = dir(keep_normal)?;
-    let axes = Ax2::from_pnt_dir(pnt(on), n);
-    let vx = axes.x_direction();
-    let vy = axes.y_direction();
-    let half_w = 1200.0;
-    let depth = 2400.0;
-    let corner = Pnt::new(
-        on[0] - half_w * (vx.x() + vy.x()),
-        on[1] - half_w * (vx.y() + vy.y()),
-        on[2] - half_w * (vx.z() + vy.z()),
-    );
-    let h = box_axes(Ax2::new(corner, n, *vx)?, 2.0 * half_w, 2.0 * half_w, depth)?;
-    common(shape, &h)
-}
 
 /// Shorter circular arc in `z = z` about `c` from `p` to `q`.
 fn arc_xy(c: [f64; 2], p: [f64; 2], q: [f64; 2], z: f64) -> Result<Edge, Refusal> {
@@ -218,12 +171,7 @@ fn outline() -> Vec<Corner> {
 }
 
 fn four(p: [f64; 2]) -> [[f64; 2]; 4] {
-    [
-        [p[0], p[1]],
-        [-p[0], p[1]],
-        [-p[0], -p[1]],
-        [p[0], -p[1]],
-    ]
+    [[p[0], p[1]], [-p[0], p[1]], [-p[0], -p[1]], [p[0], -p[1]]]
 }
 
 fn obround_tool(z0: f64, z1: f64) -> Result<Shape, Refusal> {
@@ -237,11 +185,15 @@ fn obround_tool(z0: f64, z1: f64) -> Result<Shape, Refusal> {
         MakeEdge::from_points(&Pnt::new(a, -r, z0), &Pnt::new(b, -r, z0))?
             .edge()?
             .clone(),
-        MakeEdge::curve_params(&cb, -FRAC_PI_2, FRAC_PI_2)?.edge()?.clone(),
+        MakeEdge::curve_params(&cb, -FRAC_PI_2, FRAC_PI_2)?
+            .edge()?
+            .clone(),
         MakeEdge::from_points(&Pnt::new(b, r, z0), &Pnt::new(a, r, z0))?
             .edge()?
             .clone(),
-        MakeEdge::curve_params(&ca, FRAC_PI_2, 1.5 * PI)?.edge()?.clone(),
+        MakeEdge::curve_params(&ca, FRAC_PI_2, 1.5 * PI)?
+            .edge()?
+            .clone(),
     ];
     prism_xy(&edges, z0, z1)
 }
@@ -314,119 +266,29 @@ fn lug_outline(sx: f64, sy: f64) -> Vec<Corner> {
     }
 }
 
-/// Concave quarter-round prism swept from `p0` along `sweep_dir` by `length`.
-/// `out` points from the corner along the horizontal wall face, `down` along the vertical wall.
-fn concave_fillet_prism(
-    p0: [f64; 3],
-    out: [f64; 3],
-    down: [f64; 3],
-    r: f64,
-    sweep_vec: [f64; 3],
-) -> Result<Shape, Refusal> {
-    let n = unit(cross(down, out));
-    let a = add(p0, scale(out, r));
-    let b = add(p0, scale(down, r));
-    let c = add(a, scale(down, r));
-    let x_dir = scale(down, -1.0);
-    let ax2 = Ax2::new(pnt(c), dir(n)?, dir(x_dir)?)?;
-    let circ: HCurve = Arc::new(Curve::Circle(Circle::new(ax2, r)?));
-    let e0 = MakeEdge::from_points(&pnt(p0), &pnt(a))?.edge()?.clone();
-    let e1 = MakeEdge::curve_params(&circ, 0.0, FRAC_PI_2)?.edge()?.clone();
-    let e2 = MakeEdge::from_points(&pnt(b), &pnt(p0))?.edge()?.clone();
-    let wire = MakeWire::from_edges(&[e0, e1, e2])?.wire()?.clone();
-    let pl: HSurface = Arc::new(Surface::Plane(Plane::new(Ax3::new(
-        pnt(p0),
-        dir(n)?,
-        dir(out)?,
-    )?)));
-    let face = MakeFace::surface_wire(&pl, &wire, true)?
-        .face_result()?
-        .clone();
-    extrude(
-        face.as_shape(),
-        Vec3::new(sweep_vec[0], sweep_vec[1], sweep_vec[2]),
-    )
+/// A lug below the plate, from the foot up to the plate's underside.
+fn lug(sx: f64, sy: f64) -> Result<Shape, Refusal> {
+    prism_xy(&walk_xy(&lug_outline(sx, sy), FOOT)?, FOOT, UNDER)
 }
 
-fn lug(sx: f64, sy: f64, outline_prism: &Shape) -> Result<Shape, Refusal> {
-    let body = prism_xy(&walk_xy(&lug_outline(sx, sy), FOOT)?, FOOT, UNDER)?;
-    let p0 = [sx * 400.0, sy * 125.0, UNDER];
-    let p1 = [sx * 250.0, sy * 125.0, UNDER];
-    let d0 = [-sx, 0.0, 0.0];
-    let d1 = [0.0, sy, 0.0];
-    let bisector = unit(add(d0, d1));
-    let over = 25.0;
-
-    // Run 0 along y = sy*125 from x = sx*400 past x = sx*250, clipped at mitre plane
-    let r0 = concave_fillet_prism(
-        p0,
-        [0.0, -sy, 0.0],
-        [0.0, 0.0, -1.0],
-        LUG_ROUND,
-        scale(d0, 150.0 + over),
-    )?;
-    let r0 = keep_half(&r0, p1, scale(bisector, -1.0))?;
-
-    // Run 1 along x = sx*250 from before y = sy*125 past y = sy*150, clipped at mitre plane
-    let r1_start = add(p1, scale(d1, -over));
-    let r1 = concave_fillet_prism(
-        r1_start,
-        [-sx, 0.0, 0.0],
-        [0.0, 0.0, -1.0],
-        LUG_ROUND,
-        scale(d1, 25.0 + 2.0 * over),
-    )?;
-    let r1 = keep_half(&r1, p1, bisector)?;
-
-    let round = fuse(&r0, &r1)?;
-    let round = common(&round, outline_prism)?;
-    fuse(&body, &round)
-}
-
-/// Exact 14-face chamfered hexagonal prism embedded 2 mm into the plate (no booleans).
-fn hex_boss_body() -> Result<Shape, Refusal> {
+/// The hexagonal boss on the plate's top: across flats `HEX_FLATS`, a corner pointing along y.
+fn hex_boss() -> Result<Shape, Refusal> {
     let r_hex = HEX_FLATS / 3.0_f64.sqrt();
     let yc = HEX_CORNER - r_hex;
-    let r_top = (HEX_FLATS - 2.0 * HEX_CHAMFER) / 3.0_f64.sqrt();
-    let h = HEX_HEIGHT;
-    let ch = HEX_CHAMFER;
-    let z_embed = TOP - 2.0;
-
-    let mut embed = [[0.0; 3]; 6];
-    let mut mid = [[0.0; 3]; 6];
-    let mut top = [[0.0; 3]; 6];
-    for k in 0..6 {
-        let a = FRAC_PI_2 + (k as f64) * PI / 3.0;
-        let (s, c) = a.sin_cos();
-        embed[k] = [r_hex * c, yc + r_hex * s, z_embed];
-        mid[k] = [r_hex * c, yc + r_hex * s, TOP + h - ch];
-        top[k] = [r_top * c, yc + r_top * s, TOP + h];
-    }
-
-    let mut sewing = Sewing::new(1e-5, true, true, true, false);
-    let mut bot_pts: Vec<Pnt> = embed.iter().map(|&p| pnt(p)).collect();
-    bot_pts.reverse();
-    sewing.add(polygon_face(&bot_pts)?.as_shape())?;
-    let top_pts: Vec<Pnt> = top.iter().map(|&p| pnt(p)).collect();
-    sewing.add(polygon_face(&top_pts)?.as_shape())?;
-    for k in 0..6 {
-        let kn = (k + 1) % 6;
-        sewing.add(
-            polygon_face(&[pnt(embed[k]), pnt(embed[kn]), pnt(mid[kn]), pnt(mid[k])])?.as_shape(),
-        )?;
-        sewing.add(
-            polygon_face(&[pnt(mid[k]), pnt(mid[kn]), pnt(top[kn]), pnt(top[k])])?.as_shape(),
-        )?;
-    }
-    sewing.perform()?;
-    let ex = Explorer::find(sewing.sewed_shape(), ShapeEnum::Shell);
-    if !ex.more() {
-        return Err(Refusal("boss: sewing produced no shell".into()));
-    }
-    let shell = Shell::from_shape_unchecked(ex.current().clone());
-    let mut solid = MakeSolid::from_shells(&[shell])?.solid().clone();
-    orient_closed_solid(&mut solid)?;
-    Ok(solid.into_shape())
+    let pts: Vec<Pnt> = (0..6)
+        .map(|k| {
+            let a = FRAC_PI_2 + (k as f64) * PI / 3.0;
+            Pnt::new(r_hex * a.cos(), yc + r_hex * a.sin(), TOP)
+        })
+        .collect();
+    let edges: Vec<Edge> = (0..6)
+        .map(|k| {
+            Ok(MakeEdge::from_points(&pts[k], &pts[(k + 1) % 6])?
+                .edge()?
+                .clone())
+        })
+        .collect::<Result<_, Refusal>>()?;
+    prism_xy(&edges, TOP, TOP + HEX_HEIGHT)
 }
 
 fn side_drill_parts(x: f64) -> Result<(Shape, Shape), Refusal> {
@@ -446,76 +308,47 @@ fn side_drill_parts(x: f64) -> Result<(Shape, Shape), Refusal> {
     Ok((cyl, tip))
 }
 
-/// Add hexagonal boss (z = 0..50, 5×5 top chamfer, R5 mitred foot round) by fusing a flat-sided
-/// stepped hexagon (apothem 55 for z = -2..5, apothem 50 for z = 5..45, chamfer 45..50) and then
-/// cutting 6 cylinders along the 6 flats to carve the exact mitred R5 concave foot round.
-fn add_boss_mitred(mut part: Shape) -> Result<Shape, Refusal> {
-    let r_hex = HEX_FLATS / 3.0_f64.sqrt();
-    let r_foot = (HEX_FLATS + 2.0 * HEX_ROUND) / 3.0_f64.sqrt();
-    let yc = HEX_CORNER - r_hex;
-    let z_embed = TOP - 2.0;
-
-    let hex_pts = |rad: f64, z: f64| -> [Pnt; 6] {
-        let mut pts = [Pnt::new(0.0, 0.0, 0.0); 6];
-        for k in 0..6 {
-            let a = FRAC_PI_2 + (k as f64) * PI / 3.0;
-            pts[k] = Pnt::new(rad * a.cos(), yc + rad * a.sin(), z);
-        }
-        pts
-    };
-
-    // 1. Foot pedestal hexagon (apothem 55, z = -2..5)
-    let foot_bot = hex_pts(r_foot, z_embed);
-    let foot_edges: Vec<Edge> = (0..6)
-        .map(|k| {
-            Ok(MakeEdge::from_points(&foot_bot[k], &foot_bot[(k + 1) % 6])?
-                .edge()?
-                .clone())
-        })
-        .collect::<Result<_, Refusal>>()?;
-    let pedestal = prism_xy(&foot_edges, z_embed, TOP + HEX_ROUND)?;
-    part = fuse(&part, &pedestal)?;
-
-    // 2. Upper chamfered hexagon body (apothem 50, z = 0..50 with 5×5 chamfer at 45..50)
-    let hex_body = hex_boss_body()?;
-    part = fuse(&part, &hex_body)?;
-
-    // 3. Cut 6 cylinders of radius HEX_ROUND along the 6 flats, centered at (u = 50 + R, z = R)
-    let eps = 2e-4;
-    let base = hex_pts(r_hex, TOP);
-    for k in 0..6 {
-        let kn = (k + 1) % 6;
-        let dx = base[kn].x() - base[k].x();
-        let dy = base[kn].y() - base[k].y();
-        let len = dx.hypot(dy);
-        let d = [dx / len, dy / len];
-        let out = [d[1], -d[0]];
-        let over = 20.0;
-        let cx = base[k].x() - over * d[0] + (HEX_ROUND + eps) * out[0];
-        let cy = base[k].y() - over * d[1] + (HEX_ROUND + eps) * out[1];
-        let cz = TOP + HEX_ROUND + eps;
-        let cyl = cylinder(
-            Ax2::from_pnt_dir(Pnt::new(cx, cy, cz), Dir::new(d[0], d[1], 0.0)?),
-            HEX_ROUND,
-            len + 2.0 * over,
-        )?;
-        part = cut(&part, &cyl)?;
-    }
-    Ok(part)
-}
-
 pub fn build() -> Result<Shape, Refusal> {
     let mut part = plate()?;
-    let outline_prism = prism_xy(
-        &walk_xy(&outline(), UNDER - 2.0 * LUG_ROUND)?,
-        UNDER - 2.0 * LUG_ROUND,
-        UNDER + LUG_ROUND,
-    )?;
     for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
-        let l = lug(sx, sy, &outline_prism)?;
-        part = fuse(&part, &l)?;
+        part = fuse(&part, &lug(sx, sy)?)?;
     }
-    part = add_boss_mitred(part)?;
+    part = fuse(&part, &hex_boss()?)?;
+    let top_rim: Vec<Edge> = all_edges(&part)
+        .into_iter()
+        .filter(|e| edge_midpoint(e).is_some_and(|m| (m.z() - (TOP + HEX_HEIGHT)).abs() < 1e-6))
+        .collect();
+    part = chamfer_edges(&part, &top_rim, HEX_CHAMFER)?;
+
+    // The roots: the boss's foot all round, and each lug's two inner walls under the plate. A
+    // lug's walls meet at a sharp corner, where their rounds mitre; the wall facing the waist
+    // runs on until the waist's curved wall cuts its round off.
+    let mut roots = MakeFillet::new(part.clone());
+    for e in all_edges(&part) {
+        let Some(m) = edge_midpoint(&e) else { continue };
+        let (ax, ay) = (m.x().abs(), m.y().abs());
+        if (m.z() - TOP).abs() < 1e-6
+            && m.x()
+                .hypot(m.y() - (HEX_CORNER - HEX_FLATS / 3.0_f64.sqrt()))
+                < HEX_CORNER
+        {
+            roots.add_radius(HEX_ROUND, &e);
+        } else if (m.z() - UNDER).abs() < 1e-6
+            && (((ay - 125.0).abs() < 1e-6 && ax > 250.0 && ax < 400.0)
+                || ((ax - 250.0).abs() < 1e-6 && ay > 125.0 && ay < 150.0))
+        {
+            roots.add_radius(LUG_ROUND, &e);
+        }
+    }
+    roots.build();
+    if !roots.is_done() {
+        return Err(format!(
+            "MakeFillet could not round the roots: {:?}",
+            roots.last_error()
+        )
+        .into());
+    }
+    part = roots.shape()?.clone();
 
     for c in four(LUG_HOLE) {
         let h = cylinder(

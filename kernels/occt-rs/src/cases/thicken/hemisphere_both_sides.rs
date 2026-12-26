@@ -1,54 +1,21 @@
+//! A hemispherical sheet (the upper half of the sphere of radius 5 about the origin) thickened by 1
+//! to each side.
+
+use crate::helpers::*;
 use crate::Refusal;
-use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
-use occt_geom::{Circle, Curve, Plane, Surface};
-use occt_gp::{Ax1, Ax2, Ax3, Dir, Pnt};
-use occt_prim::revol::MakeRevol;
+use occt_brepbuilder::MakeFace;
+use occt_geom::{HSurface, SphericalSurface, Surface};
+use occt_gp::Ax3;
 use occt_topo::Shape;
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 
 const RADIUS: f64 = 5.0;
 const EACH_SIDE: f64 = 1.0;
 
-fn ensure_positive_volume(shape: Shape) -> Shape {
-    if let Ok(vp) = occt_gprop::volume_properties(&shape, false, false) {
-        if vp.mass() < 0.0 {
-            return shape.reversed();
-        }
-    }
-    shape
-}
-
 pub fn build() -> Result<Shape, Refusal> {
-    let r_in = RADIUS - EACH_SIDE;
-    let r_out = RADIUS + EACH_SIDE;
-    let ny = Dir::new(0.0, -1.0, 0.0)?;
-    let ax2 = Ax2::new(Pnt::new(0.0, 0.0, 0.0), ny, Dir::DX)?;
-    let inner_c = Arc::new(Curve::Circle(Circle::new(ax2, r_in)?));
-    let outer_c = Arc::new(Curve::Circle(Circle::new(ax2, r_out)?));
-
-    let edges = [
-        MakeEdge::curve_params(&inner_c, 0.0, FRAC_PI_2)?
-            .edge()?
-            .clone(),
-        MakeEdge::from_points(&Pnt::new(0.0, 0.0, r_in), &Pnt::new(0.0, 0.0, r_out))?
-            .edge()?
-            .clone(),
-        MakeEdge::curve_params(&outer_c, 0.0, FRAC_PI_2)?
-            .edge()?
-            .clone(),
-        MakeEdge::from_points(&Pnt::new(r_out, 0.0, 0.0), &Pnt::new(r_in, 0.0, 0.0))?
-            .edge()?
-            .clone(),
-    ];
-    let wire = MakeWire::from_edges(&edges)?.wire()?.clone();
-    let pl = Arc::new(Surface::Plane(Plane::new(Ax3::from_ax2(&ax2))));
-    let section = MakeFace::surface_wire(&pl, &wire, true)?
-        .face_result()?
-        .clone();
-    let oz = Ax1::new(Pnt::new(0.0, 0.0, 0.0), Dir::DZ);
-    let solid = MakeRevol::full(section.as_shape(), &oz, true)?
-        .shape()
-        .clone();
-    Ok(ensure_positive_volume(solid))
+    // latitude v from 0 (the equator) to pi/2 (the pole)
+    let sphere: HSurface = Arc::new(Surface::Sphere(SphericalSurface::new(Ax3::default(), RADIUS)?));
+    let sheet = MakeFace::surface_bounds(&sphere, 0.0, TAU, 0.0, FRAC_PI_2, 1e-7)?.face_result()?.clone();
+    thicken_both_sides(sheet.as_shape(), EACH_SIDE, EACH_SIDE)
 }

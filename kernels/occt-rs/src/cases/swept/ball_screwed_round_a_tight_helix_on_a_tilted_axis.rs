@@ -4,11 +4,9 @@ use crate::Refusal;
 use occt_topo::Shape;
 
 pub fn build() -> Result<Shape, Refusal> {
-    Err(Refusal(
-        "occt has no sweep of a solid, and the tube it would pipe about the helix \
-         folds through itself where the helix turns tighter than the ball (radius \
-         1.65 against 2); occt's Booleans take no self-intersecting solid and it has \
-         no operation to trim a sweep where it folds"
-            .into(),
-    ))
+    super::ball_screwed_round_a_tight_helix::build_on(
+        1.0,
+        (2.0 / 3.0, -2.0 / 3.0, 1.0 / 3.0),
+        (1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0),
+    )
 }

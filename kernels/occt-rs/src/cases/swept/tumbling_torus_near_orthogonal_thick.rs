@@ -1,12 +1,8 @@
-//! Continuous torus tumble: near orthogonal thick.
+//! A thicker torus under the nearly perpendicular tumble. See `crate::tumble`.
 
 use crate::Refusal;
 use occt_topo::Shape;
 
 pub fn build() -> Result<Shape, Refusal> {
-    Err(Refusal(
-        "occt has no continuous solid sweep under two turns about different axes; its prism, \
-         revolution and pipe operations do not construct this torus envelope"
-            .into(),
-    ))
+    crate::tumble::tumble([2.02, 0.0, 1.0], 0.16, 1.0, 89.0, 0.0, 1.01, -1.0, -180.0, 180.0)
 }

@@ -1,6 +1,8 @@
-use crate::helpers::{box_corners, cylinder, fuse};
+//! A square pad above a cylinder, extruded down to it (BRepFeat_MakePrism up to the cylinder's side) and joined.
+
+use crate::helpers::{cylinder, face_through, polygon_face, prism_up_to};
 use crate::Refusal;
-use occt_gp::{gp, Ax2, Pnt};
+use occt_gp::{gp, Ax2, Dir, Pnt};
 use occt_topo::Shape;
 
 const RADIUS: f64 = 10.0;
@@ -14,10 +16,8 @@ pub fn build() -> Result<Shape, Refusal> {
         RADIUS,
         2.0 * HALF_LENGTH,
     )?;
-    // Pad extruded down to the cylinder's axis z = 0; union trims it at the cylinder surface.
-    let pad = box_corners(
-        Pnt::new(-HALF_SIDE, -HALF_SIDE, 0.0),
-        Pnt::new(HALF_SIDE, HALF_SIDE, SKETCH_Z),
-    )?;
-    fuse(&cyl, &pad)
+    let side = face_through(&cyl, Pnt::new(0.0, 0.0, RADIUS))?;
+    let (h, z) = (HALF_SIDE, SKETCH_Z);
+    let square = polygon_face(&[Pnt::new(-h, -h, z), Pnt::new(h, -h, z), Pnt::new(h, h, z), Pnt::new(-h, h, z)])?;
+    prism_up_to(&cyl, &square, None, Dir::DZ.reversed(), true, side.as_shape())
 }

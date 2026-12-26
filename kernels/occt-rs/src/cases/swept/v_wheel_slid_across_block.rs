@@ -1,9 +1,10 @@
 //! A V groove cut by a sharp V wheel slid across a block.
 
 use crate::helpers::{box_corners, polygon_face, revolve};
-use crate::sweep::{cut_all, plane, slid, SplitCut};
+use crate::sweep::slid;
 use crate::Refusal;
-use occt_gp::{Ax1, Pnt, D};
+use occt_gp::{Ax1, Pnt, Vec3, D};
+use occt_solidsweep::{sweep_cut, Motion};
 use occt_topo::Shape;
 use std::f64::consts::PI;
 
@@ -24,11 +25,12 @@ pub fn build() -> Result<Shape, Refusal> {
         Ax1::from_pnt_d(Pnt::new(CENTRE.0, CENTRE.1, CENTRE.2), D::Y),
         2.0 * PI,
     )?;
-    let swept = slid(
-        &wheel,
-        SLIDE,
-        &[SplitCut::from(plane(CENTRE, (1.0, 0.0, 0.0))?)],
-    )?;
     let block = box_corners(Pnt::new(0.0, -5.0, 0.0), Pnt::new(20.0, 5.0, 10.0))?;
-    cut_all(&block, &swept)
+    Ok(sweep_cut(
+        &block,
+        &wheel,
+        &Motion::slide(Vec3::new(SLIDE.0, SLIDE.1, SLIDE.2)),
+        0.0,
+        1.0,
+    )?)
 }

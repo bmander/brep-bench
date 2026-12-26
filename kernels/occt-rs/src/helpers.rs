@@ -4,8 +4,8 @@ use crate::Refusal;
 use occt_bop::{Common, Cut, Defeaturing, Fuse};
 use occt_brepbuilder::{MakeEdge, MakeFace, MakeWire};
 use occt_brepbuilder2::modifier::Transform;
-use occt_fillet::{MakeChamfer, MakeFillet};
-use occt_geom::{Circle, Curve, GeomCurve, GeomSurface, Plane, Surface};
+use occt_fillet::{BlendSection, MakeChamfer, MakeFillet};
+use occt_geom::{BezierCurve, Circle, Curve, GeomCurve, GeomSurface, Plane, Surface};
 use occt_gp::{Ax1, Ax2, Ax3, Dir, Pln, Pnt, Pnt2d, Trsf, Vec3};
 use occt_offset::{DraftAngle, JoinType, MakeOffset, MakeOffsetShape, MakeThickSolid, OffsetMode};
 use occt_prim::api::{MakeBox, MakeOneAxis};
@@ -190,7 +190,38 @@ pub fn fillet_edges(shape: &Shape, edges: &[Edge], r: f64) -> Result<Shape, Refu
     }
     f.build();
     if !f.is_done() {
-        return Err(Refusal("MakeFillet not done".into()));
+        return Err(Refusal(format!("MakeFillet could not round the edges: {:?}", f.last_error())));
+    }
+    Ok(f.shape()?.clone())
+}
+
+/// The one edge of `shape` whose midpoint satisfies `pred`.
+pub fn edge_with_midpoint(shape: &Shape, pred: impl Fn(&Pnt) -> bool) -> Result<Edge, Refusal> {
+    let found: Vec<Edge> = all_edges(shape)
+        .into_iter()
+        .filter(|e| !bt::degenerated(e) && edge_midpoint(e).is_some_and(|p| pred(&p)))
+        .collect();
+    match <[Edge; 1]>::try_from(found) {
+        Ok([e]) => Ok(e),
+        Err(v) => Err(Refusal(format!("expected 1 edge, found {}", v.len()))),
+    }
+}
+
+/// `MakeFillet::add_section` on one edge: setback `d1` on `ref_face` (the edge's first face when
+/// `None`) and `d2` on the other.
+pub fn section_blend(
+    shape: &Shape,
+    edge: &Edge,
+    section: BlendSection,
+    d1: f64,
+    d2: f64,
+    ref_face: Option<&Face>,
+) -> Result<Shape, Refusal> {
+    let mut f = MakeFillet::new(shape.clone());
+    f.add_section(section, d1, d2, edge, ref_face)?;
+    f.build();
+    if !f.is_done() {
+        return Err(Refusal(format!("MakeFillet could not blend the edge: {:?}", f.last_error())));
     }
     Ok(f.shape()?.clone())
 }
@@ -275,10 +306,22 @@ pub fn face_through(solid: &Shape, pt: Pnt) -> Result<Face, Refusal> {
         let mut sas = occt_shapeanalysis::shape_analysis::ShapeAnalysisSurface::new(surf);
         let uv = sas.value_of_uv(pt_local, 1e-6);
         if sas.value(uv.x(), uv.y()).distance(&pt_local) < 1e-5 {
-            let mut fc = occt_classify::brep_class::FaceClassifier::new();
-            if fc.perform(&f, &uv, 1e-5, false, 0.1).is_ok()
-                && matches!(fc.state(), occt_topo::State::In | occt_topo::State::On)
-            {
+            // where the angle wraps, the point has a copy of itself one period on
+            let turns = |periodic: bool, period: Option<f64>| match (periodic, period) {
+                (true, Some(p)) => vec![0.0, p, -p],
+                _ => vec![0.0],
+            };
+            let us = turns(sas.surface().is_u_periodic(), sas.surface().u_period().ok());
+            let vs = turns(sas.surface().is_v_periodic(), sas.surface().v_period().ok());
+            let inside = us.iter().any(|du| {
+                vs.iter().any(|dv| {
+                    let at = Pnt2d::new(uv.x() + du, uv.y() + dv);
+                    let mut fc = occt_classify::brep_class::FaceClassifier::new();
+                    fc.perform(&f, &at, 1e-5, false, 0.1).is_ok()
+                        && matches!(fc.state(), occt_topo::State::In | occt_topo::State::On)
+                })
+            });
+            if inside {
                 found.push(f);
             }
         }
@@ -588,4 +631,379 @@ pub fn box_sides(
         pts.push(Pnt::new(x0 + k, y1 - k, zm));
     }
     pts.into_iter().map(|p| face_through(solid, p)).collect()
+}
+
+/// The faces given, as one shape (a compound), for a feature's From or Until.
+pub fn faces_compound(faces: &[Face]) -> Result<Shape, Refusal> {
+    let b = occt_topo::Builder;
+    let c = b.make_compound();
+    for f in faces {
+        b.add(c.as_shape(), f.as_shape())?;
+    }
+    Ok(c.into_shape())
+}
+
+/// What the prism feature gave, or why it gave nothing.
+fn feature_result(mp: &occt_feat::MakePrism) -> Result<Shape, Refusal> {
+    if mp.is_done() {
+        Ok(mp.shape().clone())
+    } else {
+        Err(Refusal(format!(
+            "prism feature not done ({:?} / {:?})",
+            mp.current_status_error(),
+            mp.prism_status()
+        )))
+    }
+}
+
+/// BRepFeat_MakePrism: `profile` (on `sketch`, a face of `base`, if any) extruded along `dir` up to `until`, fused
+/// with `base` (`fuse`) or cut from it.
+pub fn prism_up_to(
+    base: &Shape,
+    profile: &Face,
+    sketch: Option<&Face>,
+    dir: Dir,
+    fuse: bool,
+    until: &Shape,
+) -> Result<Shape, Refusal> {
+    let mut mp = occt_feat::MakePrism::new(base, profile.as_shape(), sketch, &dir, fuse as i32, false);
+    mp.perform_until(until)?;
+    feature_result(&mp)
+}
+
+/// BRepFeat_MakeRevol: `profile` (on `sketch`, a face of `base`, if any) turned about `axis` until it meets
+/// `until`, fused with `base` (`fuse`) or cut from it.
+pub fn revol_up_to(
+    base: &Shape,
+    profile: &Face,
+    sketch: Option<&Face>,
+    axis: Ax1,
+    fuse: bool,
+    until: &Shape,
+) -> Result<Shape, Refusal> {
+    let mut mr = occt_feat::MakeRevol::new(base, profile.as_shape(), sketch, &axis, fuse as i32, false);
+    mr.perform_until(until)?;
+    if mr.is_done() {
+        Ok(mr.shape().clone())
+    } else {
+        Err(Refusal(format!(
+            "revolved feature not done ({:?} / {:?})",
+            mr.current_status_error(),
+            mr.revol_status()
+        )))
+    }
+}
+
+/// BRepFeat_MakePrism: `profile` extruded along `dir` from `from` up to `until`, fused with `base` (`fuse`) or cut
+/// from it.
+pub fn prism_from_to(
+    base: &Shape,
+    profile: &Face,
+    sketch: Option<&Face>,
+    dir: Dir,
+    fuse: bool,
+    from: &Shape,
+    until: &Shape,
+) -> Result<Shape, Refusal> {
+    let mut mp = occt_feat::MakePrism::new(base, profile.as_shape(), sketch, &dir, fuse as i32, false);
+    mp.perform_from_until(from, until)?;
+    feature_result(&mp)
+}
+
+/// The solid hollowed to a wall `thickness` thick with no opening: the solid less its inner parallel body,
+/// one solid bounded by the outside and a closed cavity facing in.
+pub fn hollow_closed(solid: &Shape, thickness: f64) -> Result<Shape, Refusal> {
+    let mut maker = MakeThickSolid::new();
+    maker.make_closed_hollow_by_join(solid, -thickness, 1e-7, true, false, JoinType::Arc);
+    if !maker.is_done() {
+        return Err("MakeThickSolid declined the closed hollow".into());
+    }
+    Ok(maker.shape().clone())
+}
+
+/// The solid spheroid (x^2 + y^2)/equator^2 + z^2/pole^2 <= 1, turned about z from a half ellipse.
+pub fn spheroid(equator: f64, pole: f64) -> Result<Shape, Refusal> {
+    use occt_geom::{Curve, Ellipse, Plane, Surface};
+    use occt_gp::{Ax2, Ax3, Dir};
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    use std::sync::Arc;
+    let o = Pnt::new(0.0, 0.0, 0.0);
+    // The half on x >= 0: the major axis along z (prolate) or x (oblate).
+    let (frame, major, minor, a, b) = if pole >= equator {
+        (Ax2::new(o, Dir::DY, Dir::DZ)?, pole, equator, 0.0, PI)
+    } else {
+        (Ax2::new(o, Dir::new(0.0, -1.0, 0.0)?, Dir::DX)?, equator, pole, -FRAC_PI_2, FRAC_PI_2)
+    };
+    let el = Arc::new(Curve::Ellipse(Ellipse::new(frame, major, minor)?));
+    let arc = MakeEdge::curve_params(&el, a, b)?.edge()?.clone();
+    let (p0, p1) = (occt_geom::GeomCurve::value(el.as_ref(), a)?, occt_geom::GeomCurve::value(el.as_ref(), b)?);
+    let axis = MakeEdge::from_points(&p1, &p0)?.edge()?.clone();
+    let wire = MakeWire::from_edges(&[arc, axis])?.wire()?.clone();
+    let xz = Arc::new(Surface::Plane(Plane::new(Ax3::from_ax2(&Ax2::new(o, Dir::DY, Dir::DZ)?))));
+    let face = MakeFace::surface_wire(&xz, &wire, true)?.face_result()?.clone();
+    crate::sweep::outward(&revolve(face.as_shape(), occt_gp::gp::OZ, TAU)?)
+}
+
+/// The sheet thickened by `below` against its normals and `above` along them (the kernel's simple
+/// thickening: faces moved by offset surfaces, walls ruled between the rims).
+pub fn thicken_both_sides(sheet: &Shape, below: f64, above: f64) -> Result<Shape, Refusal> {
+    let mut maker = MakeThickSolid::new();
+    maker.make_thick_solid_by_simple_both_sides(sheet, below, above);
+    if !maker.is_done() {
+        return Err("MakeThickSolid declined to thicken the sheet".into());
+    }
+    Ok(maker.shape().clone())
+}
+
+/// The sheet of flat faces swept by the polyline `pts` (open) pushed along `v`: one face per segment,
+/// sharing the edges swept by the inner points.
+pub fn creased_sheet(pts: &[Pnt], v: Vec3) -> Result<Shape, Refusal> {
+    let mut edges = Vec::with_capacity(pts.len().saturating_sub(1));
+    for w in pts.windows(2) {
+        edges.push(MakeEdge::from_points(&w[0], &w[1])?.edge()?.clone());
+    }
+    let wire = MakeWire::from_edges(&edges)?.wire()?.clone();
+    extrude(wire.as_shape(), v)
+}
+
+/// The normal of the sheet's flat face whose plane holds `p`, as the face is oriented (so the side
+/// a positive thickening moves it to).
+pub fn flat_face_normal_at(sheet: &Shape, p: Pnt) -> Result<Dir, Refusal> {
+    let mut ex = occt_topo::Explorer::find(sheet, ShapeEnum::Face);
+    while ex.more() {
+        let f = Face::from_shape_unchecked(ex.current().clone());
+        ex.next();
+        let (Some(hs), loc) = bt::surface(&f) else {
+            continue;
+        };
+        let Surface::Plane(pl) = hs.as_ref() else {
+            continue;
+        };
+        let pln = Pln::new(*pl.position()).transformed(loc.transformation());
+        if pln.distance(&p) > 1e-9 {
+            continue;
+        }
+        // The surface's normal, D1u x D1v: against the axis on a left-handed frame (MakeRevol makes
+        // one for a face swept from a line square to the axis, as OCCT's BRepSweep does).
+        let n = if pl.position().direct() { *pln.axis().direction() } else { pln.axis().direction().reversed() };
+        return Ok(if f.orientation() == occt_topo::Orientation::Reversed {
+            n.reversed()
+        } else {
+            n
+        });
+    }
+    Err("no flat face of the sheet holds the point".into())
+}
+
+/// A sheet thickened by `distance` along its normals (against them when negative) by MakeOffset's
+/// thickening (`BRepOffset_MakeOffset`, arc join): its faces moved, tubes rolled along the creases the
+/// move opens, the moved faces cut where they cross (all pairs of them when cutting only neighbours leaves
+/// no solid, as past a bend's radius), walls built between the sheet's free boundary and its moved copy.
+pub fn thicken_by_arc(sheet: &Shape, distance: f64) -> Result<Shape, Refusal> {
+    thicken_joined(sheet, distance, JoinType::Arc)
+}
+
+/// A cup turned a whole turn about the z axis: a flat floor, the disk of radius `floor` in z = 0; a bend,
+/// the quarter torus of tube radius `bend` from the floor's edge out and up to the circle of radius
+/// `floor + bend` at z = `bend`; a wall, the cylinder of that radius up to z = `top`.
+pub fn cup_sheet(floor: f64, bend: f64, top: f64) -> Result<Shape, Refusal> {
+    let ny = Dir::new(0.0, -1.0, 0.0)?;
+    let circle = Circle::new(Ax2::new(Pnt::new(floor, 0.0, bend), ny, Dir::DX)?, bend)?;
+    let edges = [
+        MakeEdge::from_points(&Pnt::new(0.0, 0.0, 0.0), &Pnt::new(floor, 0.0, 0.0))?.edge()?.clone(),
+        MakeEdge::curve_params(&Arc::new(Curve::Circle(circle)), 1.5 * std::f64::consts::PI, std::f64::consts::TAU)?
+            .edge()?
+            .clone(),
+        MakeEdge::from_points(&Pnt::new(floor + bend, 0.0, bend), &Pnt::new(floor + bend, 0.0, top))?.edge()?.clone(),
+    ];
+    let profile = MakeWire::from_edges(&edges)?.wire()?.clone();
+    let oz = Ax1::new(Pnt::new(0.0, 0.0, 0.0), Dir::DZ);
+    Ok(MakeRevol::full(profile.as_shape(), &oz, true)?.shape().clone())
+}
+
+/// A cup thickened by `thickness` to its inside (up from the floor, in from the wall) by MakeOffset's
+/// thickening with the arc join.
+pub fn cup_thickened_inside(floor: f64, bend: f64, top: f64, thickness: f64) -> Result<Shape, Refusal> {
+    let sheet = cup_sheet(floor, bend, top)?;
+    let n = flat_face_normal_at(&sheet, Pnt::new(0.5 * floor, 0.0, 0.0))?;
+    thicken_by_arc(&sheet, if n.z() > 0.0 { thickness } else { -thickness })
+}
+
+/// A sheet thickened by `distance` with MakeOffset's thickening and the given join at its creases.
+pub fn thicken_joined(sheet: &Shape, distance: f64, join: JoinType) -> Result<Shape, Refusal> {
+    let mut mk = MakeOffset::new();
+    mk.initialize(sheet, distance, 1e-7, OffsetMode::Skin, false, false, join, true, false);
+    mk.make_offset_shape();
+    if !mk.is_done() {
+        return Err(Refusal(format!("MakeOffset did not thicken the sheet: {:?}", mk.error())));
+    }
+    positive_solid(mk.shape().clone())
+}
+
+/// A solid offset by `distance` by the general offset engine (`BRepOffset_MakeOffset`, arc join) in its
+/// complete intersection mode: every pair of moved faces is cut, so faces whose offset turns inside out
+/// (a fillet or round of a radius below the distance) drop out and their neighbours meet.
+pub fn offset_complete_by_arc(solid: &Shape, distance: f64) -> Result<Shape, Refusal> {
+    // a boolean's result is a compound holding the solid: MakeOffset closes its result into a solid
+    // only when it is given a solid
+    let solids = occt_topo::Explorer::find(solid, ShapeEnum::Solid);
+    let solid = if solid.shape_type() == ShapeEnum::Compound && solids.more() {
+        let one = solids.current().clone();
+        let mut rest = occt_topo::Explorer::find(solid, ShapeEnum::Solid);
+        rest.next();
+        if rest.more() {
+            return Err("the offset engine takes one solid".into());
+        }
+        one
+    } else {
+        solid.clone()
+    };
+    let solid = &solid;
+    let mut eng = occt_offset::engine::OffsetEngine::new(
+        solid,
+        distance,
+        1e-7,
+        true,
+        occt_offset::JoinType::Arc,
+        false,
+    );
+    let out = eng.perform()?;
+    positive_solid(out)
+}
+
+fn positive_solid(s: Shape) -> Result<Shape, Refusal> {
+    if s.shape_type() != occt_topo::ShapeEnum::Solid {
+        return Err(format!("the offset engine gave a {:?}, not a solid", s.shape_type()).into());
+    }
+    match occt_gprop::volume_properties(&s, false, false) {
+        Ok(vp) if vp.mass() < 0.0 => Ok(s.reversed()),
+        _ => Ok(s),
+    }
+}
+
+/// A sheet thickened by `distance` along its normals (against them when negative) with the kernel's simple
+/// thickening: its faces moved by their offset surfaces, walls ruled between the boundaries. Only a sheet
+/// whose faces meet tangent (no crease to join) and whose offsets keep their shape.
+pub fn thicken(sheet: &Shape, distance: f64) -> Result<Shape, Refusal> {
+    let mut maker = MakeThickSolid::new();
+    maker.make_thick_solid_by_simple(sheet, distance);
+    if !maker.is_done() {
+        return Err(format!("MakeThickSolid declined to thicken the sheet by {distance}").into());
+    }
+    let solid = maker.shape().clone();
+    match occt_gprop::volume_properties(&solid, false, false) {
+        Ok(vp) if vp.mass() < 0.0 => Ok(solid.reversed()),
+        _ => Ok(solid),
+    }
+}
+
+/// The circle edge of `solid` of radius `r` at height `z` about the z axis, and the face along it
+/// that is not a ball's.
+fn rim_and_face(solid: &Shape, r: f64, z: f64) -> Result<(Edge, Face), Refusal> {
+    let scale = r.abs().max(z.abs()).max(1.0);
+    let rim = all_edges(solid)
+        .into_iter()
+        .filter(|e| !bt::degenerated(e))
+        .find(|e| {
+            edge_midpoint(e).is_some_and(|q| {
+                (q.z() - z).abs() <= 1e-9 * scale && (q.x().hypot(q.y()) - r).abs() <= 1e-9 * scale
+            })
+        })
+        .ok_or("no rim at the given circle")?;
+    let face = all_faces(solid)
+        .into_iter()
+        .filter(|f| {
+            all_edges(f.as_shape())
+                .iter()
+                .any(|e| e.as_shape().is_same(rim.as_shape()))
+        })
+        .find(|f| !matches!(bt::surface(f).0.as_deref(), Some(Surface::Sphere(_))))
+        .ok_or("the rim has no face but the ball's")?;
+    Ok((rim, face))
+}
+
+fn chamfered(chamfer: &mut MakeChamfer) -> Result<Shape, Refusal> {
+    chamfer.build();
+    if !chamfer.is_done() {
+        return Err(format!("MakeChamfer could not chamfer the rim: {:?}", chamfer.last_error()).into());
+    }
+    Ok(chamfer.shape()?.clone())
+}
+
+/// `solid` (a solid of revolution about the z axis) with its rim, the circle of radius `r` at
+/// height `z`, chamfered by MakeChamfer's distance-angle chamfer: `distance` along the rim's
+/// face that is not the ball's, the chamfer making `angle_deg` with that face.
+pub fn rim_chamfer_da(
+    solid: &Shape,
+    r: f64,
+    z: f64,
+    distance: f64,
+    angle_deg: f64,
+) -> Result<Shape, Refusal> {
+    let (rim, reference) = rim_and_face(solid, r, z)?;
+    let mut chamfer = MakeChamfer::new(solid.clone());
+    chamfer.add_da(distance, angle_deg.to_radians(), &rim, &reference);
+    chamfered(&mut chamfer)
+}
+
+/// `solid` (a solid of revolution about the z axis) with its rim, the circle of radius `r` at
+/// height `z`, chamfered by two distances: `on_face` along the rim's face that is not the ball's,
+/// `on_ball` along the ball.
+pub fn rim_chamfer_two_dist(
+    solid: &Shape,
+    r: f64,
+    z: f64,
+    on_face: f64,
+    on_ball: f64,
+) -> Result<Shape, Refusal> {
+    let (rim, reference) = rim_and_face(solid, r, z)?;
+    let mut chamfer = MakeChamfer::new(solid.clone());
+    chamfer.add_two_dist(on_face, on_ball, &rim, &reference);
+    chamfered(&mut chamfer)
+}
+
+/// The solid of revolution about the z axis of the meridian through `points` (ρ, z), in order and
+/// closed; `arcs` names the segments (by the index of their first point) that are arcs of a circle
+/// about the origin of the meridian plane's z axis, centred at `(0, zc)` as given.
+pub fn revolved_meridian(points: &[(f64, f64)], arcs: &[(usize, f64)]) -> Result<Shape, Refusal> {
+    let n = points.len();
+    let mut segs = Vec::with_capacity(n);
+    for k in 0..n {
+        let (a, b) = (points[k], points[(k + 1) % n]);
+        if let Some(&(_, zc)) = arcs.iter().find(|&&(i, _)| i == k) {
+            let radius = a.0.hypot(a.1 - zc);
+            let ccw = a.0 * (b.1 - zc) - (a.1 - zc) * b.0 > 0.0;
+            segs.push(MeridianSeg::Arc { center: (0.0, zc), radius, start: a, end: b, ccw });
+        } else {
+            segs.push(MeridianSeg::Line(a, b));
+        }
+    }
+    revolve_meridian(&segs, std::f64::consts::TAU)
+}
+
+/// The solid lofted through its end sections along the cubic Bézier `guide` and its three mirror images in the
+/// xz and yz planes (y, x, or both negated): the kernel's loft along guides. Each end is the polygon through the
+/// four guides' end points, or the point where they all meet.
+pub fn loft_on_four_mirrored_guides(guide: &[[f64; 3]]) -> Result<Shape, Refusal> {
+    use occt_brepfill::api::LoftWithGuides;
+    // counter-clockwise seen from +z
+    let signs = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
+    let mirrored = |sx: f64, sy: f64| -> Vec<Pnt> {
+        guide.iter().map(|&[x, y, z]| Pnt::new(sx * x, sy * y, z)).collect()
+    };
+    let mut loft = LoftWithGuides::new(true);
+    for end in [0, guide.len() - 1] {
+        let corners: Vec<Pnt> = signs.iter().map(|&(sx, sy)| mirrored(sx, sy)[end]).collect();
+        if corners.iter().all(|p| p.distance(&corners[0]) < 1e-9) {
+            loft.add_vertex(&occt_brepbuilder::MakeVertex::new(&corners[0]));
+        } else {
+            loft.add_wire(&polygon_wire(&corners)?);
+        }
+    }
+    for &(sx, sy) in &signs {
+        let curve = Arc::new(Curve::Bezier(BezierCurve::new(mirrored(sx, sy))?));
+        loft.add_guide(occt_brepbuilder::MakeEdge::curve(&curve)?.edge()?.as_shape());
+    }
+    loft.build()?;
+    Ok(loft.shape()?.clone())
 }

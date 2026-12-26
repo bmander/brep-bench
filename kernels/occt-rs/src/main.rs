@@ -7,7 +7,7 @@
 use occt_bnd::{brep_bnd_lib, BndBox};
 use occt_check::Analyzer;
 use occt_geom::Surface;
-use occt_gprop::{surface_properties, volume_properties};
+use occt_gprop::{surface_properties_full, volume_properties_full};
 use occt_topo::brep::tool as bt;
 use occt_topo::top_exp::Explorer;
 use occt_topo::{Builder as TopoBuilder, Face, Shape, ShapeEnum, Shell, Solid};
@@ -19,6 +19,7 @@ use std::process::ExitCode;
 pub mod helpers;
 #[allow(dead_code)]
 pub mod sweep;
+pub mod tumble;
 
 type Build = fn() -> Result<Shape, Refusal>;
 
@@ -106,6 +107,9 @@ impl_refusal_from!(
     occt_shapeupgrade::Error,
     occt_io::IoError,
     occt_gprop::Error,
+    occt_feat::Error,
+    occt_solidsweep::SweepError,
+    occt_envelope::EnvelopeError,
 );
 
 #[allow(dead_code, unused_imports)]
@@ -185,10 +189,13 @@ fn report(case: &str, shape: &Shape, out_stl: &str, out_step: Option<&str>) -> R
         }
     }
 
-    let vp = volume_properties(shape, false, false)
-        .map_err(|e| Refusal(format!("volume_properties failed: {e}")))?;
-    let sp = surface_properties(shape, false)
-        .map_err(|e| Refusal(format!("surface_properties failed: {e}")))?;
+    // Integrated adaptively to 1e-9: the fixed-order rules of `volume_properties` and
+    // `surface_properties` have no error control (the volume of a screw-swept body came out
+    // 5.5e-5 off, above the bench's 1e-6).
+    let (vp, _) = volume_properties_full(shape, 1e-9, false)
+        .map_err(|e| Refusal(format!("volume_properties_full failed: {e}")))?;
+    let (sp, _) = surface_properties_full(shape, 1e-9, false)
+        .map_err(|e| Refusal(format!("surface_properties_full failed: {e}")))?;
     let vol = vp.mass();
     let area = sp.mass();
     let cm = vp.centre_of_mass();
@@ -209,7 +216,8 @@ fn report(case: &str, shape: &Shape, out_stl: &str, out_step: Option<&str>) -> R
     }
 
     let diag = shape_diag(shape);
-    let lin_defl = (diag * 1e-3).clamp(1e-4, 0.25);
+    // relative to the solid's size and thickness, as harness/occt.py sets its own
+    let lin_defl = (diag * 1e-3).min(vol.abs() / area * 1e-2).max(2e-7);
     let stl_bytes = occt_io::write_stl_binary(shape, lin_defl, 0.2)
         .map_err(|e| Refusal(format!("write_stl_binary failed: {e}")))?;
     std::fs::write(out_stl, stl_bytes).expect("STL write");
@@ -288,7 +296,7 @@ fn with_seconds(reply: String, clock: &Clock) -> String {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--version") {
-        println!("occt-rs 0.1.0 (0225436)");
+        println!("occt-rs 0.1.0 (10810e4)");
         return ExitCode::SUCCESS;
     }
     let (case, out_stl, out_step) = match &args[..] {

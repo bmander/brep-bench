@@ -643,6 +643,17 @@ pub fn united(pieces: &[Shape]) -> Result<Shape, Refusal> {
     if !fuse.is_done() {
         return Err("Fuse declined the tool and what its faces sweep".into());
     }
+    // A union holds each of its arguments. When the swept pieces meet tangentially, the fuse can
+    // acquire a self-intersection and lose material (OCCT 8.0.2 does the same on these pieces);
+    // a result smaller than the solid it started from is refused rather than returned.
+    let start = volume_properties(&pieces[0], false, false)?.mass().abs();
+    let got = volume_properties(fuse.shape(), false, false)?.mass();
+    if got < start * (1.0 - 1e-7) {
+        return Err(format!(
+            "Fuse lost material: the union ({got}) is smaller than the solid it started from ({start})"
+        )
+        .into());
+    }
     Ok(fuse.shape().clone())
 }
 
