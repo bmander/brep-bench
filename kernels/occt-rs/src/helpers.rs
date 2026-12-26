@@ -190,7 +190,7 @@ pub fn fillet_edges(shape: &Shape, edges: &[Edge], r: f64) -> Result<Shape, Refu
     }
     f.build();
     if !f.is_done() {
-        return Err(Refusal("MakeFillet not done".into()));
+        return Err(Refusal(format!("MakeFillet could not round the edges: {:?}", f.last_error())));
     }
     Ok(f.shape()?.clone())
 }
@@ -306,10 +306,22 @@ pub fn face_through(solid: &Shape, pt: Pnt) -> Result<Face, Refusal> {
         let mut sas = occt_shapeanalysis::shape_analysis::ShapeAnalysisSurface::new(surf);
         let uv = sas.value_of_uv(pt_local, 1e-6);
         if sas.value(uv.x(), uv.y()).distance(&pt_local) < 1e-5 {
-            let mut fc = occt_classify::brep_class::FaceClassifier::new();
-            if fc.perform(&f, &uv, 1e-5, false, 0.1).is_ok()
-                && matches!(fc.state(), occt_topo::State::In | occt_topo::State::On)
-            {
+            // where the angle wraps, the point has a copy of itself one period on
+            let turns = |periodic: bool, period: Option<f64>| match (periodic, period) {
+                (true, Some(p)) => vec![0.0, p, -p],
+                _ => vec![0.0],
+            };
+            let us = turns(sas.surface().is_u_periodic(), sas.surface().u_period().ok());
+            let vs = turns(sas.surface().is_v_periodic(), sas.surface().v_period().ok());
+            let inside = us.iter().any(|du| {
+                vs.iter().any(|dv| {
+                    let at = Pnt2d::new(uv.x() + du, uv.y() + dv);
+                    let mut fc = occt_classify::brep_class::FaceClassifier::new();
+                    fc.perform(&f, &at, 1e-5, false, 0.1).is_ok()
+                        && matches!(fc.state(), occt_topo::State::In | occt_topo::State::On)
+                })
+            });
+            if inside {
                 found.push(f);
             }
         }

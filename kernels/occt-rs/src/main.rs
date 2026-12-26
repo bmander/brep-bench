@@ -216,7 +216,8 @@ fn report(case: &str, shape: &Shape, out_stl: &str, out_step: Option<&str>) -> R
     }
 
     let diag = shape_diag(shape);
-    let lin_defl = (diag * 1e-3).clamp(1e-4, 0.25);
+    // relative to the solid's size and thickness, as harness/occt.py sets its own
+    let lin_defl = (diag * 1e-3).min(vol.abs() / area * 1e-2).max(2e-7);
     let stl_bytes = occt_io::write_stl_binary(shape, lin_defl, 0.2)
         .map_err(|e| Refusal(format!("write_stl_binary failed: {e}")))?;
     std::fs::write(out_stl, stl_bytes).expect("STL write");
@@ -295,7 +296,7 @@ fn with_seconds(reply: String, clock: &Clock) -> String {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--version") {
-        println!("occt-rs 0.1.0 (9fa147a)");
+        println!("occt-rs 0.1.0 (10810e4)");
         return ExitCode::SUCCESS;
     }
     let (case, out_stl, out_step) = match &args[..] {
