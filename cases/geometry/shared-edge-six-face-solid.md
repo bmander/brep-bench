@@ -15,7 +15,8 @@ A solid with six faces: a bottom rectangle from (-3, -2, 0) to (3, 2, 0), a top 
 whose boundary is the same rectangle with its long edges bowed outward, the cubic B-splines on
 clamped uniform knots with control points (-3, ±2, 3), (-1, ±2.6, 3), (1, ±2.6, 3), (3, ±2, 3),
 and four side faces joining corresponding bottom and top edges, the long sides ruled surfaces
-through the bowed top edges, the short sides planar trapezoids.
+through the bowed top edges, the short sides planar trapezoids. Each ruling of a long side joins
+the points of its bottom and top edges with the same x, so it lies in a plane x = constant.
 
 The twelve edges are each shared by exactly two faces as one definition: the solid is assembled
 topologically on those shared edges, with no geometric sewing step and no tolerance widening.

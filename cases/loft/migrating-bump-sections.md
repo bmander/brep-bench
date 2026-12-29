@@ -11,7 +11,8 @@ cubic B-spline on clamped uniform knots with control points (-3, 2), (-1.5, 2 + 
 (0.3, 1.2, 0.3) at z = 2 and (0, 0.3, 1.2) at z = 4: the bump, and with it the section's
 curvature concentration, migrates from the left of the top edge to the right as z rises.
 
-The loft is the smooth surface through the three section loops, capped by the section planes at
-z = 0 and z = 4. No single parameterisation of the top edge suits all three sections: a loft
-that matches sections by parameter alone shears the bump sideways, and one that refits sections
-to a common knot vector must say what it did to the section curves.
+The loft is one smooth surface over each edge of the loop, capped by the section planes at z = 0
+and z = 4. It joins the points of the three sections at equal curve parameter, the top edges all
+on the same knots and each segment uniform along its length, and through each such three points it
+runs as the one curve quadratic in z: S(u, z) = S₀(u)(z − 2)(z − 4)/8 − S₂(u)z(z − 4)/4 +
+S₄(u)z(z − 2)/8, where S₀, S₂ and S₄ are the sections at z = 0, 2 and 4.

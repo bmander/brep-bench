@@ -10,8 +10,10 @@ fn net(du: usize, uknots: Vec<f64>, poles: Vec<Vec<V>>) -> Net {
 }
 
 pub fn build() -> Result<Brep, String> {
-    // sections at z = 0, 2, 4; bump heights migrate left to right
-    let bumps = [[1.2, 0.3, 0.0], [0.3, 1.2, 0.3], [0.0, 0.3, 1.2]];
+    // control rows of the net, quadratic in z: the first and last are the sections at z = 0 and 4,
+    // the middle is 2·S₂ − (S₀ + S₄)/2, so that the surface passes through the section at z = 2,
+    // whose own bump heights are (0.3, 1.2, 0.3)
+    let bumps = [[1.2, 0.3, 0.0], [0.0, 2.1, 0.0], [0.0, 0.3, 1.2]];
     let zs = [0.0, 2.0, 4.0];
     // bottom: (-3,0) to (3,0); right side up; top spline right to left; left side down
     let bottom = net(1, vec![0.0, 0.0, 1.0, 1.0],
