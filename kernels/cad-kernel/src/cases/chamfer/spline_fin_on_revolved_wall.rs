@@ -11,9 +11,10 @@ use cad_kernel::nurbs::interpolate;
 use cad_kernel::topo::Brep;
 use std::sync::Arc;
 
-fn spline(pts: Vec<V>) -> Result<ProfileEdge, String> {
-    let t: Vec<f64> = (0..pts.len()).map(|i| i as f64).collect();
-    let curve = interpolate(&pts, &t, 3).ok_or("the spline was not interpolated")?;
+/// The cubic spline through `pts` at the increasing parameters `t`. `interpolate` averages its
+/// knots, so five points at 0 to 4 have their one inner knot at 2, and four points have none.
+fn spline(pts: Vec<V>, t: &[f64]) -> Result<ProfileEdge, String> {
+    let curve = interpolate(&pts, t, 3).ok_or("the spline was not interpolated")?;
     Ok(ProfileEdge::Spline(Arc::new(curve)))
 }
 
@@ -29,7 +30,7 @@ pub fn build() -> Result<Brep, String> {
                 [3.4, 0.0, 2.0],
                 [3.35, 0.0, 3.0],
                 [3.0, 0.0, 4.0],
-            ])?,
+            ], &[0.0, 1.0, 2.0, 3.0, 4.0])?, // by z
             ProfileEdge::Line { a: [3.0, 0.0, 4.0], b: [2.0, 0.0, 4.0] },
             ProfileEdge::Line { a: [2.0, 0.0, 4.0], b: [2.0, 0.0, 0.0] },
         ]],
@@ -41,9 +42,11 @@ pub fn build() -> Result<Brep, String> {
         origin: [0.0, 0.0, 0.0],
         normal: [0.0, 0.0, 1.0],
         loops: vec![vec![
-            spline(vec![[2.5, -0.3, 0.0], [3.5, -0.45, 0.0], [4.5, -0.45, 0.0], [5.0, -0.3, 0.0]])?,
+            spline(vec![[2.5, -0.3, 0.0], [3.5, -0.45, 0.0], [4.5, -0.45, 0.0], [5.0, -0.3, 0.0]],
+                   &[2.5, 3.5, 4.5, 5.0])?, // by x
             ProfileEdge::Line { a: [5.0, -0.3, 0.0], b: [5.0, 0.3, 0.0] },
-            spline(vec![[5.0, 0.3, 0.0], [4.5, 0.45, 0.0], [3.5, 0.45, 0.0], [2.5, 0.3, 0.0]])?,
+            spline(vec![[5.0, 0.3, 0.0], [4.5, 0.45, 0.0], [3.5, 0.45, 0.0], [2.5, 0.3, 0.0]],
+                   &[-5.0, -4.5, -3.5, -2.5])?, // by −x, as this side runs back
             ProfileEdge::Line { a: [2.5, 0.3, 0.0], b: [2.5, -0.3, 0.0] },
         ]],
         names: vec![],

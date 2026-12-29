@@ -13,7 +13,7 @@ from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.GeomAPI import GeomAPI_Interpolate
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
-from OCP.collections import HArray1_gp_Pnt
+from OCP.collections import HArray1_double, HArray1_gp_Pnt
 from OCP.TopAbs import TopAbs_EDGE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
@@ -23,11 +23,18 @@ from bench import Refused
 RADIUS = 0.05
 
 
-def spline_edge(points):
+def spline_edge(points, parameters, start, end):
+    """The cubic spline through `points` at the increasing `parameters`, its derivatives at its ends
+    `start` and `end`. GeomAPI_Interpolate puts a knot at every point and would choose its own end
+    derivatives; given the described curve's, the spline through the points is that curve."""
     array = HArray1_gp_Pnt(1, len(points))
     for i, (x, y, z) in enumerate(points, 1):
         array.SetValue(i, gp_Pnt(x, y, z))
-    interp = GeomAPI_Interpolate(array, False, 1e-10)
+    at = HArray1_double(1, len(parameters))
+    for i, t in enumerate(parameters, 1):
+        at.SetValue(i, t)
+    interp = GeomAPI_Interpolate(array, at, False, 1e-10)
+    interp.Load(gp_Vec(*start), gp_Vec(*end), False)
     interp.Perform()
     if not interp.IsDone():
         raise Refused("the spline through the given points was not interpolated")
@@ -45,19 +52,27 @@ def face_of(edges):
     return BRepBuilderAPI_MakeFace(wire.Wire(), True).Face()
 
 
+def fin_side(sign):
+    """One side of the fin at z = 1, by x: its slope dy/dx is 0.125 at x = 2.5 and -0.4375 at 5."""
+    points = [(2.5, sign * 0.3, 1), (3.5, sign * 0.45, 1), (4.5, sign * 0.45, 1), (5, sign * 0.3, 1)]
+    return spline_edge(points, [2.5, 3.5, 4.5, 5], (1, sign * 0.125, 0), (1, sign * -0.4375, 0))
+
+
 def build():
     annulus_face = face_of([
         line_edge((2, 0, 0), (3, 0, 0)),
-        spline_edge([(3, 0, 0), (3.35, 0, 1), (3.4, 0, 2), (3.35, 0, 3), (3, 0, 4)]),
+        # by z: the radius is 3.4 - 0.05|z - 2|^3, so its slope is 0.6 at z = 0 and -0.6 at z = 4
+        spline_edge([(3, 0, 0), (3.35, 0, 1), (3.4, 0, 2), (3.35, 0, 3), (3, 0, 4)],
+                    [0, 1, 2, 3, 4], (0.6, 0, 1), (-0.6, 0, 1)),
         line_edge((3, 0, 4), (2, 0, 4)),
         line_edge((2, 0, 4), (2, 0, 0)),
     ])
     annulus = BRepPrimAPI_MakeRevol(
         annulus_face, gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))).Shape()
     fin_face = face_of([
-        spline_edge([(2.5, -0.3, 1), (3.5, -0.45, 1), (4.5, -0.45, 1), (5, -0.3, 1)]),
+        fin_side(-1),
         line_edge((5, -0.3, 1), (5, 0.3, 1)),
-        spline_edge([(5, 0.3, 1), (4.5, 0.45, 1), (3.5, 0.45, 1), (2.5, 0.3, 1)]),
+        fin_side(1),
         line_edge((2.5, 0.3, 1), (2.5, -0.3, 1)),
     ])
     fin = BRepPrimAPI_MakePrism(fin_face, gp_Vec(0, 0, 2)).Shape()
@@ -82,6 +97,7 @@ def build():
         explorer.Next()
     if roots != 2:
         raise Refused(f"found {roots} root edges, not the two where the fin meets the wall")
+    chamfer.Build()
     if not chamfer.IsDone():
         raise Refused("the root chamfer was not built")
     return chamfer.Shape()
