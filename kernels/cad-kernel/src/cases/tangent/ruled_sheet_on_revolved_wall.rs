@@ -1,8 +1,9 @@
 //! A ruled sheet tangent to a revolved wall along its generatrix: the spline-generatrix annulus
 //! united with a fin swept along y whose left face is the generatrix swept along y, tangent to
-//! the wall along the generatrix curve in the plane y = 0.
+//! the wall along the generatrix curve in the plane y = 0, and with the fin's root, a block that
+//! joins it to the annulus.
 use cad_kernel::boolean::{combined, Op};
-use cad_kernel::build::{prism, revolve, Profile, ProfileEdge};
+use cad_kernel::build::{block, prism, revolve, Profile, ProfileEdge};
 use cad_kernel::nurbs::BSpline;
 use cad_kernel::topo::Brep;
 use std::sync::Arc;
@@ -50,5 +51,7 @@ pub fn build() -> Result<Brep, String> {
         names: vec![],
     };
     let fin = prism(&fin_profile, 0.0, 2.0)?;
-    Ok(combined(&annulus, &fin, Op::Union, 1e-7)?)
+    let root = block([2.5, -1.0, 0.0], [5.0, 0.0, 4.0])?;
+    let rooted = combined(&fin, &root, Op::Union, 1e-7)?;
+    Ok(combined(&annulus, &rooted, Op::Union, 1e-7)?)
 }
