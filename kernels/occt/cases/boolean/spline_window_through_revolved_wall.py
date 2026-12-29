@@ -1,7 +1,7 @@
 """A spline window cut through a revolved wall. An annulus about z, inner radius 2, outer wall a
 surface of revolution with spline generatrix through (3, 0), (3.35, 1), (3.4, 2), (3.35, 3),
 (3, 4) in (radius, z). Cut a window through the wall on the +x side: a spline-loop prism swept
-along x from 2 to 5, loop sides through (y, z) (-0.6, 1.2), (-0.2, 1.0), (0.2, 1.0), (0.6, 1.2)
+along x from 1 to 5, loop sides through (y, z) (-0.6, 1.2), (-0.2, 1.0), (0.2, 1.0), (0.6, 1.2)
 and (0.6, 2.8), (0.2, 3.0), (-0.2, 3.0), (-0.6, 2.8), breaking into the bore."""
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
@@ -50,12 +50,12 @@ def build():
     annulus = BRepPrimAPI_MakeRevol(
         annulus_face, gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))).Shape()
     window_face = face_of([
-        spline_edge([(2, -0.6, 1.2), (2, -0.2, 1.0), (2, 0.2, 1.0), (2, 0.6, 1.2)]),
-        line_edge((2, 0.6, 1.2), (2, 0.6, 2.8)),
-        spline_edge([(2, 0.6, 2.8), (2, 0.2, 3.0), (2, -0.2, 3.0), (2, -0.6, 2.8)]),
-        line_edge((2, -0.6, 2.8), (2, -0.6, 1.2)),
+        spline_edge([(1, -0.6, 1.2), (1, -0.2, 1.0), (1, 0.2, 1.0), (1, 0.6, 1.2)]),
+        line_edge((1, 0.6, 1.2), (1, 0.6, 2.8)),
+        spline_edge([(1, 0.6, 2.8), (1, 0.2, 3.0), (1, -0.2, 3.0), (1, -0.6, 2.8)]),
+        line_edge((1, -0.6, 2.8), (1, -0.6, 1.2)),
     ])
-    window = BRepPrimAPI_MakePrism(window_face, gp_Vec(3, 0, 0)).Shape()
+    window = BRepPrimAPI_MakePrism(window_face, gp_Vec(4, 0, 0)).Shape()
     cut = BRepAlgoAPI_Cut(annulus, window)
     if not cut.IsDone():
         raise Refused("the window was not cut")

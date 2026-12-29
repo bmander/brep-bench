@@ -12,8 +12,8 @@ exact = "no closed form: cad-kernel and OCCT agree to 8e-15; the mean of their v
 +++
 
 A loop in the plane: two spline sides, the lower through (0, 0), (3, -0.4), (6, -0.4) and (9, 0),
-the upper through (9, 2), (6, 2.4), (3, 2.4) and (0, 2), each the cubic spline through its four
-points parameterized by x. The loop is closed at each end by a composite cubic curve of two segments meeting at an
+the upper through (9, 2), (6, 2.4), (3, 2.4) and (0, 2), each the one cubic
+polynomial in x through its four points, with no inner knot. The loop is closed at each end by a composite cubic curve of two segments meeting at an
 apex, (-1, 1) at the left and (10, 1) at the right, tangent to the spline side it leaves, tangent
 to the spline side it joins, and tangent-continuous at its apex, where its tangent is vertical.
 Each closure segment is a cubic Bézier curve: from its junction, its first control point 1 unit

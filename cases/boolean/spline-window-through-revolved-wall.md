@@ -10,7 +10,7 @@ with control points (3, 0), (3.35, 1), (3.4, 2), (3.35, 3) and (3, 4) in (radius
 uniform knots, flat top and bottom at z = 4 and z = 0.
 
 Cut a window through the wall on the +x side, where the wall's seam lies: the solid swept along
-x from x = 2 to x = 5 by the loop in the plane x = 2 whose sides are cubic
+x from x = 1, inside the bore, to x = 5 by the loop in the plane x = 1 whose sides are cubic
 B-splines on clamped uniform knots, control points (y, z) = (-0.6, 1.2), (-0.2, 1.0), (0.2, 1.0),
 (0.6, 1.2) below and (0.6, 2.8), (0.2, 3.0), (-0.2, 3.0), (-0.6, 2.8) above, closed by straight ends. Subtract
 it from the annulus.

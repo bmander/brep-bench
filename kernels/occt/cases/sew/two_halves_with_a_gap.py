@@ -1,17 +1,20 @@
 """Two halves of a block, sewn across a gap. The halves x <= 5 - gap/2 and x >= 5 + gap/2 of the
-10-cube, to be sewn into one solid: within tolerance the block, beyond it a refusal naming the
-gap."""
+10-cube, to be sewn into one solid at a sewing tolerance of 1e-6: the block, or a refusal naming
+the gap."""
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.TopAbs import TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
+from OCP.collections import List_TopoDS_Shape
 
 from bench import Refused
 from params import param
 
+SEWING_TOLERANCE = 1e-6
+
 
 def build():
-    gap = param("gap", 0.001)
+    gap = param("gap", 5e-7)
     left = BRepPrimAPI_MakeBox(5 - gap / 2, 10, 10).Shape()
     right = BRepPrimAPI_MakeBox(5 - gap / 2, 10, 10).Shape()
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
@@ -19,9 +22,14 @@ def build():
     trsf = gp_Trsf()
     trsf.SetTranslation(gp_Vec(5 + gap / 2, 0, 0))
     right = BRepBuilderAPI_Transform(right, trsf).Shape()
-    if gap > 1e-6:
-        raise Refused(f"the halves are {gap} apart, beyond the sewing tolerance of 1e-6")
-    fuse = BRepAlgoAPI_Fuse(left, right)
+    arguments, tools = List_TopoDS_Shape(), List_TopoDS_Shape()
+    arguments.Append(left)
+    tools.Append(right)
+    fuse = BRepAlgoAPI_Fuse()
+    fuse.SetArguments(arguments)
+    fuse.SetTools(tools)
+    fuse.SetFuzzyValue(SEWING_TOLERANCE)
+    fuse.Build()
     if not fuse.IsDone():
         raise Refused(f"the halves are {gap} apart and did not sew")
     shape = fuse.Shape()
@@ -31,6 +39,6 @@ def build():
         solids += 1
         explorer.Next()
     if solids != 1:
-        raise Refused(f"the halves are {gap} apart, beyond the sewing tolerance: "
+        raise Refused(f"the halves are {gap} apart and did not sew: "
                       f"{solids} solids, not one")
     return shape

@@ -35,16 +35,16 @@ pub fn build() -> Result<Brep, String> {
     let annulus = revolve(&annulus_profile, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0],
                           std::f64::consts::TAU)?;
     let window_profile = Profile {
-        origin: [2.0, 0.0, 0.0],
+        origin: [1.0, 0.0, 0.0],
         normal: [1.0, 0.0, 0.0],
         loops: vec![vec![
-            spline(vec![[2.0, -0.6, 1.2], [2.0, -0.2, 1.0], [2.0, 0.2, 1.0], [2.0, 0.6, 1.2 ]])?,
-            ProfileEdge::Line { a: [2.0, 0.6, 1.2], b: [2.0, 0.6, 2.8] },
-            spline(vec![[2.0, 0.6, 2.8], [2.0, 0.2, 3.0], [2.0, -0.2, 3.0], [2.0, -0.6, 2.8 ]])?,
-            ProfileEdge::Line { a: [2.0, -0.6, 2.8], b: [2.0, -0.6, 1.2] },
+            spline(vec![[1.0, -0.6, 1.2], [1.0, -0.2, 1.0], [1.0, 0.2, 1.0], [1.0, 0.6, 1.2 ]])?,
+            ProfileEdge::Line { a: [1.0, 0.6, 1.2], b: [1.0, 0.6, 2.8] },
+            spline(vec![[1.0, 0.6, 2.8], [1.0, 0.2, 3.0], [1.0, -0.2, 3.0], [1.0, -0.6, 2.8 ]])?,
+            ProfileEdge::Line { a: [1.0, -0.6, 2.8], b: [1.0, -0.6, 1.2] },
         ]],
         names: vec![],
     };
-    let window = prism(&window_profile, 0.0, 3.0)?;
+    let window = prism(&window_profile, 0.0, 4.0)?;
     Ok(combined(&annulus, &window, Op::Cut, 1e-7)?)
 }
