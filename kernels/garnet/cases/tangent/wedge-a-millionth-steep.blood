@@ -1,0 +1,13 @@
+// src/bench/bench_convex.blood#L97-L99
+priv fn hull_case(id:str, params:str) -> ConvexBody fails { RectError } {
+    let points:Vec<XYZ> = []
+    match id {
+// src/bench/bench_convex.blood#L143-L146
+        "tangent/wedge-a-millionth-steep" => {
+            let stock = bench_brick(bench_xyz(-5.0,-5.0,-10.0),bench_xyz(5.0,5.0,0.0))?
+            convex_hull(stock.points())?.clip(bench_xyz(0.0,1.0e-6,-1.0),0.0)?
+        }
+// src/bench/bench_convex.blood#L168-L170
+        _ => fail .Unsupported
+    }
+}

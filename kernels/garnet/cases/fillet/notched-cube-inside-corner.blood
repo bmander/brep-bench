@@ -1,0 +1,13 @@
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L54-L56
+        // workaround fillet/notched-cube-inside-corner: internal spherical octant and three cylindrical strips
+        "fillet/notched-cube-inside-corner" =>
+            garnet.revolution.notch_step(axis,rs_vec(fb_ones(20.0)),rs_vec(fb_ones(10.0)),3.0) ?? fail .Failed
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

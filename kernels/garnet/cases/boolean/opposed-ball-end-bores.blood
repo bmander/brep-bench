@@ -1,0 +1,9 @@
+// src/dispatch/dispatch_crossing.blood#L54-L61
+pub fn crossing_bench(id:str,params:str) -> Option<str> {
+    if id=="boolean/opposed-ball-end-bores" {
+        let bores:Option<str>=try xa_bores(params)
+        return bores
+    }
+    let step:Option<str>=try x_bench_step(id)
+    step
+}

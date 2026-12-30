@@ -1,0 +1,9 @@
+// src/revolution/ctc/ctc_plate.blood#L185-L186
+pub fn nist_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/ctc/ctc_plate.blood#L188-L188
+        "integration/nist-ctc-04" => nist_fixture()?,
+// src/revolution/ctc/ctc_plate.blood#L191-L193
+        _ => fail Error{reason:"unsupported reference model"}
+    }
+}

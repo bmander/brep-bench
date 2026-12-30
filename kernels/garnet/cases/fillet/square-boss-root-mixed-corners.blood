@@ -1,0 +1,17 @@
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L39-L45
+        // workaround fillet/square-boss-root-mixed-corners: preserve the round on the upright
+        "fillet/square-boss-root-mixed-corners" => {
+            let p=pr_body(f,10.0,[pr_xy(-8.0,-8.0),pr_xy(8.0,-8.0),pr_xy(8.0,8.0),pr_xy(-8.0,8.0)],[3.0,3.0,3.0,3.0])?
+            let local=Placement {origin:pr_xy(20.0,15.0),..f}
+            garnet.revolution.db_shell(20.0,15.0,5.0,p.path,5.0,15.0,0.0,2.0,false,true,false,
+                                      .Some(blend_frame(local)),0.0) ?? fail .Failed
+        }
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

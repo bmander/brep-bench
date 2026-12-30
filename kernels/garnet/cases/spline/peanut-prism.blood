@@ -1,0 +1,50 @@
+// src/revolution/bench/bench_periodic.blood#L14-L22
+priv fn peanut_prism(h:f64) -> str fails {Error} {
+    let shape:Vec<V>=[V{x:14.0},V{x:12.0,y:8.0},V{x:4.0,y:6.0},V{y:-2.625},V{x:-4.0,y:6.0},V{x:-12.0,y:8.0},
+        V{x:-14.0},V{x:-12.0,y:-8.0},V{x:-4.0,y:-6.0},V{y:2.625},V{x:4.0,y:-6.0},V{x:12.0,y:-8.0}]
+    for i in 0..3 {shape.push(shape[i])}
+    let knots=Basis{degree:3,mult:"(1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1)",
+        knots:"(-3.,-2.,-1.,0.,1.,2.,3.,4.,5.,6.,7.,8.,9.,10.,11.,12.,13.,14.,15.)",closed:true}
+    let start=mul(addv(addv(shape[0],shape[2]),mul(shape[1],4.0)),1.0/6.0)
+    smooth_extrusion(shape,knots,start,h)?
+}
+// src/revolution/bench/bench_periodic.blood#L24-L53
+priv fn smooth_extrusion(base:[V],basis:Basis,start:V,h:f64) -> str fails {Error} {
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let top:Vec<V>=[]
+    let grid:Vec<V>=[]
+    for p in base {
+        top.push(addv(p,V{z:h}))
+        grid.push(p)
+        grid.push(addv(p,V{z:h}))
+    }
+    let surf=polynomial_patch(mut w,grid,2,basis,bezier_basis(2))
+    let a=start
+    let b=addv(start,V{z:h})
+    let lo=w.vertex(a)
+    let hi=w.vertex(b)
+    let bot_curve=polynomial_curve(mut w,base,basis)
+    let top_curve=polynomial_curve(mut w,top,basis)
+    let bottom=w.edge(lo,lo,bot_curve)
+    let roof=w.edge(hi,hi,top_curve)
+    let seam=segment(mut w,a,b,lo,hi)?
+    let rim:Vec<u64>=[]
+    w.use_edge(mut rim,bottom,true)
+    w.use_edge(mut rim,seam,true)
+    w.use_edge(mut rim,roof,false)
+    w.use_edge(mut rim,seam,false)
+    faces.push(w.face(rim,surf,true))
+    planar_cap(mut w,mut faces,bottom,0.0,false)
+    planar_cap(mut w,mut faces,roof,h,true)
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_periodic.blood#L160-L161
+pub fn closed_net_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_periodic.blood#L163-L163
+        "spline/peanut-prism" => peanut_prism(10.0)?
+// src/revolution/bench/bench_periodic.blood#L167-L169
+        _ => fail Error{reason:"unknown cyclic loft"}
+    }
+}

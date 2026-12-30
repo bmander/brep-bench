@@ -1,0 +1,10 @@
+// src/revolution/bench/bench_slide.blood#L3-L4
+pub fn slide_case(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_slide.blood#L6-L7
+        // workaround swept/helicon-face-gear-hobbed-by-its-worm: solve the screw envelope in polar sections
+        "swept/helicon-face-gear-hobbed-by-its-worm" => hel_wheel()?
+// src/revolution/bench/bench_slide.blood#L48-L50
+        _ => fail Error{reason:"unsupported slide"}
+    }
+}

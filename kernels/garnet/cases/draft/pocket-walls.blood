@@ -1,0 +1,57 @@
+// src/dispatch/dispatch_manifold.blood#L3-L6
+priv fn ch_placed_wall(f:Placement,s:garnet.revolution.StraightWall,t:Option<garnet.revolution.StraightWall>)
+    -> str fails {RectError} {
+    garnet.revolution.wall_solid(rs_vec(f.origin),rs_vec(f.z),rs_vec(f.x),s,t) ?? fail .Failed
+}
+// src/dispatch/dispatch_manifold.blood#L8-L11
+priv fn ch_taper_rect(size:XYZ,delta:XYZ,z:f64,h:f64) -> garnet.revolution.StraightWall {
+    let a=rx_add(size,delta)
+    .{low:ch_rectangle(-size.x,-size.y,size.x,size.y),high:ch_rectangle(-a.x,-a.y,a.x,a.y),z0:z,z1:z+h}
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L184-L191
+        // workaround draft/pocket-walls: taper the four pocket walls in their supporting planes
+        "draft/pocket-walls" => {
+            f.origin=pr_xy(20.0,15.0)
+            let base=ch_straight(ch_rectangle(-20.0,-15.0,20.0,15.0),0.0,15.0)
+            let d=10.0*slope_bench(5.0)
+            let pocket=ch_taper_rect(pr_xy(12.0,7.0),pr_xy(d,d),5.0,10.0)
+            ch_placed_wall(f,base,.Some(move pocket))?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}
+// src/dispatch/dispatch_polyhedra.blood#L3-L5
+priv fn pc_from_hull(move s:ConvexBody) -> PolySolid {
+    PolySolid {vertices:move s.vertices,facets:move s.facets}
+}
+// src/dispatch/dispatch_polyhedra.blood#L7-L9
+priv fn pc_box(lo:XYZ,hi:XYZ) -> PolySolid fails {RectError} {
+    poly_from_rect(bench_brick(lo,hi)?)?
+}
+// src/dispatch/dispatch_polyhedra.blood#L27-L36
+priv fn pc_draft(x0:f64,y0:f64,x1:f64,y1:f64,z0:f64,z1:f64,angle:f64) -> PolySolid fails {RectError} {
+    let k=slope_bench(angle)
+    let d=std.num.min(0.5*std.num.min(x1-x0,y1-y0),k*(z1-z0))
+    let z=if k>0.0 {std.num.min(z1,z0+d/k)} else {z1}
+    let points:Vec<XYZ>=[]
+    section_rect(mut points,x0,y0,x1,y1,z0)
+    section_rect(mut points,x0+d,y0+d,x1-d,y1-d,z)
+    let s=convex_hull(points)?
+    pc_from_hull(move s)
+}
+// src/dispatch/dispatch_polyhedra.blood#L67-L68
+priv fn pc_case(id:str) -> PolySolid fails {RectError} {
+    match id {
+// src/dispatch/dispatch_polyhedra.blood#L124-L126
+        // workaround draft/pocket-walls: subtract a drafted tool
+        "draft/pocket-walls" => pp_boolean(pc_box(rx_zero(),bench_xyz(40.0,30.0,15.0))?,
+                              pc_draft(8.0,8.0,32.0,22.0,5.0,15.0,-5.0)?,"difference")?
+// src/dispatch/dispatch_polyhedra.blood#L135-L137
+        _ => fail .Unsupported
+    }
+}

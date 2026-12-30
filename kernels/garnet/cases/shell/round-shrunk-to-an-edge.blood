@@ -1,0 +1,18 @@
+// src/dispatch/dispatch_manifold.blood#L55-L60
+priv fn ch_tray_case(length:f64,width:f64,h:f64,r:f64,d:f64) -> str fails {RectError} {
+    let p=ch_nodes(ch_rectangle(0.0,0.0,length,width))?
+    let sizes=Vec.filled<f64>(4,r)
+    let s=ChTray {f:rb_origin_frame(),h,outer:ch_parallel(p,sizes,0.0)?,inner:ch_parallel(p,sizes,-d)?,lo:d,hi:h}
+    ch_tray_step(s)?
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L180-L181
+        // case shell/round-shrunk-to-an-edge
+        "shell/round-shrunk-to-an-edge" => ch_tray_case(20.0,14.0,10.0,2.0,2.0)?
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

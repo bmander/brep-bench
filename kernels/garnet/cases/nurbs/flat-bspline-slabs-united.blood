@@ -1,0 +1,53 @@
+// src/revolution/bench/bench_fold.blood#L123-L130
+priv fn planar_net(mut w:Writer,x:[f64],y:[f64],height:f64) -> u64 fails {Error} {
+    let cp:Vec<V>=[]
+    for i in 0..x.len() {for j in 0..y.len() {
+        if i>0 && x[i]<=x[i-1] || j>0 && y[j]<=y[j-1] {fail Error{reason:"nonmonotone slab"}}
+        cp.push(V{x:x[i],y:y[j],z:height})
+    }}
+    polynomial_patch(mut w,cp,y.len(),bezier_basis(x.len()),bezier_basis(y.len()))
+}
+// src/revolution/bench/bench_fold.blood#L134-L166
+priv fn slab_union() -> str fails {Error} {
+    let w=raised(false)
+    let shell=PatchShell{}
+    let low=planar_net(mut w,[0.0,2.0,7.0,10.0],[0.0,4.0,5.0,10.0],4.0)?
+    let high=planar_net(mut w,[5.0,12.0,15.0],[3.0,4.0,13.0],4.0)?
+    let a:[V;4]=[V{},V{x:10.0},V{x:10.0,y:10.0},V{y:10.0}]
+    let b:[V;4]=[V{x:5.0,y:3.0,z:7.0},V{x:15.0,y:3.0,z:7.0},V{x:15.0,y:13.0,z:7.0},V{x:5.0,y:13.0,z:7.0}]
+    let p=V{x:10.0,y:3.0,z:4.0}
+    let q=V{x:5.0,y:10.0,z:4.0}
+    let u:Vec<V>=[]
+    let v:Vec<V>=[]
+    let z=V{z:1.0}
+    for i in 0..4 {u.push(V{z:4.0,..a[i]});v.push(V{z:4.0,..b[i]})}
+    flat_face(mut shell,mut w,a,V{z:-1.0})?
+    flat_face(mut shell,mut w,b,z)?
+    patch_face(mut shell,mut w,[u[0],u[1],p,v[0],q,u[3]],z,low,true)?
+    patch_face(mut shell,mut w,[p,v[1],v[2],v[3],q,u[2]],V{z:-1.0},high,false)?
+    for i in 0..4 {
+        let j=(i+1)%4
+        let normal=cross(vminus(a[j],a[i]),z)
+        let first:Vec<V>=[a[i],a[j],u[j]]
+        if i==1 {first.push(p)}
+        if i==2 {first.push(q)}
+        first.push(u[i])
+        flat_face(mut shell,mut w,first,normal)?
+        let second:Vec<V>=[b[i],b[j],v[j]]
+        if i==0 {second.push(p)}
+        if i==3 {second.push(q)}
+        second.push(v[i])
+        flat_face(mut shell,mut w,second,normal)?
+    }
+    seal_shell(move w,shell)?
+}
+// src/revolution/bench/bench_fold.blood#L190-L191
+pub fn folded_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_fold.blood#L198-L199
+        // workaround nurbs/flat-bspline-slabs-united: verify planar supports and clip coincident spline faces
+        "nurbs/flat-bspline-slabs-united" => slab_union()?
+// src/revolution/bench/bench_fold.blood#L202-L204
+        _=>fail Error{reason:"unknown spline section"}
+    }
+}

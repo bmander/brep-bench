@@ -1,0 +1,25 @@
+// src/bench/bench_convex.blood#L48-L51
+priv fn solid_block(x:f64,y:f64,z:f64) -> ConvexBody fails { RectError } {
+    let box = rect_box(bench_frame(),bench_xyz(x,y,z))?
+    convex_hull(box.points())?
+}
+// src/bench/bench_convex.blood#L53-L57
+priv fn axis_vector(i:u64, d:f64) -> XYZ {
+    if i == 0 { return bench_xyz(d,0.0,0.0) }
+    if i == 1 { return bench_xyz(0.0,d,0.0) }
+    bench_xyz(0.0,0.0,d)
+}
+// src/bench/bench_convex.blood#L97-L99
+priv fn hull_case(id:str, params:str) -> ConvexBody fails { RectError } {
+    let points:Vec<XYZ> = []
+    match id {
+// src/bench/bench_convex.blood#L147-L151
+        "chamfer/block-ridge" => {
+            let part = solid_block(10.0,4.0,6.0)?
+            part = part.chamfer(axis_vector(1,-1.0),axis_vector(2,1.0),2.0)?
+            part.chamfer(axis_vector(1,1.0),axis_vector(2,1.0),2.0)?
+        }
+// src/bench/bench_convex.blood#L168-L170
+        _ => fail .Unsupported
+    }
+}

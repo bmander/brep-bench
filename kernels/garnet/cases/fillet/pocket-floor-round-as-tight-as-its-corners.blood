@@ -1,0 +1,15 @@
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L79-L83
+        // workaround fillet/pocket-floor-round-as-tight-as-its-corners: zero major radius produces a sphere
+        "fillet/pocket-floor-round-as-tight-as-its-corners" => {
+            let p=pr_body(f,10.0,[pr_xy(-25.0,-15.0),pr_xy(25.0,-15.0),pr_xy(25.0,15.0),pr_xy(-25.0,15.0)],[4.0,4.0,4.0,4.0])?
+            garnet.revolution.drafted_step(40.0,30.0,16.0,p.path,6.0,16.0,0.0,4.0,true,false,false) ?? fail .Failed
+        }
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

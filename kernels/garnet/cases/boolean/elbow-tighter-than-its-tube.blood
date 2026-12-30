@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L132-L132
+        "boolean/elbow-tighter-than-its-tube" => tight_elbow(18.0,20.0,40.0,AxisMap{o:V{},x:V{z:1.0},y:V{x:1.0},z:V{y:1.0}})?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

@@ -1,0 +1,214 @@
+namespace garnet.vessel
+
+// Rigid motion around a moving pivot with a cubic centre path. Angles
+// are world-axis roll, pitch and yaw totals in radians, applied in order.
+@derive(Copy)
+pub struct Tumble {
+    pub pivot:garnet.field.V, pub a:garnet.field.V, pub b:garnet.field.V,
+    pub c:garnet.field.V, pub d:garnet.field.V, pub turn:garnet.field.V
+}
+priv fn local(p:garnet.field.V) -> V {.{x:p.x,y:p.y,z:p.z}}
+@derive(Copy)
+priv struct Pose {priv o:V,priv x:V,priv y:V,priv z:V}
+priv fn pose(m:Tumble,t:f64) -> Pose {
+    let h=1.0-t
+    let o=add(add(scale(local(m.a),h*h*h),scale(local(m.b),3.0*h*h*t)),
+              add(scale(local(m.c),3.0*h*t*t),scale(local(m.d),t*t*t)))
+    let u=scale(local(m.turn),t)
+    let sx=std.f64.sin(u.x)
+    let cx=std.f64.cos(u.x)
+    let sy=std.f64.sin(u.y)
+    let cy=std.f64.cos(u.y)
+    let sz=std.f64.sin(u.z)
+    let cz=std.f64.cos(u.z)
+    let x=V{x:cz*cy,y:sz*cy,z:-sy}
+    let y=V{x:cz*sy*sx-sz*cx,y:sz*sy*sx+cz*cx,z:cy*sx}
+    .{o,x,y,z:cross(x,y)}
+}
+priv fn forward(p:Pose,v:V) -> V {
+    add(add(p.o,scale(p.x,v.x)),add(scale(p.y,v.y),scale(p.z,v.z)))
+}
+priv fn inv(p:Pose,v:V) -> V {.{x:dot(v,p.x),y:dot(v,p.y),z:dot(v,p.z)}}
+priv fn inverse_grid(g:Raster,out:Raster,p:Pose,pivot:V) -> Pose {
+    let o=scale(add(sub(pivot,g.o),inv(p,sub(out.o,p.o))),1.0/g.h)
+    let h=out.h/g.h
+    .{o,x:inv(p,V{x:h}),y:inv(p,V{y:h}),z:inv(p,V{z:h})}
+}
+
+@derive(Copy)
+priv struct Slab {priv lo:f64,priv hi:f64}
+priv fn span(s:Slab,q:f64,d:f64,max:f64) -> Slab {
+    if std.f64.abs(d)<1e-12 {
+        if q<0.0 || q>max {return .{lo:1.0,hi:0.0}}
+        return s
+    }
+    let a= -q/d
+    let b=(max-q)/d
+    .{lo:std.num.max(s.lo,std.num.min(a,b)),hi:std.num.min(s.hi,std.num.max(a,b))}
+}
+priv fn tri_value(g:Raster,p:V) -> f64 {
+    if p.x<0.0 || p.y<0.0 || p.z<0.0 ||
+       p.x>=(g.nx-1).to_f64() || p.y>=(g.ny-1).to_f64() || p.z>=(g.nz-1).to_f64() {return 6.0}
+    let i=p.x.to_u64()
+    let j=p.y.to_u64()
+    let k=p.z.to_u64()
+    let x=p.x-i.to_f64()
+    let y=p.y-j.to_f64()
+    let z=p.z-k.to_f64()
+    let a=i+g.nx*(j+g.ny*k)
+    let b=a+g.nx
+    let c=a+g.nx*g.ny
+    let d=c+g.nx
+    let u=1.0-x
+    let v=1.0-y
+    let l=(u*g.values[a]+x*g.values[a+1])*v+(u*g.values[b]+x*g.values[b+1])*y
+    let r=(u*g.values[c]+x*g.values[c+1])*v+(u*g.values[d]+x*g.values[d+1])*y
+    l+(r-l)*z
+}
+
+// Continuous quadratic minimum on a short subinterval of the inverse
+// trajectory. Endpoints are included even when the extremum lies outside.
+priv fn minimum(a:f64,b:f64,c:f64) -> f64 {
+    let base=std.num.min(b,std.num.min(a,c))
+    let d=a+c-2.0*b
+    let v=c-a
+    if d<=0.0 || std.f64.abs(v)>=2.0*d {return base}
+    std.num.min(base,b-v*v/(8.0*d))
+}
+priv fn sweep_segment(g:Raster,mut out:Raster,a:Pose,b:Pose) {
+    let mid=Pose{o:scale(add(a.o,b.o),0.5),x:scale(add(a.x,b.x),0.5),
+                 y:scale(add(a.y,b.y),0.5),z:scale(add(a.z,b.z),0.5)}
+    let ds=scale(sub(b.x,a.x),0.5)
+    for z in 0..out.nz {
+        let u=add(mid.o,scale(mid.z,z.to_f64()))
+        let w=add(a.o,scale(a.z,z.to_f64()))
+        for y in 0..out.ny {
+            let p=add(u,scale(mid.y,y.to_f64()))
+            let s=Slab{lo:0.0,hi:(out.nx-1).to_f64()}
+            s=span(s,p.x,mid.x.x,(g.nx-1).to_f64())
+            s=span(s,p.y,mid.x.y,(g.ny-1).to_f64())
+            s=span(s,p.z,mid.x.z,(g.nz-1).to_f64())
+            if s.hi<s.lo {continue}
+            let d=sub(p,add(w,scale(a.y,y.to_f64())))
+            let base=(z*out.ny+y)*out.nx
+            let lo=std.f64.ceil(s.lo).to_u64()
+            let hi=s.hi.to_u64()
+            if lo>hi {continue}
+            for x in lo..=hi {
+                let k=base+x
+                let value=out.values[k]
+                if value<= -3.0 {continue}
+                let q=add(p,scale(mid.x,x.to_f64()))
+                let i=(q.x+0.5).to_u64()
+                let j=(q.y+0.5).to_u64()
+                let l=(q.z+0.5).to_u64()
+                let r=g.values[i+g.nx*(j+g.ny*l)]
+                if r>=5.0 {continue}
+                if r<= -4.0 {out.values[k]= -3.0;continue}
+                let v=add(d,scale(ds,x.to_f64()))
+                let f0=tri_value(g,sub(q,v))
+                let f1=tri_value(g,q)
+                let f2=tri_value(g,add(q,v))
+                let gap=minimum(f0,f1,f2)
+                if gap<1.25 && dot(v,v)>0.75 {
+                    let h=scale(v,0.5)
+                    gap=std.num.min(minimum(f0,tri_value(g,sub(q,h)),f1),
+                                    minimum(f1,tri_value(g,add(q,h)),f2))
+                }
+                if gap<value {out.values[k]=gap}
+            }
+        }
+    }
+}
+
+// Field approximation of the swept set. Rasterize winding once, then
+// minimize the interpolated field over all inverse-motion brackets.
+pub fn sweep_survey(sheets:str,curves:str,m:Tumble,resolution:f64,pitch:f64) -> garnet.field.Mesh fails {SurveyError} {
+    let net=reconstruct(sheets,curves)?
+    let hull=stitch(net)?
+    if hull.vertices.is_empty() {fail SurveyError{reason:"Empty shell"}}
+    let g=voxelize(net,hull,resolution)?
+    let pivot=local(m.pivot)
+    let corners:Vec<V>=[]
+    let radius=0.0f64
+    for i in 0..8 {
+        let offset=V{x:if i%2==0 {0.0} else {g.nx.to_f64()},
+                     y:if i%4<2 {0.0} else {g.ny.to_f64()},
+                     z:if i<4 {0.0} else {g.nz.to_f64()}}
+        let v=add(sub(g.o,pivot),scale(offset,g.h))
+        corners.push(v)
+        radius=std.num.max(radius,len(v))
+    }
+    let p=local(m.a)
+    let speed=0.0f64
+    for q in [local(m.b),local(m.c),local(m.d)] {
+        speed=std.num.max(speed,3.0*len(sub(q,p)))
+        p=q
+    }
+    speed+=radius*(std.f64.abs(m.turn.x)+std.f64.abs(m.turn.y)+std.f64.abs(m.turn.z))
+    let steps=1+(speed/(3.25*resolution)).to_u64()
+    if steps>4096 {fail SurveyError{reason:"Too many motion brackets"}}
+    let lo=local(m.a)
+    let hi=lo
+    let poses:Vec<Pose>=[]
+    for i in 0..=steps {
+        let frame=pose(m,i.to_f64()/steps.to_f64())
+        poses.push(frame)
+        for v in corners {
+            let q=forward(frame,v)
+            lo=lower(lo,q)
+            hi=upper(hi,q)
+        }
+    }
+    let out=new_raster(lo,hi,pitch)?
+    out.values=Vec.filled(out.values.len(),3.0)
+    let a=inverse_grid(g,out,poses[0],pivot)
+    for i in 1..poses.len() {
+        let b=inverse_grid(g,out,poses[i],pivot)
+        sweep_segment(g,mut out,a,b)
+        a=b
+    }
+    connect_material(mut out)
+    let origin=garnet.field.V{x:out.o.x,y:out.o.y,z:out.o.z}
+    let .Ok(mesh)=try garnet.field.extract_iso(out.values,out.nx,out.ny,out.nz,origin,pitch)
+        else {fail SurveyError{reason:"Sweep contour extraction failed"}}
+    move mesh
+}
+
+pub fn tumbling_ship() -> garnet.field.Mesh fails {SurveyError} {
+    let pi=std.f64.PI
+    let motion=Tumble{pivot:.{x:0.0,y:0.0,z:15.0},a:.{x:0.0,y:0.0,z:15.0},
+        b:.{x:80.0,y:0.0,z:15.0},c:.{x:120.0,y:80.0,z:75.0},d:.{x:200.0,y:80.0,z:75.0},
+        turn:.{x:2.0*pi,y:pi,z:0.5*pi}}
+    sweep_survey(hull_supports(),hull_profiles(),motion,0.35,1.0)?
+}
+
+// Under continuous motion a single connected solid sweeps a connected
+// region. Keep its main component, including voids. Detached negative
+// components occur when the raster misses a sub-grid neck.
+priv fn connect_material(mut out:Raster) {
+    let seen=Vec.filled<bool>(out.values.len(),false)
+    let main:Vec<u64>=[]
+    let n=out.nx
+    let m=out.nx*out.ny
+    for i in 0..out.values.len() {
+        if seen[i] || out.values[i]>=0.0 {continue}
+        let work:Vec<u64>=[i]
+        seen[i]=true
+        let k=0u64
+        while k<work.len() {
+            let j=work[k]
+            k+=1
+            if j<m || j+m>=out.values.len() {continue}
+            for t in [j+1,j-1,j+n,j-n,j+m,j-m] {
+                if !seen[t] && out.values[t]<0.0 {seen[t]=true;work.push(t)}
+            }
+        }
+        if work.len()>main.len() {
+            for j in main {out.values[j]=std.f64.abs(out.values[j])}
+            main=move work
+        } else {
+            for j in work {out.values[j]=std.f64.abs(out.values[j])}
+        }
+    }
+}

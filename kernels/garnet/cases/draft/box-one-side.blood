@@ -1,0 +1,19 @@
+// src/bench/bench_convex.blood#L15-L16
+priv fn radians_bench(a: f64) -> f64 { a*0.017453292519943295 }
+priv fn slope_bench(a: f64) -> f64 { std.f64.sin(radians_bench(a))/std.f64.cos(radians_bench(a)) }
+// src/bench/bench_convex.blood#L48-L51
+priv fn solid_block(x:f64,y:f64,z:f64) -> ConvexBody fails { RectError } {
+    let box = rect_box(bench_frame(),bench_xyz(x,y,z))?
+    convex_hull(box.points())?
+}
+// src/bench/bench_convex.blood#L97-L99
+priv fn hull_case(id:str, params:str) -> ConvexBody fails { RectError } {
+    let points:Vec<XYZ> = []
+    match id {
+// src/bench/bench_convex.blood#L114-L115
+        // workaround draft/box-one-side: construct drafted profile using supporting planes and a convex hull
+        "draft/box-one-side" => solid_block(20.0,12.0,10.0)?.clip(bench_xyz(1.0,0.0,slope_bench(10.0)),20.0)?
+// src/bench/bench_convex.blood#L168-L170
+        _ => fail .Unsupported
+    }
+}

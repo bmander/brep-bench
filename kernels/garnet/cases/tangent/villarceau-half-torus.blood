@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_viviani.blood#L98-L99
+pub fn exceptional_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_viviani.blood#L104-L104
+        "tangent/villarceau-half-torus" => bitangent_torus(5.0,3.0)?,
+// src/revolution/bench/bench_viviani.blood#L114-L116
+        _ => fail Error{reason:"unsupported tangent case"}
+    }
+}

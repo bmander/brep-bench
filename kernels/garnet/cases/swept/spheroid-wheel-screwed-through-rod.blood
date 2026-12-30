@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_thread.blood#L3-L4
+priv fn thread_tool(id:str) -> ThreadTool fails {Error} {
+    match id {
+// src/revolution/bench/bench_thread.blood#L15-L15
+        "swept/spheroid-wheel-screwed-through-rod" => ThreadTool{kind:"spheroid",root:4.5,offset:10.5,lean:4.75,radial:6.0,axial:1.5,lead:30.0,half:0.0}
+// src/revolution/bench/bench_thread.blood#L19-L21
+        _ => fail Error{reason:"unsupported screw"}
+    }
+}

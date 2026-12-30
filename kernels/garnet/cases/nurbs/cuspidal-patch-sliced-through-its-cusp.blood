@@ -1,0 +1,71 @@
+// src/revolution/bench/bench_fold.blood#L9-L11
+priv fn branch_point(g:BranchGraph,s:f64,y:f64) -> V {
+    V{x:s*s,y,z:0.5+s*s*s*(g.b+g.a*s)+y*0.1}
+}
+// src/revolution/bench/bench_fold.blood#L13-L23
+priv fn interpolating_control(samples:[V],basis:[Vec<f64>]) -> Vec<V> {
+    let n=samples.len()
+    let out:Vec<V>=[samples[0]]
+    for k in 1..(n-1) {
+        let p=samples[0]
+        for i in 1..n {p=addv(p,mul(vminus(samples[i],samples[0]),basis[i][k]))}
+        out.push(p)
+    }
+    out.push(samples[n-1])
+    out
+}
+// src/revolution/bench/bench_fold.blood#L25-L33
+priv fn branch_span(g:BranchGraph,s0:f64,s1:f64,y:f64,slice:bool) -> Vec<V> {
+    let samples:Vec<V>=[]
+    for i in 0..=g.degree {
+        let t=i.to_f64()/g.degree.to_f64()
+        let s=(1.0-t)*s0+t*s1
+        samples.push(branch_point(g,s,if slice {0.5+s*s*s} else {y}))
+    }
+    interpolating_control(samples,cardinal(g.degree))
+}
+// src/revolution/bench/bench_fold.blood#L35-L41
+priv fn branch_support(mut w:Writer,g:BranchGraph,s0:f64) -> u64 {
+    let left=branch_span(g,s0,1.0,0.0,false)
+    let right=branch_span(g,s0,1.0,1.0,false)
+    let cp:Vec<V>=[]
+    for i in 0..left.len() {cp.push(left[i]);cp.push(right[i])}
+    polynomial_patch(mut w,cp,2,bezier_basis(cp.len()/2),bezier_basis(2))
+}
+// src/revolution/bench/bench_fold.blood#L95-L121
+priv fn cusp_slice() -> str fails {Error} {
+    let g=BranchGraph{a:0.0,b:1.0,degree:3}
+    let s0=0.1
+    let s1=std.f64.pow(0.5,1.0/3.0)
+    let w=raised(false)
+    let shell=PatchShell{}
+    let top=branch_support(mut w,g,s0)
+    let a=V{x:s0*s0}
+    let b=V{x:1.0}
+    let c=V{x:1.0,y:1.0}
+    let d=V{x:a.x,y:1.0}
+    let p=branch_point(g,s0,0.5+s0*s0*s0)
+    let q=branch_point(g,s1,1.0)
+    let r=branch_point(g,s0,1.0)
+    let t=V{x:1.0,y:1.0,z:1.1}
+    let slice=polynomial_curve(mut w,branch_span(g,s0,s1,0.0,true),bezier_basis(4))
+    let side=polynomial_curve(mut w,branch_span(g,s0,s1,1.0,false),bezier_basis(4))
+    add_curve(mut shell,mut w,p,q,slice)
+    add_curve(mut shell,mut w,r,q,side)
+    patch_face(mut shell,mut w,[p,q,r],V{z:1.0},top,true)?
+    flat_face(mut shell,mut w,[a,b,t,q,p],V{y:-1.1,z:1.0})?
+    flat_face(mut shell,mut w,[a,b,c,d],V{z:-1.0})?
+    flat_face(mut shell,mut w,[a,d,r,p],V{x:-1.0})?
+    flat_face(mut shell,mut w,[b,c,t],V{x:1.0})?
+    flat_face(mut shell,mut w,[d,c,t,q,r],V{y:1.0})?
+    seal_shell(move w,shell)?
+}
+// src/revolution/bench/bench_fold.blood#L190-L193
+pub fn folded_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround nurbs/cuspidal-patch-sliced-through-its-cusp: restrict to the active Bézier branch and trim on its cubic plane intersection
+        "nurbs/cuspidal-patch-sliced-through-its-cusp" => cusp_slice()?
+// src/revolution/bench/bench_fold.blood#L202-L204
+        _=>fail Error{reason:"unknown spline section"}
+    }
+}

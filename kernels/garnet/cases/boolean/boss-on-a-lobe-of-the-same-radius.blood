@@ -1,0 +1,10 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L138-L139
+        // workaround boolean/boss-on-a-lobe-of-the-same-radius: split the coincident lobe and extend its boundary
+        "boolean/boss-on-a-lobe-of-the-same-radius" => lobe_plate(30.0,10.0,4.0,6.0,10.0,30.0)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

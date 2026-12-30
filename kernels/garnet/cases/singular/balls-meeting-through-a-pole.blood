@@ -1,0 +1,13 @@
+// src/revolution/bench/bench_spherical.blood#L50-L56
+pub fn sphere_bench(id:str) -> str fails {Error} {
+    let z=V{z:1.0}
+    let body = match id {
+        "singular/balls-meeting-through-a-pole" => {
+            let pair=balls(V{},5.0,V{x:4.8,z:3.6},5.0,.Union)?
+            Body{sphere_axis:.Some(z),..pair}
+        }
+// src/revolution/bench/bench_spherical.blood#L98-L101
+        _ => fail Error{reason:"unknown sphere case"}
+    }
+    step(body)?
+}

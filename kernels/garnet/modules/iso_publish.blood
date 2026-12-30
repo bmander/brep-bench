@@ -1,0 +1,29 @@
+namespace garnet
+
+priv fn iso_xyz(p:garnet.field.V) -> XYZ {.{x:p.x,y:p.y,z:p.z}}
+
+// A field has no exact area or volume. Explicitly request measurement
+// of the published tessellation, and verify every fan before writing.
+priv fn iso_publish(mesh:garnet.field.Mesh,path:str) -> u8
+    needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let .Ok(audit)=try garnet.field.audit_iso(mesh) else {return refusal("open or nonmanifold contour")?}
+    let text="solid garnet\n"
+    let points:Vec<str>=[]
+    for p in mesh.points {points.push("vertex ${p.x} ${p.y} ${p.z}\n")}
+    for tri in mesh.triangles {
+        let a=iso_xyz(mesh.points[tri.a])
+        let b=iso_xyz(mesh.points[tri.b])
+        let c=iso_xyz(mesh.points[tri.c])
+        let v=rx_cross(rx_sub(b,a),rx_sub(c,a))
+        let n=rx_scale(v,1.0/rx_len(v))
+        text.push("facet normal ${n.x} ${n.y} ${n.z}\nouter loop\n")
+        text.push(points[tri.a])
+        text.push(points[tri.b])
+        text.push(points[tri.c])
+        text.push("endloop\nendfacet\n")
+    }
+    text.push("endsolid garnet\n")
+    std.sys.Fs.write_atomic(path,text)?
+    std.sys.Stdio.write_out("{\"status\":\"ok\",\"valid\":true,\"measured\":\"mesh\",\"step_error\":\"implicit motion envelope has no parametric STEP writer\",\"faces\":{\"plane\":${mesh.triangles.len()}},\"shells\":${audit.shells}}\n")?
+    0
+}

@@ -1,0 +1,15 @@
+// src/revolution/bench/bench_spherical.blood#L50-L52
+pub fn sphere_bench(id:str) -> str fails {Error} {
+    let z=V{z:1.0}
+    let body = match id {
+// src/revolution/bench/bench_spherical.blood#L63-L67
+        // workaround singular/ball-cut-aslant-through-a-pole: revolve a meridian clipped at the plane's signed distance
+        "singular/ball-cut-aslant-through-a-pole" => {
+            let ball=zone(5.0,-5.0,5.0/std.f64.sqrt(2.0))
+            Body{axis:V{x:1.0,z:1.0},reference:V{y:1.0},sphere_axis:.Some(z),..ball}
+        }
+// src/revolution/bench/bench_spherical.blood#L98-L101
+        _ => fail Error{reason:"unknown sphere case"}
+    }
+    step(body)?
+}

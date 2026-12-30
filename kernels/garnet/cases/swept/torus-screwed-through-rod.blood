@@ -1,0 +1,10 @@
+// src/revolution/bench/bench_thread.blood#L3-L4
+priv fn thread_tool(id:str) -> ThreadTool fails {Error} {
+    match id {
+// src/revolution/bench/bench_thread.blood#L13-L14
+        "swept/torus-screwed-through-rod" | "swept/torus-screwed-through-a-tilted-rod" =>
+            ThreadTool{kind:"torus",root:3.5,offset:11.5,lean:5.5,major:6.0,radial:2.0,axial:2.0,lead:30.0,half:0.0}
+// src/revolution/bench/bench_thread.blood#L19-L21
+        _ => fail Error{reason:"unsupported screw"}
+    }
+}

@@ -1,0 +1,16 @@
+// src/bench/blend_bench.blood#L16-L20
+priv fn blend_recipe(id:str,_params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    match id {
+// src/bench/blend_bench.blood#L49-L53
+        // workaround fillet/box-all-edges: spherical corners and cylindrical transitions
+        "fillet/box-all-edges" => {
+            f.origin=fb_ones(5.0)
+            full_step(.{f,core:fb_ones(4.0),r:1.0,round:true})?
+        }
+// src/bench/blend_bench.blood#L101-L103
+        _ => rail_recipe(id) ?? (gd_bench(id)?)
+    }
+}

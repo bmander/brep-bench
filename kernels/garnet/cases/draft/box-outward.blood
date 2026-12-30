@@ -1,0 +1,36 @@
+// src/bench/bench_convex.blood#L15-L16
+priv fn radians_bench(a: f64) -> f64 { a*0.017453292519943295 }
+priv fn slope_bench(a: f64) -> f64 { std.f64.sin(radians_bench(a))/std.f64.cos(radians_bench(a)) }
+// src/bench/bench_convex.blood#L18-L23
+priv fn section_rect(mut p:Vec<XYZ>, x:f64, y:f64, a:f64, b:f64, z:f64) {
+    p.push(bench_xyz(x,y,z))
+    p.push(bench_xyz(a,y,z))
+    p.push(bench_xyz(a,b,z))
+    p.push(bench_xyz(x,b,z))
+}
+// src/bench/bench_convex.blood#L25-L38
+priv fn drafted_shell(s:DraftNumbers) -> ConvexBody fails { RectError } {
+    let points:Vec<XYZ> = []
+    let stations:Vec<f64> = [0.0,s.height]
+    for z in stations {
+        let d = (z-s.neutral)*slope_bench(90.0-s.slope)
+        let x = if s.count >= 4.0 { d } else { 0.0 }
+        let y = if s.count >= 1.0 { d } else { 0.0 }
+        let a = if s.count >= 2.0 { s.length-d } else { s.length }
+        let b = if s.count >= 3.0 { s.width-d } else { s.width }
+        if x >= a || y >= b { fail .Invalid }
+        section_rect(mut points,x,y,a,b,z)
+    }
+    convex_hull(points)?
+}
+// src/bench/bench_convex.blood#L97-L99
+priv fn hull_case(id:str, params:str) -> ConvexBody fails { RectError } {
+    let points:Vec<XYZ> = []
+    match id {
+// src/bench/bench_convex.blood#L104-L105
+        // workaround draft/box-outward: construct drafted profile using supporting planes and a convex hull
+        "draft/box-outward" => drafted_shell(.{slope:95.0})?
+// src/bench/bench_convex.blood#L168-L170
+        _ => fail .Unsupported
+    }
+}

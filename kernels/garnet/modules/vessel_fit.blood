@@ -1,0 +1,150 @@
+namespace garnet.vessel
+
+@derive(Show)
+pub struct SurveyError {pub reason:str}
+
+@derive(Copy)
+priv struct V {priv x:f64=0.0,priv y:f64=0.0,priv z:f64=0.0}
+@derive(Copy)
+priv struct H {priv p:V,priv w:f64=1.0}
+
+priv fn add(a:V,b:V) -> V {.{x:a.x+b.x,y:a.y+b.y,z:a.z+b.z}}
+priv fn sub(a:V,b:V) -> V {.{x:a.x-b.x,y:a.y-b.y,z:a.z-b.z}}
+priv fn dot(a:V,b:V) -> f64 {a.x*b.x+a.y*b.y+a.z*b.z}
+priv fn scale(a:V,b:f64) -> V {.{x:a.x*b,y:a.y*b,z:a.z*b}}
+priv fn cross(a:V,b:V) -> V {.{x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x}}
+priv fn len(a:V) -> f64 {std.f64.sqrt(dot(a,a))}
+priv fn unit(a:V) -> V {scale(a,1.0/len(a))}
+priv fn point(a:H) -> V {scale(a.p,1.0/a.w)}
+priv fn blend(a:H,b:H,t:f64) -> H {.{p:add(a.p,scale(b.p,t)),w:a.w+b.w*t}}
+
+priv struct GaugeRow {priv values:Vec<f64>,priv at:u64=0}
+priv fn survey(row:str) -> GaugeRow fails {SurveyError} {
+    let values:Vec<f64>=[]
+    for token in row.split(" ") {
+        let n=std.num.parse_f64(token) ?? fail SurveyError{reason:"Non-numeric survey value"}
+        if !std.f64.is_finite(n) {fail SurveyError{reason:"Non-finite survey"}}
+        values.push(n)
+    }
+    .{values:move values}
+}
+priv fn number(mut row:GaugeRow) -> f64 fails {SurveyError} {
+    if row.at>=row.values.len() {fail SurveyError{reason:"Incomplete gauge record"}}
+    row.at+=1
+    row.values[row.at-1]
+}
+priv fn count(mut row:GaugeRow) -> u64 fails {SurveyError} {
+    let n=number(mut row)?
+    if n<0.0 || n>1000.0 || std.f64.floor(n)!=n {fail SurveyError{reason:"Invalid gauge count"}}
+    n.to_u64()
+}
+priv fn triple(mut row:GaugeRow) -> V fails {SurveyError} {
+    let x=number(mut row)?
+    let y=number(mut row)?
+    let z=number(mut row)?
+    .{x,y,z}
+}
+
+priv struct Basis {priv d:u64=0,priv n:u64=0,priv t:Vec<f64>=[],priv nodes:Vec<f64>=[]}
+priv struct Weights {priv first:u64,priv w:Vec<f64>}
+priv fn basis(mut row:GaugeRow) -> Basis fails {SurveyError} {
+    let d=count(mut row)?
+    let n=count(mut row)?
+    if d==0 || d>20 || n<=d || n>512 {fail SurveyError{reason:"Unsupported section dimensions"}}
+    let t:Vec<f64>=Vec.filled(d+1,0.0)
+    for j in 0..n-d-1 {
+        let x=number(mut row)?
+        if !(x>=t[t.len()-1] && x<1.0) {fail SurveyError{reason:"Invalid section station"}}
+        t.push(x)
+    }
+    for j in 0..d+1 {t.push(1.0)}
+    let nodes:Vec<f64>=[]
+    for i in 0..n {
+        let u=0.0f64
+        for j in 1..d+1 {u+=t[i+j]}
+        nodes.push(u/d.to_f64())
+    }
+    .{d,n,t:move t,nodes:move nodes}
+}
+
+priv fn weights(b:Basis,u:f64) -> Weights {
+    let k=b.d
+    while k+1<b.n && u>=b.t[k+1] {k+=1}
+    let w:Vec<f64>=Vec.filled(b.d+1,0.0)
+    w[0]=1.0
+    for j in 1..b.d+1 {
+        let z=0.0f64
+        for r in 0..j {
+            let lo=b.t[k+1+r-j]
+            let hi=b.t[k+r+1]
+            let t=w[r]/(hi-lo)
+            w[r]=z+(hi-u)*t
+            z=(u-lo)*t
+        }
+        w[j]=z
+    }
+    .{first:k-b.d,w:move w}
+}
+
+// At ordered Greville stations, the nonzero collocation coefficients
+// lie in a degree-wide band. Factor once per axis, sharing the solve
+// across every row and all homogeneous coordinates.
+priv fn interpolate(b:Basis,mut grid:Vec<H>,stride:u64,rows:u64) fails {SurveyError} {
+    let n=b.n
+    let lu:Vec<Vec<f64>>=[]
+    for i in 0..n {
+        let v=weights(b,b.nodes[i])
+        let a=Vec.filled<f64>(n,0.0)
+        for j in 0..v.w.len() {a[v.first+j]=v.w[j]}
+        lu.push(move a)
+    }
+    for k in 0..n {
+        let end=std.num.min(n,k+1+b.d)
+        let diag=lu[k][k]
+        if !(diag>1e-12) {fail SurveyError{reason:"Singular profile interpolation"}}
+        for j in k+1..end {
+            let t=lu[j][k]/diag
+            lu[j][k]=t
+            for i in k+1..end {
+                let v=lu[j][i]-t*lu[k][i]
+                lu[j][i]=v
+            }
+        }
+    }
+    for r in 0..rows {
+        let start=if stride==1 {r*n} else {r}
+        for i in 0..n {
+            let k=start+i*stride
+            let a=grid[k]
+            let lo=if i>b.d {i-b.d} else {0u64}
+            for j in lo..i {a=blend(a,grid[start+j*stride],-lu[i][j])}
+            grid[k]=a
+        }
+        for p in 0..n {
+            let i=n-1-p
+            let k=start+i*stride
+            let a=grid[k]
+            for j in i+1..std.num.min(n,i+1+b.d) {a=blend(a,grid[start+j*stride],-lu[i][j])}
+            let h=1.0/lu[i][i]
+            grid[k]=.{p:scale(a.p,h),w:a.w*h}
+        }
+    }
+}
+
+priv struct Trace {priv axis:Basis,priv control:Vec<H>}
+priv fn fit_curve(mut row:GaugeRow) -> Trace fails {SurveyError} {
+    let axis=basis(mut row)?
+    let control:Vec<H>=[]
+    for i in 0..axis.n {
+        let p=triple(mut row)?
+        control.push(.{p})
+    }
+    interpolate(axis,mut control,1,1)?
+    .{axis:move axis,control:move control}
+}
+priv fn eval_curve(c:Trace,u:f64) -> V {
+    let b=weights(c.axis,u)
+    let p=V{}
+    for i in 0..b.w.len() {p=add(p,scale(c.control[b.first+i].p,b.w[i]))}
+    p
+}

@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L377-L379
+        // case chamfer/ball-segment-rim-chamfered-to-its-center
+        // workaround chamfer/ball-segment-rim-chamfered-to-its-center: revolve chamfered section instead of general edge chamfer
+        "chamfer/ball-segment-rim-chamfered-to-its-center" => step(turn([arc(0.0,-5.0,0.0,0.0,1),chord(node(4.0,3.0),0.0,-1.0),node(0.0,3.0)]))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

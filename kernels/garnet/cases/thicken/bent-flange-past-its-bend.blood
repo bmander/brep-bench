@@ -1,0 +1,11 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L220-L221
+        // case thicken/bent-flange-past-its-bend
+        "thicken/bent-flange-past-its-bend" => ch_bracket(10.0,2.0,12.0,8.0,3.0,false)?
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

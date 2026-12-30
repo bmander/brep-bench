@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_viviani.blood#L98-L99
+pub fn exceptional_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_viviani.blood#L106-L106
+        "tangent/tangent-tee-common" => tangent_tee(5.0,3.0,15.0,false)?,
+// src/revolution/bench/bench_viviani.blood#L114-L116
+        _ => fail Error{reason:"unsupported tangent case"}
+    }
+}

@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L113-L113
+        "scale/cone-spun-about-a-line-through-it-ten-times-larger" => sweep_crossing_cone(20.0,50.0,0.5235987755982988,0.4363323129985824,2.6179938779914944)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

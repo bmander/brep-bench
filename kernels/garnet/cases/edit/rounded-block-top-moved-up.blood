@@ -1,0 +1,20 @@
+// src/extra/extra_turned.blood#L3-L6
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+// src/extra/extra_turned.blood#L95-L108
+        "edit/rounded-block-top-moved-up" => {
+            let a=de_xy(30.0,7.0)
+            let b=de_xy(27.0,10.0)
+            let m=ed_loop([zero,de_xy(30.0,0.0),a,b,de_xy(0.0,10.0)])
+            m[2]=ed_arc(a,b,de_xy(27.0,7.0),1.0)
+            let yz=Placement{origin:zero,x:f.y,y:f.z,z:f.x}
+            let stock=ed_input(yz,40.0,[move m])?
+            let k=3.0/std.f64.sqrt(2.0)
+            let t=Placement{origin:XYZ{x:0.0,y:0.0,z:6.0},..f}
+            ed_output(de_profile(stock,[XYZ{x:20.0,y:10.0,z:10.0},XYZ{x:20.0,y:27.0+k,z:7.0+k}],false,0.0,.Some(t))?)?
+        }
+        _=>ed_drills(id,params)?
+    }
+}

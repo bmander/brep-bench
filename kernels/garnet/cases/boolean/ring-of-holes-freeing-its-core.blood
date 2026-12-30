@@ -1,0 +1,18 @@
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L149-L161
+        "boolean/ring-of-holes-freeing-its-core" => {
+            let disks:Vec<BoreDisk>=[BoreDisk{x:0.0,y:0.0,r:30.0}]
+            let shapes:Vec<garnet.revolution.Region>=[]
+            for i in 0..6 {
+                let t=i.to_f64()*std.f64.PI/3.0
+                disks.push(.{x:16.0*std.f64.cos(t),y:16.0*std.f64.sin(t),r:10.0})
+                shapes=de_disk_regions(disks,true,true,0.0,0.0)?
+            }
+            de_transfer_regions(f,shapes,5.0)?
+        }
+        _=>fail .Unsupported
+    }
+}

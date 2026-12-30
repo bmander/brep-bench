@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L111-L111
+        "swept/key-carried-along-a-spline" => sweep_key(KeyMotion{dx:30.0,dy:20.0,a:1.5,b:0.8},1.5,V{x:-6.0,y:-6.0,z:-8.0},V{x:36.0,y:26.0})?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

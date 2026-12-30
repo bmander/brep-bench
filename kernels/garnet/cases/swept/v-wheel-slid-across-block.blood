@@ -1,0 +1,24 @@
+// src/dispatch/dispatch_polyhedra.blood#L3-L5
+priv fn pc_from_hull(move s:ConvexBody) -> PolySolid {
+    PolySolid {vertices:move s.vertices,facets:move s.facets}
+}
+// src/dispatch/dispatch_polyhedra.blood#L7-L9
+priv fn pc_box(lo:XYZ,hi:XYZ) -> PolySolid fails {RectError} {
+    poly_from_rect(bench_brick(lo,hi)?)?
+}
+// src/dispatch/dispatch_polyhedra.blood#L67-L68
+priv fn pc_case(id:str) -> PolySolid fails {RectError} {
+    match id {
+// src/dispatch/dispatch_polyhedra.blood#L105-L112
+        // workaround swept/v-wheel-slid-across-block: sweep the two tangent lines that contact the stock
+        "swept/v-wheel-slid-across-block" => {
+            let part=pc_box(bench_xyz(0.0,-5.0,0.0),bench_xyz(20.0,5.0,10.0))?
+            let w=3.0*slope_bench(30.0)
+            let path:Vec<XYZ>=[bench_xyz(-8.0,0.0,8.0),bench_xyz(-8.0,-w,11.0),bench_xyz(-8.0,w,11.0)]
+            let hull=convex_slide(path,bench_xyz(36.0,0.0,0.0))?
+            pp_boolean(part,pc_from_hull(move hull),"difference")?
+        }
+// src/dispatch/dispatch_polyhedra.blood#L135-L137
+        _ => fail .Unsupported
+    }
+}

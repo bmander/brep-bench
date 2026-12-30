@@ -1,0 +1,54 @@
+// src/revolution/bench/bench_elbow.blood#L58-L100
+priv fn corner_pipe(length:f64,r:f64) -> str fails {Error} {
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let p=V{z:-r}
+    let q=V{z:r}
+    let south=w.vertex(p)
+    let north=w.vertex(q)
+    let x=V{x:1.0}
+    let y=V{y:1.0}
+    let slant=w.frame(V{},unit(addv(x,y))?,unit(vminus(y,x))?)
+    let diag=w.record("ELLIPSE('',#$slant,${number(r*std.f64.sqrt(2.0))},${number(r)})")
+    let joint=w.edge(south,north,diag)
+    let arcs:Vec<u64>=[]
+    for i in 0..2 {
+        let axis=if i==0 {x} else {y}
+        let tip=mul(axis,if i==0 {-length} else {length})
+        let slice=w.circle(V{},axis,unit(p)?,r)
+        let arc=w.edge(north,south,slice)
+        arcs.push(arc)
+        let cap=w.circle(tip,axis,unit(p)?,r)
+        let v=w.vertex(addv(tip,p))
+        let rim=w.edge(v,v,cap)
+        let edge=segment(mut w,addv(tip,p),p,v,south)?
+        let ax=w.frame(tip,axis,unit(p)?)
+        let cyl=w.record("CYLINDRICAL_SURFACE('',#$ax,${number(r)})")
+        let plane=w.record("PLANE('',#$ax)")
+        let ring=signed_ring(mut w,[rim],i==1)
+        faces.push(w.face(ring,plane,i==1))
+        let ids:Vec<u64>=[]
+        w.use_edge(mut ids,rim,i==0)
+        w.use_edge(mut ids,edge,true)
+        w.use_edge(mut ids,if i==0 {arc} else {joint},i==1)
+        w.use_edge(mut ids,if i==0 {joint} else {arc},i==1)
+        w.use_edge(mut ids,edge,false)
+        faces.push(w.face(ids,cyl,true))
+    }
+    let wall:Vec<u64>=[]
+    w.use_edge(mut wall,arcs[0],true)
+    w.use_edge(mut wall,arcs[1],false)
+    let skin=sphere_surface(mut w,BallSite{p:V{},r})
+    faces.push(w.face(wall,skin,true))
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_elbow.blood#L176-L177
+pub fn elbow_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_elbow.blood#L186-L187
+        // workaround sweep/round-cornered-pipe: miter the two inside halves and add the exterior quarter sphere
+        "sweep/round-cornered-pipe" => corner_pipe(30.0,3.0)?
+// src/revolution/bench/bench_elbow.blood#L192-L194
+        _=>fail Error{reason:"unknown elbow"}
+    }
+}

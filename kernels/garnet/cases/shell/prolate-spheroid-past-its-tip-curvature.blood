@@ -1,0 +1,100 @@
+// src/revolution/bench/bench_coffset.blood#L9-L20
+priv fn cut_angle(e:ConicOffset) -> f64 fails {Error} {
+    if !(e.a>0.0 && e.b>0.0 && e.a+e.d>0.0 && e.b+e.d>0.0) {
+        fail Error{reason:"ellipse offset collapsed"}
+    }
+    if e.a<=e.b {
+        if e.a*e.a < -e.b*e.d {fail Error{reason:"rotate ellipse to trim short-axis reversal"}}
+        return 0.0
+    }
+    let t= -e.d*e.a/e.b
+    if t<=e.b {return 0.0}
+    std.f64.acos(std.f64.sqrt((e.a*e.a-t*t)/(e.a*e.a-e.b*e.b)))
+}
+// src/revolution/bench/bench_coffset.blood#L22-L27
+priv fn parallel_sample(e:ConicOffset,t:f64) -> V {
+    let c=std.f64.cos(t)
+    let s=std.f64.sin(t)
+    let inv=e.d/std.f64.sqrt(e.b*e.b*c*c+e.a*e.a*s*s)
+    V{x:(e.a+e.b*inv)*c,y:(e.b+e.a*inv)*s}
+}
+// src/revolution/bench/bench_coffset.blood#L30-L53
+priv fn parallel_quadrant(e:ConicOffset,spans:u64) -> Vec<V> fails {Error} {
+    let start=cut_angle(e)?
+    let len=1.5707963267948966-start
+    let basis=cardinal(8)
+    let cp:Vec<V>=[]
+    for j in 0..spans {
+        let samples:Vec<V>=[]
+        for i in 0..=8 {
+            samples.push(parallel_sample(e,start+len*(8*j+i).to_f64()/(8*spans).to_f64()))
+        }
+        let c=interpolating_control(samples,basis)
+        for i in 0..8 {cp.push(c[i])}
+    }
+    cp[0]=V{x:cp[0].x}
+    // At the first cusp the radial coordinate has a third-order zero.
+    // Its first two Bernstein coefficients must vanish too. Pin those
+    // exactly so roundoff cannot introduce an inverted polar control ring.
+    if -e.d*e.a==e.b*e.b {
+        cp[1]=cp[0]
+        cp[2]=cp[0]
+    }
+    cp.push(V{y:e.b+e.d})
+    cp
+}
+// src/revolution/bench/bench_coffset.blood#L55-L77
+priv fn parallel_ellipsoid(mut w:Writer,a:f64,b:f64,d:f64) -> u64 fails {Error} {
+    let faces:Vec<u64>=[]
+    let sec:Vec<Oval>=[]
+    if d==0.0 {
+        let q=std.f64.sqrt(0.5)
+        sec.push(parallel(0.0,-b))
+        sec.push(Oval{a,b:a,z:-b,weight:q})
+        sec.push(parallel(a,0.0))
+        sec.push(Oval{a,b:a,z:b,weight:q})
+        sec.push(parallel(0.0,b))
+        let unused=oval_side(mut w,sec,quadrant_pair(),mut faces,true)?
+    } else {
+        let n:u64=12
+        let cp=parallel_quadrant(ConicOffset{a:b,b:a,d},n)?
+        for p in cp {sec.push(parallel(p.y,-p.x))}
+        for i in 1..cp.len() {
+            let p=cp[cp.len()-1-i]
+            sec.push(parallel(p.y,p.x))
+        }
+        let unused=oval_side(mut w,sec,equal_spans(8,n*2),mut faces,true)?
+    }
+    w.record("CLOSED_SHELL('',(${refs(faces)}))")
+}
+// src/revolution/bench/bench_coffset.blood#L81-L88
+priv fn offset_solid(move w:Writer,outer:u64,cavity:u64) -> str {
+    let item=if cavity==0 {w.record("MANIFOLD_SOLID_BREP('Garnet',#$outer)")} else {
+        let inner=w.record("ORIENTED_CLOSED_SHELL('',*,#$cavity,.F.)")
+        w.record("BREP_WITH_VOIDS('Garnet',#$outer,(#$inner))")
+    }
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$item),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+// src/revolution/bench/bench_coffset.blood#L90-L99
+pub fn offset_spheroid(a:f64,c:f64,d:f64,wall:bool) -> str fails {Error} {
+    let w=raised(false)
+    let base=parallel_ellipsoid(mut w,a,c,d)?
+    if wall {
+        if d>=0.0 {fail Error{reason:"inward wall required"}}
+        let outer=parallel_ellipsoid(mut w,a,c,0.0)?
+        return offset_solid(move w,outer,base)
+    }
+    offset_solid(move w,base,0)
+}
+// src/revolution/bench/bench_coffset.blood#L104-L105
+pub fn conic_offset_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_coffset.blood#L122-L128
+        "shell/prolate-spheroid-past-its-tip-curvature" => {
+            let p=if params.is_empty() {WallParam{}} else {std.json.decode<WallParam>(params) catch {_=>fail Error{reason:"invalid wall parameter"}}}
+            offset_spheroid(4.0,10.0,-p.thickness,true)?
+        }
+        _ => fail Error{reason:"unsupported conic offset"}
+    }
+}

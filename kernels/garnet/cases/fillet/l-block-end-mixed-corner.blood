@@ -1,0 +1,22 @@
+// src/fullblend/fullblend_chain_bench.blood#L3-L6
+priv fn gd_line(x:f64,y:f64) -> garnet.revolution.Node {.{r:x,z:y}}
+priv fn gd_arc(x:f64,y:f64,u:f64,v:f64,orientation:i64) -> garnet.revolution.Node {
+    .{r:x,z:y,cr:u,cz:v,arc:orientation}
+}
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L138-L144
+        // workaround fillet/l-block-end-mixed-corner: roll only the smooth inner chain
+        "fillet/l-block-end-mixed-corner" => {
+            let p=[gd_line(0.0,0.0),gd_line(20.0,0.0),gd_line(20.0,6.0),gd_arc(8.0,6.0,8.0,8.0,-1),
+                   gd_line(6.0,8.0),gd_line(6.0,20.0),gd_line(0.0,20.0)]
+            let xz=Placement {origin:rx_scale(f.y,10.0),x:f.x,y:f.z,z:rx_scale(f.y,-1.0)}
+            garnet.revolution.run_step(blend_frame(xz),p,10.0,0.0,2.0,[false,false,true,true,true,false,false]) ?? fail .Failed
+        }
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

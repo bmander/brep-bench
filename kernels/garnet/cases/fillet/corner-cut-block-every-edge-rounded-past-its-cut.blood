@@ -1,0 +1,19 @@
+// src/bench/blend_bench.blood#L16-L20
+priv fn blend_recipe(id:str,_params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    match id {
+// src/bench/blend_bench.blood#L59-L66
+        // The inset box lies in 2x+3y+6z >= 12+7r exactly when 11r >= 12+7r.
+        // workaround fillet/corner-cut-block-every-edge-rounded-to-its-cut: at r=3 the core touches the oblique plane
+        // workaround fillet/corner-cut-block-every-edge-rounded-past-its-cut: for r=4 it clears the plane
+        "fillet/corner-cut-block-every-edge-rounded-to-its-cut" | "fillet/corner-cut-block-every-edge-rounded-past-its-cut" => {
+            f.origin=.{x:10.0,y:7.0,z:5.0}
+            let r=if id.ends_with("past-its-cut") {4.0} else {3.0}
+            full_step(.{f,core:rx_sub(f.origin,fb_ones(r)),r,round:true})?
+        }
+// src/bench/blend_bench.blood#L101-L103
+        _ => rail_recipe(id) ?? (gd_bench(id)?)
+    }
+}

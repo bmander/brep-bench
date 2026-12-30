@@ -1,0 +1,38 @@
+// src/revolution/bench/bench_compose.blood#L11-L18
+priv fn close_stock(mut w:Writer,mut f:Skins,low:f64,high:f64) {
+    let a=w.frame(V{z:low},V{z:-1.0},V{x:1.0})
+    let b=w.frame(V{z:high},V{z:1.0},V{x:1.0})
+    let floor=w.record("PLANE('',#$a)")
+    let roof=w.record("PLANE('',#$b)")
+    f.walls.push(w.record("ADVANCED_FACE('',(${refs(f.bottom)}),#$floor,.T.)"))
+    f.walls.push(w.record("ADVANCED_FACE('',(${refs(f.top)}),#$roof,.T.)"))
+}
+// src/revolution/bench/bench_compose.blood#L49-L51
+priv fn square_stock(z:f64,height:f64) -> Plate {
+    Plate{x:-10.0,y:-10.0,z,height,length:20.0,width:20.0}
+}
+// src/revolution/bench/bench_compose.blood#L76-L87
+priv fn block_and_cone(p:Plate,cone:Body) -> str fails {Error} {
+    let w=Writer{data:header(),id:15}
+    let f=Skins{}
+    sweep_loop(mut w,mut f,outline(p),p.z,p.z+p.height,true)?
+    close_stock(mut w,mut f,p.z,p.z+p.height)
+    let s=w.record("CLOSED_SHELL('',(${refs(f.walls)}))")
+    let t=write_shell(mut w,cone)?
+    let a=w.record("MANIFOLD_SOLID_BREP('Garnet',#$s)")
+    let b=w.record("MANIFOLD_SOLID_BREP('Garnet',#$t)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$a,#$b),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+// src/revolution/bench/bench_compose.blood#L89-L91
+pub fn composition_bench(id:str) -> str fails {Error} {
+    let q=std.f64.sqrt(0.5)
+    match id {
+// src/revolution/bench/bench_compose.blood#L133-L135
+        // workaround tangent/wide-cone-tip-on-a-block-aslant: touching only at the tip, preserve both closed shells
+        "tangent/wide-cone-tip-on-a-block-aslant" => block_and_cone(square_stock(-4.0,4.0),
+            Body{axis:V{x:1.0,y:0.3,z:3.0},..frustum(0.0,3.0,3.0)})?
+// src/revolution/bench/bench_compose.blood#L146-L148
+        _ => fail Error{reason:"unknown stock composition"}
+    }
+}

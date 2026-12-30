@@ -1,0 +1,25 @@
+// src/dispatch/dispatch_polyhedra.blood#L3-L5
+priv fn pc_from_hull(move s:ConvexBody) -> PolySolid {
+    PolySolid {vertices:move s.vertices,facets:move s.facets}
+}
+// src/dispatch/dispatch_polyhedra.blood#L56-L65
+priv fn pc_bracket() -> PolySolid fails {RectError} {
+    let r=std.f64.sqrt(3.0)
+    let seam=bench_xyz(-r,0.0,-1.0)
+    let base:Vec<XYZ>=[rx_zero(),bench_xyz(10.0,0.0,0.0),bench_xyz(10.0,0.0,-1.0),seam]
+    let side:Vec<XYZ>=[rx_zero(),seam,bench_xyz(5.0-r*0.5,0.0,5.0*r+0.5),bench_xyz(5.0,0.0,5.0*r)]
+    let delta=bench_xyz(0.0,8.0,0.0)
+    let floor=convex_slide(base,delta)?
+    let wall=convex_slide(side,delta)?
+    pp_boolean(pc_from_hull(move floor),pc_from_hull(move wall),"union")?
+}
+// src/dispatch/dispatch_polyhedra.blood#L67-L68
+priv fn pc_case(id:str) -> PolySolid fails {RectError} {
+    match id {
+// src/dispatch/dispatch_polyhedra.blood#L113-L114
+        // workaround thicken/v-bracket-sharp: miter the offset stock as two linear prisms
+        "thicken/v-bracket-sharp" => pc_bracket()?
+// src/dispatch/dispatch_polyhedra.blood#L135-L137
+        _ => fail .Unsupported
+    }
+}

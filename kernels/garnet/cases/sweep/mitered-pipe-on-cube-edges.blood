@@ -1,0 +1,61 @@
+// src/revolution/bench/bench_elbow.blood#L6-L56
+priv fn miter_chain(path:[V],r:f64) -> str fails {Error} {
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let rims:Vec<u64>=[]
+    let positions:Vec<V>=[]
+    let vertices:Vec<u64>=[]
+    let radial=V{z:r}
+    let n=path.len()
+    for i in 0..n {
+        let o=path[i]
+        let a=if i==0 {0} else {i-1}
+        let b=if i+1==n {n-2} else {i}
+        let before=unit(vminus(path[a+1],path[a]))?
+        let after=unit(vminus(path[b+1],path[b]))?
+        let z=unit(addv(before,after))?
+        let delta=mul(before,-inner3(z,radial)/inner3(z,before))
+        let offset=addv(radial,delta)
+        radial=vminus(offset,mul(after,inner3(after,offset)))
+        let point=addv(o,offset)
+        positions.push(point)
+        let node=w.vertex(point)
+        vertices.push(node)
+        let curve=if a==b {
+            w.circle(o,z,unit(offset)?,r)
+        } else {
+            let axis=unit(vminus(before,after))?
+            let frame=w.frame(o,z,axis)
+            w.record("ELLIPSE('',#$frame,${number(r/inner3(z,before))},${number(r)})")
+        }
+        let rim=w.edge(node,node,curve)
+        rims.push(rim)
+        if i==0 || i+1==n {
+            let plane=plane_at(mut w,o,offset,z)?
+            let loop_ids=signed_ring(mut w,[rim],i>0)
+            faces.push(w.face(loop_ids,plane,i>0))
+        }
+        if i>0 {
+            let j=i-1
+            let seam=segment(mut w,positions[j],point,vertices[j],node)?
+            let frame=w.frame(o,before,unit(vminus(offset,delta))?)
+            let wall=w.record("CYLINDRICAL_SURFACE('',#$frame,${number(r)})")
+            let ids:Vec<u64>=[]
+            w.use_edge(mut ids,rims[j],true)
+            w.use_edge(mut ids,seam,true)
+            w.use_edge(mut ids,rim,false)
+            w.use_edge(mut ids,seam,false)
+            faces.push(w.face(ids,wall,true))
+        }
+    }
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_elbow.blood#L176-L177
+pub fn elbow_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_elbow.blood#L185-L185
+        "sweep/mitered-pipe-on-cube-edges" => miter_chain([V{},V{x:30.0},V{x:30.0,y:30.0},V{x:30.0,y:30.0,z:30.0}],2.0)?
+// src/revolution/bench/bench_elbow.blood#L192-L194
+        _=>fail Error{reason:"unknown elbow"}
+    }
+}

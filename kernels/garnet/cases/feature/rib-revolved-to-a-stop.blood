@@ -1,0 +1,21 @@
+// src/revolution/bench/bench_limited.blood#L113-L123
+priv fn stop_rib(stop:f64,end:f64) -> str fails {Error} {
+    let angles:[f64;4]=[0.0,stop,end,4.71238898038469]
+    let cells:Vec<bool>=[]
+    for t in angles {
+        let wedge=t>=stop && t<end
+        cells.push(true);cells.push(true)
+        cells.push(wedge || t<stop);cells.push(wedge)
+        cells.push(wedge);cells.push(wedge)
+    }
+    polar_cells([0.0,10.0,20.0,25.0],angles,[0.0,4.0,10.0],cells)?
+}
+// src/revolution/bench/bench_limited.blood#L125-L126
+pub fn limited_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_limited.blood#L137-L137
+        "feature/rib-revolved-to-a-stop" => stop_rib(2.0943951023931953,2.356194490192345)?,
+// src/revolution/bench/bench_limited.blood#L142-L144
+        _ => fail Error{reason:"unsupported bounded feature"}
+    }
+}

@@ -1,0 +1,17 @@
+// src/extra/extra_turned.blood#L3-L6
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+// src/extra/extra_turned.blood#L33-L39
+        "edit/hemisphere-rim-round-deleted" => {
+            let r=std.f64.sqrt(15.0)
+            let u=de_xy(r,0.0)
+            let v=de_xy(1.25*r,1.25)
+            let b=de_xy(0.0,5.0)
+            ed_turn([ed_line(zero,u),ed_arc(u,v,de_xy(r,1.0),1.0),ed_arc(v,b,zero,1.0),ed_line(b,zero)],[1])?
+        }
+// src/extra/extra_turned.blood#L106-L108
+        _=>ed_drills(id,params)?
+    }
+}

@@ -1,0 +1,67 @@
+namespace garnet.vessel
+
+priv struct Rail {
+    priv a:V,priv b:V,priv kind:u64,priv o:V=V{},priv x:V=V{},priv z:V=V{},priv r:f64=0.0,priv h:f64=0.0,
+    priv curve:Option<Trace> = .None,priv direct:Association,priv reverse:Association
+}
+
+priv fn read_rail(mut row:GaugeRow,mut sheets:Vec<Sheet>) -> Rail fails {SurveyError} {
+    let kind=count(mut row)?
+    let a=triple(mut row)?
+    let b=triple(mut row)?
+    let o=V{}
+    let z=V{}
+    let x=V{}
+    let r=0.0f64
+    let h=0.0f64
+    let curve:Option<Trace> = .None
+    if kind==0 {
+        o=triple(mut row)?
+        x=unit(triple(mut row)?)
+    } else if kind==1 || kind==2 {
+        o=triple(mut row)?
+        z=unit(triple(mut row)?)
+        x=unit(planar(triple(mut row)?,z))
+        r=number(mut row)?
+        h=number(mut row)?
+    } else if kind==3 {
+        curve=.Some(fit_curve(mut row)?)
+    } else {fail SurveyError{reason:"Unknown rail type"}}
+    let left=read_probe(mut row)?
+    let right=read_probe(mut row)?
+    let direct=associate(mut sheets,left)?
+    let reverse=associate(mut sheets,right)?
+    if row.at!=row.values.len() {fail SurveyError{reason:"Unexpected rail dimensions"}}
+    .{a,b,kind,o,x,z,r,h,curve:move curve,direct,reverse}
+}
+
+priv struct Network {priv sheets:Vec<Sheet>,priv rails:Vec<Rail>}
+
+priv fn reconstruct(catalogue:str,curves:str) -> Network fails {SurveyError} {
+    let sheets:Vec<Sheet>=[]
+    let rails:Vec<Rail>=[]
+    for line in catalogue.lines() {
+        if line.is_empty() {continue}
+        let row=survey(line)?
+        sheets.push(fit_sheet(mut row)?)
+    }
+    for line in curves.lines() {
+        if line.is_empty() {continue}
+        let row=survey(line)?
+        rails.push(read_rail(mut row,mut sheets)?)
+    }
+    .{sheets:move sheets,rails:move rails}
+}
+
+/// Fit a measured shell, sew the inferred rail pairs and return the
+/// corresponding AP214 model. The prefix must declare units and context
+/// as in Garnet's STEP writer. Accepts trusted numeric surveys only.
+pub fn survey_step(catalogue:str,profiles:str,prefix:str) -> str fails {SurveyError} {
+    let net=reconstruct(catalogue,profiles)?
+    let hull=stitch(net)?
+    step_shell(net,hull,prefix)
+}
+
+pub fn ship(prefix:str) -> str fails {SurveyError} {
+    survey_step(hull_supports(),hull_profiles(),prefix)?
+}

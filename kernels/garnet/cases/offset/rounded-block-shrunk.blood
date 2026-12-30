@@ -1,0 +1,24 @@
+// src/dispatch/dispatch_manifold.blood#L42-L53
+priv fn ch_shrink_block(params:str) -> str fails {RectError} {
+    let a=if params.is_empty() {ChRoundedBlock {}} else {std.json.decode<ChRoundedBlock>(params) ?? fail .Invalid}
+    let f=rb_origin_frame()
+    let size=XYZ {x:a.length,y:a.width,z:a.height}
+    if a.shrink>=a.round {
+        let b=Brick {lo:fb_ones(a.shrink),hi:rx_sub(size,fb_ones(a.shrink))}
+        return from_bricks(f,[b])?.step()?
+    }
+    f.origin=rx_scale(size,0.5)
+    let core=rx_sub(f.origin,fb_ones(a.round))
+    full_step(.{f,core,r:a.round-a.shrink,round:true})?
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L103-L104
+        // case offset/rounded-block-shrunk
+        "offset/rounded-block-shrunk" => ch_shrink_block(params)?
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

@@ -1,0 +1,50 @@
+// src/dispatch/dispatch_polyhedra.blood#L7-L9
+priv fn pc_box(lo:XYZ,hi:XYZ) -> PolySolid fails {RectError} {
+    poly_from_rect(bench_brick(lo,hi)?)?
+}
+// src/dispatch/dispatch_polyhedra.blood#L139-L141
+priv fn pc_layer(id:str) -> LayerBody fails {RectError} {
+    let f=bench_frame()
+    match id {
+// src/dispatch/dispatch_polyhedra.blood#L162-L174
+        // workaround edit/block-end-moved-into-its-hole: replay the drill after changing the extrusion limit
+        // workaround edit/block-top-moved-up: replay the drill after changing the extrusion limit
+        "edit/block-end-moved-into-its-hole" | "edit/block-top-moved-up" => {
+            let end=id.ends_with("hole")
+            let x=if end {28.0} else {40.0}
+            let h=if end {10.0} else {16.0}
+            let stock=pc_box(rx_zero(),bench_xyz(x,30.0,h))?
+            f.origin=bench_xyz(if end {30.0} else {20.0},15.0,-1.0)
+            ly_build(stock,round_make("cylinder",f,5.0,h+2.0)?,"difference",false)?
+        }
+        _ => fail .Unsupported
+    }
+}
+// src/extra/extra_drills.blood#L10-L12
+priv fn ed_circle(x:f64,y:f64,r:f64,positive:bool) -> Vec<SwEdge> {
+    [SwEdge{arc:.Some(.{center:[x,y],radius:r,start:0.0,sweep:if positive {2.0*std.f64.PI} else {-2.0*std.f64.PI}})}]
+}
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L118-L132
+        "edit/holes-widened-until-merged" | "edit/hole-widened" | "edit/block-end-moved-into-its-hole" | "edit/block-top-moved-up" => {
+            let x=if id.contains("into") {30.0} else {20.0}
+            let outer=ed_loop([rx_zero(),de_xy(40.0,0.0),de_xy(40.0,30.0),de_xy(0.0,30.0)])
+            if id.contains("merged") {
+                let s=ed_input(f,8.0,[move outer,ed_circle(15.0,15.0,3.0,false),ed_circle(25.0,15.0,3.0,false)])?
+                let q=de_profile(s,[XYZ{x:18.0,y:15.0,z:4.0},XYZ{x:28.0,y:15.0,z:4.0}],false,-3.0,.None)?
+                let .Bores(b)=q else {fail .Failed}
+                return de_bore_step(b)?
+            }
+            let h=if id.contains("widened") {8.0} else {10.0}
+            let s=ed_input(f,h,[move outer,ed_circle(x,15.0,5.0,false)])?
+            if id.contains("into") {return ed_output(de_profile(s,[XYZ{x:40.0,y:15.0,z:5.0}],false,-12.0,.None)?)?}
+            if id.contains("widened") {return ed_output(de_profile(s,[XYZ{x:x+5.0,y:15.0,z:5.0}],false,-2.0,.None)?)?}
+            ed_output(de_profile(s,[XYZ{x:3.0,y:3.0,z:h}],false,6.0,.None)?)?
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}

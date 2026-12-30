@@ -1,0 +1,22 @@
+// src/dispatch/dispatch_manifold.blood#L3-L6
+priv fn ch_placed_wall(f:Placement,s:garnet.revolution.StraightWall,t:Option<garnet.revolution.StraightWall>)
+    -> str fails {RectError} {
+    garnet.revolution.wall_solid(rs_vec(f.origin),rs_vec(f.z),rs_vec(f.x),s,t) ?? fail .Failed
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L232-L239
+        // case shell/drafted-tub-with-rounded-corners
+        "shell/drafted-tub-with-rounded-corners" => {
+            let p=ch_nodes(ch_rectangle(-20.0,-15.0,20.0,15.0))?
+            let slope=slope_bench(5.0)
+            let stock=ch_draft_round(p,5.0,slope,0.0,0.0,15.0)?
+            let tool=ch_draft_round(p,5.0,slope,2.0,2.0,15.0)?
+            ch_placed_wall(f,stock,.Some(move tool))?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

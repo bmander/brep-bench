@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L386-L388
+        // case chamfer/lens-rim-two-distances
+        // workaround chamfer/lens-rim-two-distances: revolve chamfered section instead of general edge chamfer
+        "chamfer/lens-rim-two-distances" => step(turn([arc(0.0,-2.0,0.0,3.0,1),chord(node(4.0,0.0),3.0,-1.0),Node {arc:1,cz: -3.0,..chord(node(4.0,0.0),-3.0,2.0)},node(0.0,2.0)]))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

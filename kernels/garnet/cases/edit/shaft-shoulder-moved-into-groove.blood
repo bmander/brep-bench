@@ -1,0 +1,17 @@
+// src/extra/extra_turned.blood#L3-L6
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+// src/extra/extra_turned.blood#L88-L94
+        "edit/shaft-shoulder-moved-into-groove" => {
+            let a=de_xy(10.0,-2.0)
+            let b=de_xy(10.0,2.0)
+            let ring=ed_loop([de_xy(0.0,-10.0),de_xy(10.0,-10.0),a,b,de_xy(10.0,4.0),de_xy(6.0,4.0),de_xy(6.0,10.0),de_xy(0.0,10.0)])
+            ring[2]=ed_arc(a,b,de_xy(10.0,0.0),-1.0)
+            ed_finish(f,0.0,move ring,[4],-4.0)?
+        }
+// src/extra/extra_turned.blood#L106-L108
+        _=>ed_drills(id,params)?
+    }
+}

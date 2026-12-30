@@ -1,0 +1,96 @@
+// src/revolution/bench/bench_fold.blood#L9-L11
+priv fn branch_point(g:BranchGraph,s:f64,y:f64) -> V {
+    V{x:s*s,y,z:0.5+s*s*s*(g.b+g.a*s)+y*0.1}
+}
+// src/revolution/bench/bench_fold.blood#L13-L23
+priv fn interpolating_control(samples:[V],basis:[Vec<f64>]) -> Vec<V> {
+    let n=samples.len()
+    let out:Vec<V>=[samples[0]]
+    for k in 1..(n-1) {
+        let p=samples[0]
+        for i in 1..n {p=addv(p,mul(vminus(samples[i],samples[0]),basis[i][k]))}
+        out.push(p)
+    }
+    out.push(samples[n-1])
+    out
+}
+// src/revolution/bench/bench_fold.blood#L25-L33
+priv fn branch_span(g:BranchGraph,s0:f64,s1:f64,y:f64,slice:bool) -> Vec<V> {
+    let samples:Vec<V>=[]
+    for i in 0..=g.degree {
+        let t=i.to_f64()/g.degree.to_f64()
+        let s=(1.0-t)*s0+t*s1
+        samples.push(branch_point(g,s,if slice {0.5+s*s*s} else {y}))
+    }
+    interpolating_control(samples,cardinal(g.degree))
+}
+// src/revolution/bench/bench_fold.blood#L35-L41
+priv fn branch_support(mut w:Writer,g:BranchGraph,s0:f64) -> u64 {
+    let left=branch_span(g,s0,1.0,0.0,false)
+    let right=branch_span(g,s0,1.0,1.0,false)
+    let cp:Vec<V>=[]
+    for i in 0..left.len() {cp.push(left[i]);cp.push(right[i])}
+    polynomial_patch(mut w,cp,2,bezier_basis(cp.len()/2),bezier_basis(2))
+}
+// src/revolution/bench/bench_fold.blood#L43-L69
+priv fn branch_perimeter(mut shell:PatchShell,mut w:Writer,g:BranchGraph,points:[V],
+    mut roof:Vec<u64>,mut floor:Vec<u64>,outer:bool) fails {Error} {
+    let n=points.len()
+    let a:Vec<V>=[]
+    let b:Vec<V>=[]
+    for p in points {
+        let q=branch_point(g,p.x,p.y)
+        a.push(q)
+        b.push(V{z:0.0,..q})
+    }
+    for i in 0..n {
+        let j=(i+1)%n
+        if points[i].x!=points[j].x {
+            let span=branch_span(g,points[i].x,points[j].x,points[i].y,false)
+            let curve=polynomial_curve(mut w,span,bezier_basis(span.len()))
+            add_curve(mut shell,mut w,a[i],a[j],curve)
+        }
+        let dir=vminus(b[j],b[i])
+        let normal=cross(dir,V{z:if outer {1.0} else {-1.0}})
+        flat_face(mut shell,mut w,[a[i],b[i],b[j],a[j]],normal)?
+    }
+    let up=V{z:if outer {1.0} else {-1.0}}
+    let t=patch_loop(mut shell,mut w,a,up)?
+    let low=patch_loop(mut shell,mut w,b,mul(up,-1.0))?
+    roof.push(bound_loop(mut w,t,outer))
+    floor.push(bound_loop(mut w,low,outer))
+}
+// src/revolution/bench/bench_fold.blood#L71-L93
+priv fn notched_graph(bore:bool) -> str fails {Error} {
+    let w=raised(false)
+    let shell=PatchShell{}
+    let a=0.3
+    let g=BranchGraph{a:0.3,b:if bore {0.001} else {0.0},degree:4}
+    let roof=branch_support(mut w,g,a)
+    let floor=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    let lids:Vec<u64>=[]
+    let bottoms:Vec<u64>=[]
+    if bore {
+        let x0=std.f64.sqrt(0.4)
+        let x1=std.f64.sqrt(0.7)
+        branch_perimeter(mut shell,mut w,g,[V{x:a},V{x:1.0},V{x:1.0,y:1.0},V{x:a,y:1.0}],mut lids,mut bottoms,true)?
+        branch_perimeter(mut shell,mut w,g,[V{x:x0,y:0.3},V{x:x1,y:0.3},V{x:x1,y:0.6},V{x:x0,y:0.6}],mut lids,mut bottoms,false)?
+    } else {
+        let x0=std.f64.sqrt(0.5)
+        branch_perimeter(mut shell,mut w,g,[V{x:x0},V{x:1.0},V{x:1.0,y:1.0},V{x:a,y:1.0},
+            V{x:a,y:0.5},V{x:x0,y:0.5}],mut lids,mut bottoms,true)?
+    }
+    shell.faces.push(face_loops(mut w,lids,roof))
+    shell.faces.push(face_loops(mut w,bottoms,floor))
+    seal_shell(move w,shell)?
+}
+// src/revolution/bench/bench_fold.blood#L190-L191
+pub fn folded_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_fold.blood#L196-L197
+        // workaround nurbs/patch-over-a-near-layer-pierced: trim the active branch on the four bore isocurves
+        "nurbs/patch-over-a-near-layer-pierced" => notched_graph(true)?
+// src/revolution/bench/bench_fold.blood#L202-L204
+        _=>fail Error{reason:"unknown spline section"}
+    }
+}

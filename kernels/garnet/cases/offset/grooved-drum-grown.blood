@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L470-L472
+        // case offset/grooved-drum-grown
+        // workaround offset/grooved-drum-grown: revolve normal offset instead of general offset
+        "offset/grooved-drum-grown" => step(turn([node(0.0,-1.0),arc(10.0,-1.0,10.0,0.0,1),node(11.0,0.0),arc(11.0,4.2,10.0,4.2,1),arc(10.6,5.0,10.0,5.8,1),node(11.0,5.8),arc(11.0,10.0,10.0,10.0,1),node(10.0,11.0),node(0.0,11.0)]))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

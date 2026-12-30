@@ -1,0 +1,24 @@
+// src/extra/extra_drills.blood#L14-L32
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+        "edit/shaft-open-keyway-deleted" | "edit/frustum-flat-deleted" => {
+            let key=id.contains("keyway")
+            let stock=if key {round_make("cylinder",f,5.0,20.0)?} else {round_cone(f,6.0,3.0,20.0)?}
+            let mill=if key {Brick{lo:XYZ{x:-1.0,y:-8.0,z:8.0},hi:XYZ{x:1.0,y:-3.0,z:22.0}}}
+                    else {Brick{lo:XYZ{x:-8.0,y:-8.0,z:-1.0},hi:XYZ{x:8.0,y:-4.0,z:21.0}}}
+            let tool=patch(.Rect(from_bricks(f,[mill])?))?
+            let cut=de_attachment(stock,tool,false)?
+            let picks:Vec<XYZ>=[]
+            if key {
+                picks.push(XYZ{x:-1.0,y:-4.0,z:14.0})
+                picks.push(XYZ{x:1.0,y:-4.0,z:14.0})
+                picks.push(XYZ{x:0.0,y:-3.0,z:14.0})
+                picks.push(XYZ{x:0.0,y:-4.0,z:8.0})
+            } else {picks.push(XYZ{x:0.0,y:-4.0,z:5.0})}
+            ed_output(de_suppress(cut,picks)?)?
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}

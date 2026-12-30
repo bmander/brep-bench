@@ -1,0 +1,16 @@
+// src/revolution/bench/bench_spherical.blood#L50-L52
+pub fn sphere_bench(id:str) -> str fails {Error} {
+    let z=V{z:1.0}
+    let body = match id {
+// src/revolution/bench/bench_spherical.blood#L68-L73
+        // workaround singular/napkin-ring-poles-near-its-rims: trim a meridian at the drill radius before a full turn
+        // workaround singular/napkin-ring-poles-on-its-rims: trim a meridian at the drill radius before a full turn
+        "singular/napkin-ring-poles-near-its-rims" | "singular/napkin-ring-poles-on-its-rims" => {
+            let x=if id.contains("-near-") {3.1} else {3.0}
+            Body{sphere_axis:.Some(V{x,z:4.0}),..bored_ball(5.0,3.0)}
+        }
+// src/revolution/bench/bench_spherical.blood#L98-L101
+        _ => fail Error{reason:"unknown sphere case"}
+    }
+    step(body)?
+}

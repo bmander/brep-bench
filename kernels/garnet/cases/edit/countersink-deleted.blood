@@ -1,0 +1,19 @@
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L75-L84
+        "edit/hole-rim-round-deleted" | "edit/hole-both-rim-rounds-deleted" | "edit/countersink-deleted" => {
+            let t=if id.contains("countersink") {-2.0} else {1.0}
+            let b=if id.contains("both") {t} else {0.0}
+            let basis=BoreBasis{f,w:20.0,d:10.0,h:10.0}
+            let start=ss_rim_plate(basis,[HoleEdge{base:BoreDisk{x:10.0,y:5.0,r:2.0},top:t,bottom:b}])?
+            let d=if t<0.0 {-0.5*t} else {t*(1.0-std.f64.sqrt(0.5))}
+            let picks:Vec<XYZ>=[XYZ{x:12.0+d,y:5.0,z:10.0-d}]
+            if b!=0.0 {picks.push(XYZ{x:12.0+d,y:5.0,z:d})}
+            ed_output(direct_faces(.RimPlate(move start),"delete_faces",picks,0.0)?)?
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}

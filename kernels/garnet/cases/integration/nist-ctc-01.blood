@@ -1,0 +1,176 @@
+// src/revolution/ctc/ctc_plate.blood#L11-L27
+priv fn waist_intersection(mut s:PatchShell,mut w:Writer,sx:f64,sy:f64,p:V,q:V) {
+    let cp:Vec<V>=[]
+    let basis=cardinal(8)
+    for i in 0..12 {
+        let row:Vec<V>=[]
+        for j in 0..=8 {
+            let t=(8*i+j).to_f64()/96.0
+            let gap=400.0*t*t/(25.0+std.f64.sqrt(625.0-400.0*t*t))
+            row.push(V{x:sx*(250.0-gap),y:sy*(150.0-20.0*t),z:-60.0+std.f64.sqrt(gap*(20.0-gap))})
+        }
+        let part=interpolating_control(row,basis)
+        for j in 0..8 {cp.push(part[j])}
+    }
+    cp[0]=p
+    cp.push(q)
+    quadrant_trim(mut s,mut w,cp,equal_spans(8,12))
+}
+// src/revolution/ctc/ctc_plate.blood#L33-L76
+priv fn ctc_lug(mut s:PatchShell,mut w:Writer,mut cap:CtcCap,sx:f64,sy:f64) -> LugSide fails {Error} {
+    let x=V{x:1.0}
+    let y=V{y:1.0}
+    let z=V{z:1.0}
+    let a=V{x:sx*225.0,y:sy*125.0}
+    let b=V{x:sx*250.0,y:sy*150.0}
+    let c=V{x:sx*250.0,y:sy*175.0}
+    let d=V{x:sx*300.0,y:sy*225.0}
+    let e=V{x:sx*350.0,y:sy*225.0}
+    let f=V{x:sx*400.0,y:sy*175.0}
+    let g=z_at(a,-50.0)
+    let h=V{x:sx*240.0,y:sy*130.0,z:-50.0}
+    let j=z_at(b,-60.0)
+    let k=V{x:sx*250.0,y:sy*125.0,z:-60.0}
+    let l=V{x:sx*400.0,y:sy*125.0,z:-60.0}
+    let m=V{x:sx*240.0,y:sy*115.0,z:-50.0}
+    let u=V{x:sx*400.0,y:sy*115.0,z:-50.0}
+    let origin=V{x:a.x,y:b.y}
+    let waist=round_tube_face(mut w,origin,z,x,25.0)
+    register_minor(mut s,mut w,origin,a,b)?
+    register_minor(mut s,mut w,z_at(origin,-50.0),g,h)?
+    waist_intersection(mut s,mut w,sx,sy,j,h)
+    patch_face(mut s,mut w,[a,b,j,h,g],V{x:-sx,y:sy},waist,false)?
+    // The root rounds meet on a diagonal bisector. Its trim is an exact
+    // affine image of a quarter circle.
+    ctc_diagonal(mut s,mut w,m,z_at(k,-50.0),k)
+    register_minor(mut s,mut w,z_at(u,-60.0),u,l)?
+    let across=round_tube_face(mut w,z_at(u,-60.0),x,z,10.0)
+    let along=round_tube_face(mut w,z_at(m,-60.0),y,z,10.0)
+    patch_face(mut s,mut w,[m,u,l,k],V{z:-1.0},across,false)?
+    patch_face(mut s,mut w,[m,h,j,k],V{z:-1.0},along,false)?
+    let low= -100.0
+    flat_face(mut s,mut w,[b,c,z_at(c,low),z_at(k,low),k,j],V{x:-sx})?
+    z_flat(mut s,mut w,k,l,low,-60.0,V{y:-sy})?
+    z_strip(mut s,mut w,V{x:d.x,y:c.y},c,d,low,0.0,true)?
+    z_flat(mut s,mut w,d,e,low,0.0,V{y:sy})?
+    if sx>0.0 && sy>0.0 {
+        z_flat(mut s,mut w,e,f,low,0.0,V{x:sx,y:sy})?
+    } else {z_strip(mut s,mut w,V{x:e.x,y:f.y},e,f,low,0.0,true)?}
+    let sole=CtcCap{z:low,up:false}
+    ctc_bore(mut s,mut w,mut sole,mut cap,V{x:sx*325.0,y:sy*175.0},17.5)?
+    ctc_close(mut s,mut w,sole,[k,c,d,e,f,l])?
+    LugSide{upper:[a,b,c,d,e,f],lower:[g,h,m,u]}
+}
+// src/revolution/ctc/ctc_plate.blood#L78-L89
+priv fn ctc_end(mut s:PatchShell,mut w:Writer,sx:f64) fails {Error} {
+    let pts:Vec<V>=[]
+    let x=400.0*sx
+    for sy in [-1.0f64,1.0] {
+        let a=V{x,y:175.0*sy}
+        let b=V{x,y:125.0*sy,z:-60.0}
+        let c=V{x,y:115.0*sy,z:-50.0}
+        if sy<0.0 {pts.push(a);pts.push(z_at(a,-100.0));pts.push(z_at(b,-100.0));pts.push(b);pts.push(c)}
+        else {pts.push(c);pts.push(b);pts.push(z_at(b,-100.0));pts.push(z_at(a,-100.0));pts.push(a)}
+    }
+    flat_face(mut s,mut w,pts,V{x:sx})?
+}
+// src/revolution/ctc/ctc_plate.blood#L91-L100
+priv fn ctc_front(mut s:PatchShell,mut w:Writer,a:V,b:V) fails {Error} {
+    let y=V{y:-1.0}
+    let z=V{z:1.0}
+    let edge=patch_loop(mut s,mut w,[a,b,z_at(b,-50.0),z_at(a,-50.0)],y)?
+    let bounds:Vec<u64>=[bound_loop(mut w,edge,true)]
+    for x in [-30.0f64,30.0] {
+        bounds.push(ctc_blind(mut s,mut w,V{x,y:-125.0,z:-25.0},V{y:1.0},z,10.0,45.0,1.0297442586766545)?)
+    }
+    close_rectangle(mut s,mut w,bounds,a,z,y)?
+}
+// src/revolution/ctc/ctc_plate.blood#L104-L143
+priv fn ctc_waist(mut s:PatchShell,mut w:Writer,front:bool) -> Vec<V> fails {Error} {
+    let sign=if front {-1.0} else {1.0}
+    let pts:Vec<V>=[V{x:-225.0,y:sign*125.0}]
+    let turns:Vec<u64>=[]
+    let centers:Vec<V>=[]
+    for sx in [-1.0f64,1.0] {
+        if front {
+            let x=sx*110.0
+            let dx=50.0/std.f64.sqrt(3.0)
+            let q=5.0*std.f64.sqrt(3.0)
+            pts.push(V{x:x-dx,y:-125.0})
+            turns.push(pts.len())
+            centers.push(V{x,y:-95.0})
+            pts.push(V{x:x-q,y:-90.0});pts.push(V{x:x+q,y:-90.0})
+            pts.push(V{x:x+dx,y:-125.0})
+        } else {
+            let x=sx*150.0
+            pts.push(V{x:x-42.5,y:125.0})
+            turns.push(pts.len())
+            centers.push(V{x:x-32.5,y:110.0})
+            pts.push(V{x:x-42.5,y:110.0});pts.push(V{x:x-32.5,y:100.0})
+            turns.push(pts.len())
+            centers.push(V{x:x+32.5,y:110.0})
+            pts.push(V{x:x+32.5,y:100.0});pts.push(V{x:x+42.5,y:110.0})
+            pts.push(V{x:x+42.5,y:125.0})
+        }
+    }
+    pts.push(V{x:225.0,y:125.0*sign})
+    let j:u64=0
+    for i in 0..(pts.len()-1) {
+        let a=pts[i]
+        let b=pts[i+1]
+        if j<turns.len() && turns[j]==i {
+            z_strip(mut s,mut w,centers[j],a,b,-50.0,0.0,false)?
+            j+=1
+        } else if front && a.x<0.0 && b.x>0.0 {ctc_front(mut s,mut w,a,b)?}
+        else {z_flat(mut s,mut w,a,b,-50.0,0.0,mul(cross(V{z:1.0},vminus(b,a)),sign))?}
+    }
+    pts
+}
+// src/revolution/ctc/ctc_plate.blood#L145-L150
+priv fn ctc_append(mut loop_points:Vec<V>,part:[V],reverse:bool,skip:bool) {
+    for i in 0..part.len() {
+        if skip && (i==0 || i==part.len()-1) {continue}
+        loop_points.push(part[if reverse {part.len()-1-i} else {i}])
+    }
+}
+// src/revolution/ctc/ctc_plate.blood#L152-L183
+pub fn nist_plate() -> str fails {Error} {
+    let w=raised(false)
+    let s=PatchShell{}
+    let top=CtcCap{z:0.0,up:true}
+    let bottom=CtcCap{z:-50.0,up:false}
+    let above:Vec<V>=[]
+    let below:Vec<V>=[]
+    let front=ctc_waist(mut s,mut w,true)?
+    let rear=ctc_waist(mut s,mut w,false)?
+    ctc_append(mut above,front,false,true)
+    ctc_append(mut below,front,false,true)
+    for sx in [1.0f64,-1.0] {
+        let a=ctc_lug(mut s,mut w,mut top,sx,-sx)?
+        let b=ctc_lug(mut s,mut w,mut top,sx,sx)?
+        ctc_end(mut s,mut w,sx)?
+        ctc_append(mut above,a.upper,false,false)
+        ctc_append(mut above,b.upper,true,false)
+        ctc_append(mut below,a.lower,false,false)
+        ctc_append(mut below,b.lower,true,false)
+        if sx>0.0 {
+            ctc_append(mut above,rear,true,true)
+            ctc_append(mut below,rear,true,true)
+        }
+        for sy in [-1.0f64,1.0] {ctc_bore(mut s,mut w,mut bottom,mut top,V{x:160.0*sx,y:45.0*sy},12.5)?}
+    }
+    ctc_slot(mut s,mut w,mut bottom,mut top,V{x:-325.0},V{x:-245.0},20.0)?
+    ctc_slot(mut s,mut w,mut bottom,mut top,V{x:245.0,y:-15.0},V{x:325.0,y:15.0},10.0)?
+    ctc_hex(mut s,mut w,mut top,50.0,50.0,5.0,5.0)?
+    ctc_close(mut s,mut w,top,above)?
+    ctc_close(mut s,mut w,bottom,below)?
+    seal_shell(move w,s)?
+}
+// src/revolution/ctc/ctc_plate.blood#L185-L186
+pub fn nist_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/ctc/ctc_plate.blood#L190-L193
+        "integration/nist-ctc-01" => nist_plate()?,
+        _ => fail Error{reason:"unsupported reference model"}
+    }
+}

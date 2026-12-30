@@ -1,0 +1,51 @@
+// src/bench/bench.blood#L39-L43
+    if id=="cnc/ball-end-surface-raster" || id=="cnc/five-axis-dome" ||
+       id=="swept/bull-nose-carried-along-a-spline" || id=="swept/bull-nose-along-a-looping-spline" ||
+       id=="swept/ring-carried-along-a-spline" {
+        return machine_export(id,args[2])?
+    }
+// src/bench/bench_machining.blood#L3-L46
+priv fn machine_cases(id:str) -> garnet.machining.ChartBody fails {garnet.machining.Error} {
+    if id=="cnc/ball-end-surface-raster" {
+        // workaround cnc/ball-end-surface-raster: integrate the lower envelope of parallel ball-mill sweeps on the stock. Leads and transfers are clear by 5 mm, exceeding the 3 mm tool radius.
+        let heights:Vec<Vec<f64>>=[]
+        for j in 0..41 {
+            let row:Vec<f64>=[]
+            for i in 0..23 {
+                let x=5.0*i.to_f64()-5.0
+                let y=2.0*j.to_f64()
+                row.push(-5.0+4.0*std.f64.sin(x*std.f64.PI/50.0)*std.f64.sin(y*std.f64.PI/40.0))
+            }
+            heights.push(move row)
+        }
+        return garnet.machining.raster_cut(.{length:100.0,width:80.0,bottom:-20.0,radius:3.0,pitch:2.0,advance:5.0,start:-5.0,heights:move heights},800)?
+    }
+    if id=="cnc/five-axis-dome" {
+        // workaround cnc/five-axis-dome: the 9 mm radial clearance on each roughing lap exceeds the rougher radius by 1 mm. Finish passes reach past all intervening stock with the shank, leaving only their inward spherical envelopes exposed.
+        let deg=std.f64.PI/180.0
+        return garnet.machining.finish_globe(.{radius:40.0,ball:4.0,meridians:180,start:3.0*deg,stop:75.0*deg,
+            rings:15,seats:12,latitude:40.0*deg,seat:5.0,level:38.5,bore:2.5,tip:30.0})?
+    }
+    if id=="swept/bull-nose-carried-along-a-spline" {
+        return garnet.machining.carry_cut(.{
+            path:[.{},.{x:10.0},.{x:20.0,y:20.0},.{x:30.0,y:20.0}],
+            depth:1.0,lean:std.f64.PI/6.0,radius:2.0,corner:0.5,length:3.0,
+            low:.{x:-6.0,y:-6.0,z:-8.0},high:.{x:36.0,y:26.0}
+        })?
+    }
+    if id=="swept/bull-nose-along-a-looping-spline" {
+        return garnet.machining.upright_cut(.{
+            path:[.{},.{x:30.0,y:20.0},.{x:-10.0,y:20.0},.{x:20.0}],
+            depth:1.5,lean:0.0,radius:2.0,corner:0.5,length:6.5,
+            low:.{x:-10.0,y:-10.0,z:-8.0},high:.{x:30.0,y:25.0}
+        })?
+    }
+    if id=="swept/ring-carried-along-a-spline" {
+        return garnet.machining.wheel_cut(.{
+            path:[.{},.{x:10.0},.{x:20.0,y:20.0},.{x:30.0,y:20.0}],
+            major:1.5,tube:0.5,hub:0.5,
+            low:.{x:-6.0,y:-6.0,z:-8.0},high:.{x:36.0,y:26.0}
+        })?
+    }
+    fail garnet.machining.Error{reason:"Unknown machining request"}
+}

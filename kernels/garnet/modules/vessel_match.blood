@@ -1,0 +1,206 @@
+namespace garnet.vessel
+
+// Surface types. The untrimmed sheet catalogue is independent of the
+// curve network. No support indices occur in the measured profiles.
+priv struct Sheet {
+    priv kind:u64,priv o:V=V{},priv z:V=V{},priv x:V=V{},priv a:f64=0.0,priv b:f64=0.0,
+    priv u:Basis=Basis{},priv v:Basis=Basis{},priv control:Vec<H>=[],priv rational:bool=false,
+    priv low:V=V{x:1e100,y:1e100,z:1e100},priv high:V=V{x:-1e100,y:-1e100,z:-1e100}
+}
+priv fn planar(v:V,z:V) -> V {sub(v,scale(z,dot(z,v)))}
+priv fn include_point(mut s:Sheet,p:V) {
+    s.low=.{x:std.num.min(p.x,s.low.x),y:std.num.min(p.y,s.low.y),z:std.num.min(p.z,s.low.z)}
+    s.high=.{x:std.num.max(p.x,s.high.x),y:std.num.max(p.y,s.high.y),z:std.num.max(p.z,s.high.z)}
+}
+priv fn fit_sheet(mut row:GaugeRow) -> Sheet fails {SurveyError} {
+    let tag=count(mut row)?
+    let s=Sheet{kind:tag}
+    if tag==6 {
+        s.u=basis(mut row)?
+        s.v=basis(mut row)?
+        s.rational=count(mut row)?==1
+        for i in 0..s.u.n*s.v.n {
+            let p=triple(mut row)?
+            let w=if s.rational {number(mut row)?} else {1.0}
+            s.control.push(.{p,w})
+        }
+        interpolate(s.u,mut s.control,s.v.n,s.v.n)?
+        interpolate(s.v,mut s.control,1,s.u.n)?
+        for k in 0..s.control.len() {
+            let h=s.control[k]
+            if !(h.w>0.0) {fail SurveyError{reason:"Non-positive reconstructed weight"}}
+            include_point(mut s,point(h))
+        }
+    } else if tag==5 {
+        s.z=unit(triple(mut row)?)
+        let c=fit_curve(mut row)?
+        s.u=c.axis.clone()
+        s.control=c.control.clone()
+        for h in c.control {include_point(mut s,planar(h.p,s.z))}
+    } else if tag>0 && tag<5 {
+        s.o=triple(mut row)?
+        s.z=unit(triple(mut row)?)
+        s.x=unit(planar(triple(mut row)?,s.z))
+        s.a=number(mut row)?
+        if tag>=3 {s.b=number(mut row)?}
+    } else {fail SurveyError{reason:"Unknown support type"}}
+    if row.at!=row.values.len() {fail SurveyError{reason:"Unexpected sheet dimensions"}}
+    s
+}
+
+priv fn support_point(s:Sheet,u:f64,v:f64) -> V {
+    let a=weights(s.u,u)
+    if s.kind==5 {
+        let q=scale(s.z,v)
+        for i in 0..a.w.len() {q=add(q,scale(s.control[a.first+i].p,a.w[i]))}
+        return q
+    }
+    let b=weights(s.v,v)
+    let h=H{p:V{},w:0.0}
+    for i in 0..a.w.len() {
+        let start=(a.first+i)*s.v.n+b.first
+        for j in 0..b.w.len() {h=blend(h,s.control[start+j],a.w[i]*b.w[j])}
+    }
+    point(h)
+}
+
+@derive(Copy)
+priv struct Probe {priv tag:u64,priv p:V,priv n:V}
+priv fn read_probe(mut row:GaugeRow) -> Probe fails {SurveyError} {
+    let tag=count(mut row)?
+    let p=triple(mut row)?
+    let n=unit(triple(mut row)?)
+    .{tag,p,n}
+}
+@derive(Copy)
+priv struct Fit {priv residual:f64=1e40,priv positive:bool=true}
+priv fn score(p:V,n:V,g:Probe) -> Fit {
+    let delta=len(sub(p,g.p))
+    let a=dot(g.n,n)
+    .{residual:delta+len(cross(g.n,n)),positive:a>0.0}
+}
+priv fn analytic(s:Sheet,g:Probe) -> Fit {
+    let d=sub(g.p,s.o)
+    let h=dot(d,s.z)
+    let axis=add(s.o,scale(s.z,h))
+    let normal=unit(sub(g.p,axis))
+    if s.kind==1 {return score(add(axis,scale(normal,s.a)),normal,g)}
+    if s.kind==2 {return score(add(s.o,scale(unit(d),s.a)),unit(d),g)}
+    if s.kind==3 {
+        let section=add(s.o,scale(normal,s.a))
+        let n=unit(sub(g.p,section))
+        return score(add(section,scale(n,s.b)),n,g)
+    }
+    let n=sub(scale(normal,std.f64.cos(s.b)),scale(s.z,std.f64.sin(s.b)))
+    score(add(axis,scale(normal,s.a+h*std.f64.tan(s.b))),n,g)
+}
+priv fn clamp(t:f64) -> f64 {std.num.max(0.0,std.num.min(1.0,t))}
+
+// Inverse project a position and its normal. The two probes of a
+// measured section have no stored sheet labels or UV coordinates.
+priv fn project(s:Sheet,g:Probe,u0:f64,v0:f64) -> Fit {
+    let u=u0
+    let v=v0
+    for iter in 0..18 {
+        let p=support_point(s,u,v)
+        let h=0.000001
+        let a=scale(sub(support_point(s,u+h,v),support_point(s,u-h,v)),0.5/h)
+        let b=if s.kind==5 {s.z} else {scale(sub(support_point(s,u,v+h),support_point(s,u,v-h)),0.5/h)}
+        let residual=sub(g.p,p)
+        let n=cross(a,b)
+        let det=dot(n,n)
+        if !(det>1e-25) {break}
+        if len(residual)<1e-8 {return score(p,unit(n),g)}
+        let du=dot(cross(residual,b),n)/det
+        let dv=dot(cross(a,residual),n)/det
+        let x=clamp(u+du)
+        let y=if s.kind==5 {v+dv} else {clamp(v+dv)}
+        if std.f64.abs(x-u)+std.f64.abs(y-v)<1e-13 {break}
+        u=x
+        v=y
+    }
+    Fit{}
+}
+
+priv fn distance_to(s:Sheet,g:Probe) -> Fit {
+    if g.tag!=s.kind {return Fit{}}
+    if s.kind<5 {return analytic(s,g)}
+    let p=if s.kind==5 {planar(g.p,s.z)} else {g.p}
+    let eps=1e-7
+    if p.x<s.low.x-eps || p.x>s.high.x+eps || p.y<s.low.y-eps ||
+       p.y>s.high.y+eps || p.z<s.low.z-eps || p.z>s.high.z+eps {return Fit{}}
+    let best=1e100f64
+    let idx=0u64
+    for i in 0..s.control.len() {
+        let q=point(s.control[i])
+        let d=if s.kind==5 {sub(p,planar(q,s.z))} else {sub(p,q)}
+        let e=dot(d,d)
+        if e<best {best=e;idx=i}
+    }
+    let u=if s.kind==5 {s.u.nodes[idx]} else {s.u.nodes[idx/s.v.n]}
+    let v=if s.kind==5 {dot(sub(g.p,s.control[idx].p),s.z)} else {s.v.nodes[idx%s.v.n]}
+    let fit=project(s,g,u,v)
+    if fit.residual<1e-5 {return fit}
+    for x in [0.5f64,0.1,0.9] {
+        for y in [0.5f64,0.1,0.9] {
+            let q=project(s,g,x,y)
+            if q.residual<fit.residual {fit=q}
+            if fit.residual<1e-5 {return fit}
+            if s.kind==5 {break}
+        }
+    }
+    fit
+}
+
+@derive(Copy)
+priv struct Association {priv sheet:u64,priv positive:bool}
+
+priv fn associate(mut surfaces:Vec<Sheet>,g:Probe) -> Association fails {SurveyError} {
+    if g.tag==0 {
+        let offset=dot(g.n,g.p)
+        for i in 0..surfaces.len() {
+            let s=surfaces[i]
+            if s.kind==0 && len(sub(s.z,g.n))<1e-8 && std.f64.abs(dot(g.n,s.o)-offset)<1e-8 {
+                return .{sheet:i,positive:true}
+            }
+        }
+        let ref=if std.f64.abs(g.n.x)<0.9 {V{x:1.0}} else {V{y:1.0}}
+        let o=scale(g.n,offset)
+        surfaces.push(.{kind:0,o,z:g.n,x:unit(planar(ref,g.n))})
+        return .{sheet:surfaces.len()-1,positive:true}
+    }
+    let best=Fit{}
+    let index=0u64
+    for i in 0..surfaces.len() {
+        if surfaces[i].kind!=g.tag {continue}
+        let fit=distance_to(surfaces[i],g)
+        if g.tag==1 && fit.residual<1e-8 {return .{sheet:i,positive:fit.positive}}
+        if fit.residual<best.residual {best=fit;index=i}
+    }
+    if best.residual>=1e-5 && g.tag==6 {
+        for i in 0..surfaces.len() {
+            let s=surfaces[i]
+            if s.kind!=6 {continue}
+            let p=g.p
+            let eps=1e-7
+            if p.x<s.low.x-eps || p.x>s.high.x+eps || p.y<s.low.y-eps ||
+               p.y>s.high.y+eps || p.z<s.low.z-eps || p.z>s.high.z+eps {continue}
+            let us=s.u.nodes.clone()
+            let vs=s.v.nodes.clone()
+            for k in 0..7 {us.push(k.to_f64()/6.0);vs.push(k.to_f64()/6.0)}
+            for a in us {
+                let u=0.04+0.92*a
+                for b in vs {
+                    let v=0.04+0.92*b
+                    if len(sub(support_point(s,u,v),p))>1e-6 {continue}
+                    let fit=project(s,g,u,v)
+                    if fit.residual<best.residual {best=fit;index=i}
+                }
+            }
+        }
+    }
+    if !(best.residual<1e-5) {
+        fail SurveyError{reason:"No consistent support ${g.tag} near ${g.p.x},${g.p.y},${g.p.z} (residual ${best.residual})"}
+    }
+    .{sheet:index,positive:best.positive}
+}

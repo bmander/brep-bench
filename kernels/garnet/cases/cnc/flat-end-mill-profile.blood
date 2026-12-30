@@ -1,0 +1,160 @@
+// src/revolution/bench/bench_milling.blood#L9-L27
+priv fn level_edges(mut w:Writer,cp:[CutPoint],z:f64) -> CutLevel fails {Error} {
+    let result=CutLevel{}
+    let n=cp.len()
+    for a in cp {result.vertices.push(w.vertex(V{z,..a.p}))}
+    for i in 0..n {
+        let j=(i+1)%n
+        let a=cp[i]
+        let p=V{z,..a.p}
+        let q=V{z,..cp[j].p}
+        let curve=if a.turn==0 {
+            w.line(p,vminus(q,p))?
+        } else {
+            let d=vminus(a.p,a.c)
+            w.circle(V{z,..a.c},V{z:a.turn.to_f64()},unit(d)?,norm(d))
+        }
+        result.edges.push(w.edge(result.vertices[i],result.vertices[j],curve))
+    }
+    result
+}
+// src/revolution/bench/bench_milling.blood#L31-L65
+priv fn mill_flank(mut w:Writer,mut faces:Vec<u64>,bottom:[CutPoint],top:[CutPoint],
+    low:CutLevel,high:CutLevel,z0:f64,z1:f64,rounded:bool,inner:bool) fails {Error} {
+    let seams:Vec<u64>=[]
+    let n=bottom.len()
+    for i in 0..n {
+        let p=V{z:z0,..bottom[i].p}
+        let q=V{z:z1,..top[i].p}
+        let a=low.vertices[i]
+        let b=high.vertices[i]
+        if rounded {
+            seams.push(circular_arc(mut w,V{z:z1,..p},p,q,a,b)?)
+        } else {seams.push(segment(mut w,p,q,a,b)?)}
+    }
+    let z=V{z:1.0}
+    for i in 0..n {
+        let j=(i+1)%n
+        let a=bottom[i]
+        let p=V{z:z0,..a.p}
+        let support=if a.turn==0 {
+            let dir=vminus(bottom[j].p,a.p)
+            plane_at(mut w,p,dir,cross(dir,z))?
+        } else {
+            let axis=w.frame(V{z:z1,..a.c},z,unit(vminus(a.p,a.c))?)
+            let radius=number(norm(vminus(a.p,a.c)))
+            if rounded {w.record("TOROIDAL_SURFACE('',#$axis,$radius,${number(z1-z0)})")}
+            else {w.record("CYLINDRICAL_SURFACE('',#$axis,$radius)")}
+        }
+        let boundary:Vec<u64>=[]
+        w.use_edge(mut boundary,if inner {low.edges[i]} else {high.edges[i]},true)
+        w.use_edge(mut boundary,seams[j],inner)
+        w.use_edge(mut boundary,if inner {high.edges[i]} else {low.edges[i]},false)
+        w.use_edge(mut boundary,seams[i],!inner)
+        faces.push(w.face(boundary,support,!rounded && (a.turn>=0)==inner))
+    }
+}
+// src/revolution/bench/bench_milling.blood#L69-L87
+priv fn mill_loop(mut w:Writer,mut f:Skins,mut floor:Vec<u64>,mut island:Vec<u64>,
+    path:[CutPoint],bottom:[CutPoint],depth:f64,fillet:f64,inner:bool) fails {Error} {
+    let top=level_edges(mut w,path,0.0)?
+    let shoulder=level_edges(mut w,path,fillet-depth)?
+    mill_flank(mut w,mut f.walls,path,path,shoulder,top,fillet-depth,0.0,false,inner)?
+    let upper=signed_ring(mut w,top.edges,inner)
+    if inner {island.push(bound_loop(mut w,upper,true))}
+    else {f.top.push(bound_loop(mut w,upper,false))}
+    if fillet>0.0 {
+        if path.len()!=bottom.len() {fail Error{reason:"mismatched paths"}}
+        let base=level_edges(mut w,bottom,-depth)?
+        mill_flank(mut w,mut f.walls,bottom,path,base,shoulder,-depth,fillet-depth,true,inner)?
+        let ring=signed_ring(mut w,base.edges,!inner)
+        floor.push(bound_loop(mut w,ring,!inner))
+    } else {
+        let ring=signed_ring(mut w,shoulder.edges,!inner)
+        floor.push(bound_loop(mut w,ring,!inner))
+    }
+}
+// src/revolution/bench/bench_milling.blood#L91-L109
+priv fn rounded_path(points:[V],radius:f64,offset:f64) -> Vec<CutPoint> fails {Error} {
+    if !(radius>std.f64.abs(offset)) {fail Error{reason:"offset reaches a curvature center"}}
+    let out:Vec<CutPoint>=[]
+    let n=points.len()
+    let z=V{z:1.0}
+    for i in 0..n {
+        let p=points[i]
+        let u=unit(vminus(p,points[(i+n-1)%n]))?
+        let v=unit(vminus(points[(i+1)%n],p))?
+        if std.f64.abs(inner3(u,v))>1e-12 {fail Error{reason:"expected orthogonal corners"}}
+        let start=addv(p,mul(u,-radius))
+        let end=addv(p,mul(v,radius))
+        let center=addv(start,mul(v,radius))
+        let turn:i64=if cross(u,v).z>0.0 {1} else {-1}
+        out.push(CutPoint{p:addv(start,mul(cross(u,z),offset)),c:center,turn})
+        out.push(CutPoint{p:addv(end,mul(cross(v,z),offset))})
+    }
+    out
+}
+// src/revolution/bench/bench_milling.blood#L111-L129
+priv fn flower_path(offset:f64) -> Vec<CutPoint> fails {Error} {
+    let points:Vec<V>=[]
+    for i in 0..12 {
+        let a=std.f64.PI*i.to_f64()/6.0
+        let radius=if i%2==0 {30.0} else {40.0}
+        points.push(V{x:60.0+radius*std.f64.cos(a),y:60.0+radius*std.f64.sin(a)})
+    }
+    let out:Vec<CutPoint>=[]
+    for i in 0..12 {
+        let center=points[i]
+        let other=points[(i+11)%12]
+        let outward=i%2==0
+        let a=if outward {center} else {other}
+        let b=if outward {other} else {center}
+        let p=addv(a,mul(unit(vminus(b,a))?,12.0+offset))
+        out.push(CutPoint{p,c:center,turn:if outward {1} else {-1}})
+    }
+    out
+}
+// src/revolution/bench/bench_milling.blood#L131-L138
+priv fn finish_pocket(move w:Writer,move f:Skins,floor:[u64],island:[u64],stock:f64,depth:f64) -> str fails {Error} {
+    let base=plane_at(mut w,V{z:-depth},V{x:1.0},V{z:1.0})?
+    let summit=plane_at(mut w,V{},V{x:1.0},V{z:1.0})?
+    f.walls.push(face_loops(mut w,floor,base))
+    f.walls.push(face_loops(mut w,island,summit))
+    close_stock(mut w,mut f,-stock,0.0)
+    finish_faces(move w,f.walls)
+}
+// src/revolution/bench/bench_milling.blood#L140-L164
+priv fn mill_profile(flower:bool) -> str fails {Error} {
+    let x:Vec<V>=[V{x:45.0,y:10.0},V{x:75.0,y:10.0},V{x:75.0,y:30.0},V{x:100.0,y:30.0},
+        V{x:100.0,y:60.0},V{x:75.0,y:60.0},V{x:75.0,y:80.0},V{x:45.0,y:80.0},
+        V{x:45.0,y:60.0},V{x:20.0,y:60.0},V{x:20.0,y:30.0},V{x:45.0,y:30.0}]
+    let stock=if flower {16.0} else {15.0}
+    let p=Plate{length:120.0,width:if flower {120.0} else {90.0},height:stock,z:-stock}
+    let w=raised(false)
+    let f=Skins{}
+    sweep_loop(mut w,mut f,outline(p),-stock,0.0,true)?
+    let floor:Vec<u64>=[]
+    let island:Vec<u64>=[]
+    // Identical repeated laps leave the swept boundary of the deepest
+    // lap. Offset the center path by the side and flat-end radii.
+    let depth=if flower {10.0} else {9.0}
+    for i in 0..2 {
+        let sign=if i==0 {1.0} else {-1.0}
+        if flower {
+            mill_loop(mut w,mut f,mut floor,mut island,flower_path(sign*4.0)?,
+                flower_path(sign*2.5)?,depth,1.5,i==1)?
+        } else {
+            mill_loop(mut w,mut f,mut floor,mut island,rounded_path(x,6.0,sign*3.0)?,[],depth,0.0,i==1)?
+        }
+    }
+    finish_pocket(move w,move f,floor,island,stock,depth)?
+}
+// src/revolution/bench/bench_milling.blood#L198-L201
+pub fn mill_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround cnc/flat-end-mill-profile: construct the two signed offsets of the deepest repeated lap
+        "cnc/flat-end-mill-profile" => mill_profile(false)?
+// src/revolution/bench/bench_milling.blood#L206-L208
+        _=>fail Error{reason:"unknown milling operation"}
+    }
+}

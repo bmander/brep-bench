@@ -1,0 +1,66 @@
+// src/revolution/bench/bench_roof.blood#L4-L15
+priv fn polynomial_patch(mut w:Writer,coords:[V],nv:u64,u:Basis,v:Basis) -> u64 {
+    let grid=""
+    for i in 0..coords.len()/nv {
+        let row:Vec<u64>=[]
+        for j in 0..nv {row.push(w.point(coords[i*nv+j]))}
+        if i>0 {grid.push(",")}
+        grid.push("(${refs(row)})")
+    }
+    let du=u.degree
+    let dv=v.degree
+    w.record("B_SPLINE_SURFACE_WITH_KNOTS('',$du,$dv,($grid),.UNSPECIFIED.,${flag(u.closed)},${flag(v.closed)},.F.,${u.mult},${v.mult},${u.knots},${v.knots},.UNSPECIFIED.)")
+}
+// src/revolution/bench/bench_roof.blood#L23-L26
+priv fn segment(mut w:Writer,a:V,b:V,start:u64,end:u64) -> u64 fails {Error} {
+    let curve=w.line(a,addv(b,mul(a,-1.0)))?
+    w.edge(start,end,curve)
+}
+// src/revolution/bench/bench_roof.blood#L28-L31
+priv fn plane_at(mut w:Writer,o:V,x:V,z:V) -> u64 fails {Error} {
+    let frame=w.frame(o,unit(z)?,unit(x)?)
+    w.record("PLANE('',#$frame)")
+}
+// src/revolution/bench/bench_roof.blood#L139-L171
+priv fn coons_half() -> str fails {Error} {
+    let a=V{x:10.0,y:10.0,z:10.0}
+    let b=V{x:10.0,y:-10.0,z:-10.0}
+    let c=V{x:-10.0,y:10.0,z:-10.0}
+    let d=V{x:-10.0,y:-10.0,z:10.0}
+    let w=Writer{data:header(),id:15}
+    let roof=polynomial_patch(mut w,[d,c,b,a],2,bezier_basis(2),bezier_basis(2))
+    let p:[V;4]=[d,b,a,c]
+    let vertices:Vec<u64>=[]
+    for q in p {vertices.push(w.vertex(q))}
+    let ids:Vec<u64>=[]
+    let edges:Vec<u64>=[]
+    for i in 0..4 {
+        let j=(i+1)%4
+        edges.push(segment(mut w,p[i],p[j],vertices[i],vertices[j])?)
+        w.use_edge(mut ids,edges[i],true)
+    }
+    let faces:Vec<u64>=[w.face(ids,roof,true)]
+    let mid=segment(mut w,b,c,vertices[1],vertices[3])?
+    for t in 0..2 {
+        let f:Vec<u64>=[]
+        let k=t*2
+        w.use_edge(mut f,edges[k],false)
+        w.use_edge(mut f,edges[(k+3)%4],false)
+        w.use_edge(mut f,mid,t==1)
+        let o=p[k]
+        let u=addv(p[(k+3)%4],mul(o,-1.0))
+        let v=addv(p[k+1],mul(o,-1.0))
+        let plane=plane_at(mut w,o,u,cross(u,v))?
+        faces.push(w.face(f,plane,true))
+    }
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_roof.blood#L173-L174
+pub fn roof_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_roof.blood#L203-L207
+        // workaround fill/tetrahedron-halved-by-a-coons-patch: sew the two retained triangles directly to the bilinear Coons patch
+        "fill/tetrahedron-halved-by-a-coons-patch" => coons_half()?
+        _ => fail Error{reason:"unknown roof"}
+    }
+}

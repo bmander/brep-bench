@@ -1,0 +1,174 @@
+// src/revolution/bench/bench_tube.blood#L26-L30
+priv fn normal_section(p:V,tangent:V,radius:f64) -> Slice fails {Error} {
+    let t=unit(tangent)?
+    let x=unit(cross(V{z:1.0},t))?
+    Slice{p,x:mul(x,radius),y:mul(cross(t,x),radius)}
+}
+// src/revolution/bench/bench_tube.blood#L32-L76
+priv fn rail_at(rail:TubeRail,t:f64) -> Slice fails {Error} {
+    let tau=2.0*std.f64.PI
+    match rail {
+        .Coil(c) => {
+            let angle=t*tau*c.turns
+            let u=V{x:std.f64.cos(angle),y:std.f64.sin(angle)}
+            let p=addv(mul(u,c.radius),V{z:t*c.pitch*c.turns})
+            let dz=c.pitch/tau
+            let tangent=unit(V{x:-u.y*c.radius,y:u.x*c.radius,z:dz})?
+            Slice{p,x:mul(u,c.section),y:mul(cross(tangent,u),c.section)}
+        }
+        .Cubic(cp,width) => {
+            let r=1.0-t
+            let p=addv(addv(mul(cp[0],r*r*r),mul(cp[1],3.0*t*r*r)),
+                addv(mul(cp[2],3.0*r*t*t),mul(cp[3],t*t*t)))
+            let d=addv(addv(mul(vminus(cp[1],cp[0]),r*r),mul(vminus(cp[2],cp[1]),2.0*t*r)),
+                mul(vminus(cp[3],cp[2]),t*t))
+            normal_section(p,d,width)?
+        }
+        .Duct(half,taper) => {
+            let a=0.25*tau*t
+            let x=V{x:std.f64.cos(a),y:std.f64.sin(a)}
+            let size=half-t*taper
+            Slice{p:mul(x,30.0),x:mul(x,size),y:V{z:-size}}
+        }
+        .Trefoil => {
+            let a=if t==1.0 {0.0} else {tau*t}
+            let p=V{x:4.0*std.f64.cos(2.0*a),y:4.0*std.f64.sin(2.0*a),z:3.0*std.f64.cos(3.0*a)}
+            let d=V{x:-2.0*p.y,y:2.0*p.x,z:-9.0*std.f64.sin(3.0*a)}
+            let k=5.0-3.0*std.f64.sin(3.0*a)
+            normal_section(mul(p,10.0/k),addv(mul(d,k),mul(p,3.0*p.z)),1.0)?
+        }
+        .Swing => {
+            let a=t*std.f64.PI/2.0
+            let x=V{x:std.f64.cos(a),y:std.f64.sin(a)}
+            Slice{p:mul(x,12.0),x:mul(x,-3.0),y:V{z:3.0}}
+        }
+        .Rolling => {
+            let a=std.f64.PI*t
+            let arm=V{x:5.0*std.f64.cos(a),y:5.0*std.f64.sin(a)}
+            let p=addv(arm,V{x:25.0*t})
+            normal_section(p,V{x:25.0-std.f64.PI*arm.y,y:std.f64.PI*arm.x},1.0)?
+        }
+    }
+}
+// src/revolution/bench/bench_tube.blood#L81-L93
+priv fn cardinal(d:u64) -> Vec<Vec<f64>> {
+    let basis:Vec<Vec<f64>>=[]
+    for i in 0..=d {
+        let cp:Vec<f64>=[1.0]
+        for j in 0..=d {
+            if i==j {continue}
+            let diff=i.to_f64()-j.to_f64()
+            cp=bernstein_product(cp,[-j.to_f64()/diff,(d-j).to_f64()/diff])
+        }
+        basis.push(move cp)
+    }
+    basis
+}
+// src/revolution/bench/bench_tube.blood#L95-L120
+priv fn rail_controls(path:TubeRail,start:f64,end:f64,spans:u64,d:u64,basis:[Vec<f64>]) -> Vec<Slice> fails {Error} {
+    let out:Vec<Slice>=[]
+    for k in 0..spans {
+        let pts:Vec<Slice>=[]
+        for j in 0..=d {
+            let u=(k*d+j).to_f64()/(spans*d).to_f64()
+            pts.push(rail_at(path,(1.0-u)*start+u*end)?)
+        }
+        out.push(pts[0])
+        for i in 1..d {
+            let origin=pts[0]
+            let p=origin.p
+            let x=origin.x
+            let y=origin.y
+            for j in 1..=d {
+                let c=basis[j][i]
+                p=addv(p,mul(vminus(pts[j].p,origin.p),c))
+                x=addv(x,mul(vminus(pts[j].x,origin.x),c))
+                y=addv(y,mul(vminus(pts[j].y,origin.y),c))
+            }
+            out.push(Slice{p,x,y})
+        }
+    }
+    out.push(rail_at(path,end)?)
+    out
+}
+// src/revolution/bench/bench_tube.blood#L125-L130
+priv fn ring_at(mut w:Writer,f:Slice) -> Rim fails {Error} {
+    let axis=unit(cross(f.x,f.y))?
+    let circle=w.circle(f.p,axis,unit(f.x)?,norm(f.x))
+    let vertex=w.vertex(addv(f.p,f.x))
+    Rim{id:w.edge(vertex,vertex,circle),vertex}
+}
+// src/revolution/bench/bench_tube.blood#L132-L140
+priv fn pipe_end(mut w:Writer,f:Slice,edge:u64,end:bool,round:bool) -> u64 fails {Error} {
+    let axis=unit(cross(f.x,f.y))?
+    let ax=w.frame(f.p,axis,unit(f.x)?)
+    let surf=if round {w.record("SPHERICAL_SURFACE('',#$ax,${number(norm(f.x))})")}
+        else {w.record("PLANE('',#$ax)")}
+    let ids:Vec<u64>=[]
+    w.use_edge(mut ids,edge,end)
+    w.face(ids,surf,end || round)
+}
+// src/revolution/bench/bench_tube.blood#L142-L172
+priv fn pipe_patch(mut w:Writer,cp:[Slice],basis:Basis,a:Rim,b:Rim) -> u64 {
+    let xs:[f64;9]=[1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0,1.0,1.0]
+    let ys:[f64;9]=[0.0,1.0,1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0]
+    let points=""
+    let weights=""
+    let trace:Vec<V>=[]
+    for i in 0..9 {
+        let row:Vec<u64>=[]
+        let wt=""
+        let q=if i%2==0 {"1."} else {"0.7071067811865476"}
+        for section in cp {
+            let p=section.sample(xs[i],ys[i])
+            if i==0 {trace.push(p)}
+            row.push(w.point(p))
+            if !wt.is_empty() {wt.push(",")}
+            wt.push(q)
+        }
+        if i>0 {points.push(",");weights.push(",")}
+        points.push("(${refs(row)})")
+        weights.push("($wt)")
+    }
+    let surface=net_surface(mut w,points,weights,circle_basis(),basis)
+    let profile=polynomial_curve(mut w,trace,basis)
+    let path=w.edge(a.vertex,b.vertex,profile)
+    let ids:Vec<u64>=[]
+    w.use_edge(mut ids,a.id,true)
+    w.use_edge(mut ids,path,true)
+    w.use_edge(mut ids,b.id,false)
+    w.use_edge(mut ids,path,false)
+    w.face(ids,surface,true)
+}
+// src/revolution/bench/bench_tube.blood#L176-L197
+priv fn pipe_rail(path:TubeRail,panels:u64,spans:u64,round:bool,closed:bool) -> str fails {Error} {
+    let w=raised(false)
+    let d:u64=9
+    let basis=cardinal(d)
+    let v=equal_spans(d,spans)
+    let faces:Vec<u64>=[]
+    let first=rail_at(path,0.0)?
+    let start=ring_at(mut w,first)?
+    if !closed {faces.push(pipe_end(mut w,first,start.id,false,round)?)}
+    let a=start
+    for k in 0..panels {
+        let lo=k.to_f64()/panels.to_f64()
+        let hi=(k+1).to_f64()/panels.to_f64()
+        let controls=rail_controls(path,lo,hi,spans,d,basis)?
+        let last=controls[controls.len()-1]
+        let b=if closed && k+1==panels {start} else {ring_at(mut w,last)?}
+        faces.push(pipe_patch(mut w,controls,v,a,b))
+        a=b
+    }
+    if !closed {faces.push(pipe_end(mut w,rail_at(path,1.0)?,a.id,true,round)?)}
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_tube.blood#L224-L225
+pub fn tube_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_tube.blood#L243-L247
+        // workaround swept/ball-turned-while-slid: the center traces a curtate trochoid, with a normal tube and hemispherical ends
+        "swept/ball-turned-while-slid" => pipe_rail(.Rolling,4,5,true,false)?
+        _=>fail Error{reason:"unknown rail sweep"}
+    }
+}

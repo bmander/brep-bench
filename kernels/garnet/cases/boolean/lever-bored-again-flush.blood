@@ -1,0 +1,10 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L136-L137
+        // workaround boolean/lever-bored-again-flush: clip the arm to the surviving hub wall and join matching sectors
+        "boolean/lever-bored-again-flush" => lever(12.0,8.0,5.0,40.0,20.0,5.0,15.0)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

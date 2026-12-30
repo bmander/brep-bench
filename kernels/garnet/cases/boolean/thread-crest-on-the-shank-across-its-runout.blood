@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_limited.blood#L125-L126
+pub fn limited_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_limited.blood#L132-L132
+        "boolean/thread-crest-on-the-shank-across-its-runout" => threaded_shank(ThreadRidge{major:4.0,pitch:1.25,shoulder:7.5,taper:10.625,cutoff:15.625,end:18.125})?,
+// src/revolution/bench/bench_limited.blood#L142-L144
+        _ => fail Error{reason:"unsupported bounded feature"}
+    }
+}

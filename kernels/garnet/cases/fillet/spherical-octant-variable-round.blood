@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_limited.blood#L125-L126
+pub fn limited_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_limited.blood#L133-L133
+        "fillet/spherical-octant-variable-round" => radial_round(2.0,8.0,0.5)?,
+// src/revolution/bench/bench_limited.blood#L142-L144
+        _ => fail Error{reason:"unsupported bounded feature"}
+    }
+}

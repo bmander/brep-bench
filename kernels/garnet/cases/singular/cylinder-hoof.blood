@@ -1,0 +1,34 @@
+// src/revolution/bench/bench_singular.blood#L3-L26
+priv fn inclined_hoof(r:f64,theta:f64) -> str fails {Error} {
+    let w=raised(false)
+    let p=w.vertex(V{y:-r})
+    let q=w.vertex(V{y:r})
+    let base=w.circle(V{},V{z:1.0},V{x:1.0},r)
+    let s=std.f64.sin(theta)
+    let c=std.f64.cos(theta)
+    let ax=w.frame(V{},V{x:-s,z:c},V{x:c,z:s})
+    let top=w.record("ELLIPSE('',#$ax,${number(r/c)},${number(r)})")
+    let upper=w.record("PLANE('',#$ax)")
+    let lower=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    let upright=w.frame(V{},V{z:1.0},V{x:-1.0})
+    let cylinder=w.record("CYLINDRICAL_SURFACE('',#$upright,${number(r)})")
+    let a=w.edge(p,q,base)
+    let b=w.edge(p,q,top)
+    let chord=segment(mut w,V{y:r},V{y:-r},q,p)?
+    let bottom=signed_ring(mut w,[a,chord],false)
+    let roof=signed_ring(mut w,[b,chord],true)
+    let arc:Vec<u64>=[]
+    w.use_edge(mut arc,a,true)
+    w.use_edge(mut arc,b,false)
+    let faces:Vec<u64>=[w.face(bottom,lower,true),w.face(roof,upper,true),w.face(arc,cylinder,true)]
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_singular.blood#L150-L153
+pub fn singular_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround singular/cylinder-hoof: explicit elliptical trim from the inclined cutting plane
+        "singular/cylinder-hoof" => inclined_hoof(5.0,std.f64.PI/6.0)?
+// src/revolution/bench/bench_singular.blood#L162-L164
+        _=>fail Error{reason:"unknown singular trim"}
+    }
+}

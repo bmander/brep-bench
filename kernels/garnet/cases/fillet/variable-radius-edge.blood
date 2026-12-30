@@ -1,0 +1,14 @@
+// src/fullblend/fullblend_rail_recipes.blood#L19-L24
+priv fn rail_recipe(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    let square=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,10.0),pr_xy(0.0,10.0)]
+    match id {
+// src/fullblend/fullblend_rail_recipes.blood#L56-L57
+        // workaround fillet/variable-radius-edge: corresponding rational quadratics
+        "fillet/variable-radius-edge" => rail_variable(f,square,2,10.0,1.0,2.0)?
+// src/fullblend/fullblend_rail_recipes.blood#L76-L78
+        _ => sk_bench(id)?
+    }
+}

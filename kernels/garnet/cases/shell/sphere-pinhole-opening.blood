@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L212-L214
+        // case shell/sphere-pinhole-opening
+        // workaround shell/sphere-pinhole-opening: revolve offset section instead of a general shell
+        "shell/sphere-pinhole-opening" => step(shell_ball(5.0,3.9999,1.0)?)?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

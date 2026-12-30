@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L118-L118
+        "scale/ball-screwed-round-a-tight-helix-ten-times-larger" => sweep_ball_screw(ScrewRail{radius:15.0,pitch:30.0,turns:2.0,ball:20.0},.None)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

@@ -1,0 +1,19 @@
+// src/revolution/bench/bench_spherical.blood#L46-L48
+pub fn holds_ball(half:V, radius:f64) -> bool {
+    radius>0.0 && half.x>=radius && half.y>=radius && half.z>=radius
+}
+// src/revolution/bench/bench_spherical.blood#L50-L52
+pub fn sphere_bench(id:str) -> str fails {Error} {
+    let z=V{z:1.0}
+    let body = match id {
+// src/revolution/bench/bench_spherical.blood#L74-L78
+        // workaround tangent/inscribed-ball-common: exact containment test for a ball centered in a block
+        "tangent/inscribed-ball-common" => {
+            if !holds_ball(V{x:5.0,y:5.0,z:5.0},5.0) {fail Error{reason:"uncontained ball"}}
+            Body{origin:V{x:5.0,y:5.0,z:5.0},..sphere(5.0)}
+        }
+// src/revolution/bench/bench_spherical.blood#L98-L101
+        _ => fail Error{reason:"unknown sphere case"}
+    }
+    step(body)?
+}

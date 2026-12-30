@@ -437,6 +437,19 @@
       "source": "kernels/occt-rs/src/cases/{category}/{name_snake}.rs",
       "step": true,
       "binary": ["kernels/occt-rs/target/release/brep-bench-occt-rs"]
+    },
+    {
+      "name": "garnet",
+      "kernel": "https://github.com/bherbruck/garnet",
+      "license": "Apache-2.0",
+      "backend": "Blood",
+      "frontend": "Blood",
+      "build": ["python3", "kernels/garnet/build.py"],
+      "command": ["kernels/garnet/target/bin/garnet-linux-x86_64", "--bench"],
+      "version": ["kernels/garnet/target/bin/garnet-linux-x86_64", "--bench", "--version"],
+      "source": "kernels/garnet/cases/{case}.blood",
+      "step": true,
+      "binary": ["kernels/garnet/target/bin/garnet-linux-x86_64"]
     }
   ]
 }

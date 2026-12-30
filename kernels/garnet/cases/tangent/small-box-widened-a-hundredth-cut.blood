@@ -1,0 +1,30 @@
+// src/bench/bench_placed.blood#L3-L3
+priv fn bench_xyz(x: f64, y: f64, z: f64) -> XYZ { XYZ { x, y, z } }
+// src/bench/bench_placed.blood#L5-L10
+priv fn bench_frame() -> Placement {
+    Placement {
+        origin: bench_xyz(0.0,0.0,0.0),
+        x: bench_xyz(1.0,0.0,0.0), y: bench_xyz(0.0,1.0,0.0), z: bench_xyz(0.0,0.0,1.0)
+    }
+}
+// src/bench/bench_placed.blood#L12-L15
+priv fn bench_brick(lo: XYZ, hi: XYZ) -> RectBody fails { RectError } {
+    let bricks: Vec<Brick> = [Brick { lo, hi }]
+    from_bricks(bench_frame(), bricks)?
+}
+// src/bench/bench_placed.blood#L42-L44
+priv fn floating_case(id: str, params: str) -> RectBody fails { RectError } {
+    let frame = bench_frame()
+    match id {
+// src/bench/bench_placed.blood#L60-L66
+        "tangent/small-box-widened-a-hundredth-cut" => {
+            let inner = 0.0015/2.0
+            let outer = 1.01*inner
+            let tool = bench_brick(bench_xyz(-inner,-inner,0.0),bench_xyz(inner,inner,0.0015))?
+            let stock = bench_brick(bench_xyz(-outer,-outer,0.0),bench_xyz(outer,outer,0.0015))?
+            rect_boolean(stock,.Cut,tool)?
+        }
+// src/bench/bench_placed.blood#L89-L91
+        _ => fail .Unsupported
+    }
+}

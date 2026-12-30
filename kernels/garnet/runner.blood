@@ -1,0 +1,107 @@
+namespace garnet
+
+priv fn refusal(reason: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("{\"status\":\"refused\",\"reason\":\"$reason\"}\n")?
+    0
+}
+
+priv fn publish_step(path: str, text: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(path, text)?
+    std.sys.Stdio.write_out("{\"status\":\"ok\"}\n")?
+    0
+}
+
+/// brep-bench command protocol. No case files or target measures are loaded.
+pub fn bench_main(args: [str]) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    if args.len() == 2 && args[1] == "--version" {
+        std.sys.Stdio.write_out("Garnet 0.3.0 native Blood\n")?
+        return 0
+    }
+    if args.len() != 3 && args.len() != 4 { return 2 }
+    let id = args[1]
+    if id=="integration/benchy" && args.len()==4 {
+        if (try garnet.vessel.ship(step_preamble())) is .Ok(text) {return publish_step(args[3],text)?}
+        return refusal("Could not fit and close the measured vessel")?
+    }
+    if id=="swept/tumbling-benchy" {
+        if (try garnet.vessel.tumbling_ship()) is .Ok(mesh) {return iso_publish(mesh,args[2])?}
+        return refusal("Could not construct the swept vessel contour")?
+    }
+    if id=="swept/tapered-thread-turned-once-in-mesh" {
+        if (try worm_motion()) is .Ok(mesh) {return iso_publish(mesh,args[2])?}
+        return refusal("tool motion did not resolve to one closed component")?
+    }
+    if id.starts_with("swept/tumbling-torus") {
+        if (try rm_case(id)) is .Ok(mesh) {return iso_publish(mesh,args[2])?}
+    }
+    if id=="cnc/ball-end-surface-raster" || id=="cnc/five-axis-dome" ||
+       id=="swept/bull-nose-carried-along-a-spline" || id=="swept/bull-nose-along-a-looping-spline" ||
+       id=="swept/ring-carried-along-a-spline" {
+        return machine_export(id,args[2])?
+    }
+    let code = orthogonal_case(id)
+    if !code.is_empty() {
+        let result: Option<Solid> = try build(code)
+        let .Some(body) = result else { return refusal("orthogonal construction or topology failed")? }
+        if args.len() == 4 {
+            let step = try body.step()
+            if step is .Ok(text) { return publish_step(args[3], text)? }
+        }
+        std.sys.Fs.write_atomic(args[2], body.ascii_stl())?
+        let m = body.measures()
+        let v = m.volume_um3.to_f64()/1000000000.0
+        let a = m.area_um2.to_f64()/1000000.0
+        let count = body.quads().len()
+        std.sys.Stdio.write_out("{\"status\":\"ok\",\"valid\":true,\"volume\":$v,\"area\":$a,\"faces\":{\"plane\":$count},\"step_error\":\"STEP transfer requires exactly one shell\"}\n")?
+        return 0
+    }
+    let params = std.sys.Env.var("BREP_BENCH_PARAMS") ?? ""
+    if args.len() == 4 {
+        if bench_polyhedra(id, params) is .Some(text) { return publish_step(args[3], text)? }
+        if extra_bench(id, params) is .Some(text) { return publish_step(args[3], text)? }
+        if blend_bench(id, params) is .Some(text) { return publish_step(args[3], text)? }
+        if manifold_bench(id, params) is .Some(text) { return publish_step(args[3], text)? }
+        if crossing_bench(id, params) is .Some(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.sphere_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.net_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.composition_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try small_bars(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.roof_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.guide_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.closed_net_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.trim_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.arrangement_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.tetra_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.singular_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.tube_bench(id,params)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.vault_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.elbow_bench(id,params)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.groove_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.mill_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.stitched_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.folded_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.planar_cut_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.pipe_cross_bench(id,params)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.exceptional_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.conic_offset_bench(id,params)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.annular_bench(id,params)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.limited_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        if (try garnet.revolution.nist_bench(id)) is .Ok(text) { return publish_step(args[3], text)? }
+        let placed = try floating_case(id, params)
+        if placed is .Ok(solid) {
+            let encoded = try solid.step()
+            if encoded is .Ok(text) { return publish_step(args[3], text)? }
+            return refusal("placed solid needs a single STEP outer shell")?
+        }
+        if (try hull_case(id,params)) is .Ok(hull) {
+            if (try hull.step()) is .Ok(text) { return publish_step(args[3], text)? }
+            return refusal("convex support plane export failed")?
+        }
+        let plate:Option<str>=try garnet.revolution.plate_case(id,params)
+        if plate is .Some(text) {return publish_step(args[3],text)?}
+        if revolution_cases(id,params) is .Some(text) { return publish_step(args[3], text)? }
+    }
+    refusal("No native construction for this case in the Garnet runner")?
+}

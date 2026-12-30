@@ -1,0 +1,28 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L350-L361
+        // case offset/slant-cut-cylinder-grown
+        // case offset/slant-cut-cylinder-grown-by-a-half
+        // case offset/slant-cut-cylinder-grown-by-one-and-a-half
+        // case offset/slant-cut-cylinder-grown-by-two
+        // case offset/slant-cut-cylinder-grown-by-four
+        // case offset/slant-cut-cylinder-grown-past-its-ellipse-curvature
+        // case offset/cylinder-cut-at-thirty-degrees-grown
+        "offset/slant-cut-cylinder-grown" | "offset/slant-cut-cylinder-grown-by-a-half" |
+        "offset/slant-cut-cylinder-grown-by-one-and-a-half" | "offset/slant-cut-cylinder-grown-by-two" |
+        "offset/slant-cut-cylinder-grown-by-four" | "offset/slant-cut-cylinder-grown-past-its-ellipse-curvature" |
+        "offset/cylinder-cut-at-thirty-degrees-grown" => {
+            let d=match id {
+// src/dispatch/dispatch_manifold.blood#L366-L371
+                "offset/slant-cut-cylinder-grown-past-its-ellipse-curvature" => 2.5
+                _ => 1.0
+            }
+            let angle=if id=="offset/cylinder-cut-at-thirty-degrees-grown" {30.0f64} else {45.0}
+            garnet.revolution.slant_growth(3.0,10.0,slope_bench(angle),d) ?? fail .Failed
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

@@ -1,0 +1,13 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L119-L123
+        "swept/ball-screwed-round-a-tight-helix-on-a-tilted-axis" => {
+            let u=unit(V{x:2.0,y:-2.0,z:1.0})?
+            let v=unit(V{x:2.0,y:1.0,z:-2.0})?
+            sweep_ball_screw(ScrewRail{radius:1.5,pitch:3.0,turns:2.0,ball:2.0},.Some(AxisMap{o:V{},x:u,y:v,z:cross(u,v)}))?
+        }
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_net.blood#L141-L144
+pub fn net_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround geometry/oloid: ruled support hull of two circles using polynomial approximations of the analytic contact maps
+        "geometry/oloid" => oloid(10.0)?
+// src/revolution/bench/bench_net.blood#L172-L174
+        _ => fail Error{reason:"unknown tensor loft case"}
+    }
+}

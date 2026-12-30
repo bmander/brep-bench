@@ -1,0 +1,16 @@
+// src/revolution/bench/bench_spherical.blood#L50-L52
+pub fn sphere_bench(id:str) -> str fails {Error} {
+    let z=V{z:1.0}
+    let body = match id {
+// src/revolution/bench/bench_spherical.blood#L91-L101
+        // workaround swept/ring-lying-flat-turned-whole: turn the stadium swept by rotating the tube's center circle
+        "swept/ring-lying-flat-turned-whole" => {
+            // Every center on the radius-3 circle, offset by 8, traces a
+            // parallel from radius 5 to 11. Thicken that annulus by one.
+            turn([node(5.0,-1.0),arc(11.0,-1.0,11.0,0.0,1),
+                  node(11.0,1.0),arc(5.0,1.0,5.0,0.0,1)])
+        }
+        _ => fail Error{reason:"unknown sphere case"}
+    }
+    step(body)?
+}

@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_coffset.blood#L104-L105
+pub fn conic_offset_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_coffset.blood#L109-L109
+        "fillet/elliptic-cylinder-rim" | "chamfer/elliptic-cylinder-rim" => elliptic_lip(10.0,6.0,8.0,2.0,V{},.Outside,id.starts_with("chamfer/"))?,
+// src/revolution/bench/bench_coffset.blood#L126-L128
+        _ => fail Error{reason:"unsupported conic offset"}
+    }
+}

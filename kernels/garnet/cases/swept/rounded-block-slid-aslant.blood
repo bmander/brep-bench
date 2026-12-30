@@ -1,0 +1,10 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L128-L129
+        // workaround swept/rounded-block-slid-aslant: adding the travel segment commutes with dilation by the rounding ball
+        "swept/rounded-block-slid-aslant" => rounded_zonotope(V{x:1.0,y:1.0,z:1.0},[V{x:8.0},V{y:4.0},V{z:2.0},V{x:8.0,y:5.0,z:3.0}],1.0)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

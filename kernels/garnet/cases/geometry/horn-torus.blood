@@ -1,0 +1,19 @@
+// src/revolution/bench/bench_spherical.blood#L5-L11
+pub fn outer_torus(major:f64, minor:f64) -> Body fails {Error} {
+    if !(major>0.0 && minor>0.0) {fail Error{reason:"positive torus radii required"}}
+    if major>=minor {return torus(major,minor)}
+    let z=std.f64.sqrt((minor-major)*(minor+major))
+    turn([arc(0.0,-z,major,0.0,1),arc(major,-minor,major,0.0,1),
+          arc(major+minor,0.0,major,0.0,1),arc(major,minor,major,0.0,1),node(0.0,z)])
+}
+// src/revolution/bench/bench_spherical.blood#L50-L52
+pub fn sphere_bench(id:str) -> str fails {Error} {
+    let z=V{z:1.0}
+    let body = match id {
+// src/revolution/bench/bench_spherical.blood#L90-L90
+        "geometry/horn-torus" => outer_torus(5.0,5.0)?
+// src/revolution/bench/bench_spherical.blood#L98-L101
+        _ => fail Error{reason:"unknown sphere case"}
+    }
+    step(body)?
+}

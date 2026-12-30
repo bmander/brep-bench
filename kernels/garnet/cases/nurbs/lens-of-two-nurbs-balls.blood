@@ -1,0 +1,60 @@
+// src/revolution/bench/bench_spindles.blood#L99-L122
+priv fn ball_net(mut w:Writer,x:f64,r:f64) -> u64 {
+    let q=std.f64.sqrt(0.5)
+    let xs:[f64;9]=[1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0,1.0,1.0]
+    let ys:[f64;9]=[0.0,1.0,1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0]
+    let radii:[f64;5]=[0.0,r,r,r,0.0]
+    let heights:[f64;5]=[-r,-r,0.0,r,r]
+    let points=""
+    let weights=""
+    for i in 0..9 {
+        let cp:Vec<u64>=[]
+        let wt=""
+        for j in 0..5 {
+            cp.push(w.point(V{x:x+xs[i]*radii[j],y:ys[i]*radii[j],z:heights[j]}))
+            if j!=0 {wt.push(",")}
+            let a=if i%2==0 {1.0} else {q}
+            let b=if j%2==0 {1.0} else {q}
+            wt.push(number(a*b))
+        }
+        if i>0 {points.push(",");weights.push(",")}
+        points.push("(${refs(cp)})")
+        weights.push("($wt)")
+    }
+    net_surface(mut w,points,weights,circle_basis(),quadrant_pair())
+}
+// src/revolution/bench/bench_spindles.blood#L127-L151
+priv fn net_lens(r:f64,offset:f64) -> str fails {Error} {
+    if !(r>offset && offset>0.0) {fail Error{reason:"invalid lens"}}
+    let w=raised(false)
+    let radius=std.f64.sqrt((r-offset)*(r+offset))
+    let a=ball_net(mut w,-offset,r)
+    let b=ball_net(mut w,offset,r)
+    let p=w.vertex(V{z:-radius})
+    let q=w.vertex(V{z:radius})
+    let circle=w.circle(V{},V{x:1.0},V{y:1.0},radius)
+    let x=w.edge(p,q,circle)
+    let y=w.edge(q,p,circle)
+    let meridian=w.circle(V{x:-offset},V{y:-1.0},V{x:1.0},r)
+    let z=w.edge(p,q,meridian)
+    let f0:Vec<u64>=[]
+    let f1:Vec<u64>=[]
+    let f2:Vec<u64>=[]
+    w.use_edge(mut f0,x,true)
+    w.use_edge(mut f0,z,false)
+    w.use_edge(mut f1,z,true)
+    w.use_edge(mut f1,y,true)
+    w.use_edge(mut f2,y,false)
+    w.use_edge(mut f2,x,false)
+    let faces:Vec<u64>=[w.face(f0,a,true),w.face(f1,a,true),w.face(f2,b,true)]
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_spindles.blood#L153-L154
+pub fn tetra_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_spindles.blood#L161-L165
+        // workaround nurbs/lens-of-two-nurbs-balls: trim both rational nets by the analytic bisector circle
+        "nurbs/lens-of-two-nurbs-balls" => net_lens(5.0,3.0)?
+        _=>fail Error{reason:"unknown spherical patch arrangement"}
+    }
+}

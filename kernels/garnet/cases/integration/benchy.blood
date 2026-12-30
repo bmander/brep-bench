@@ -1,0 +1,17 @@
+// src/bench/bench.blood#L3-L6
+priv fn refusal(reason: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("{\"status\":\"refused\",\"reason\":\"$reason\"}\n")?
+    0
+}
+// src/bench/bench.blood#L8-L13
+priv fn publish_step(path: str, text: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(path, text)?
+    std.sys.Stdio.write_out("{\"status\":\"ok\"}\n")?
+    0
+}
+// src/bench/bench.blood#L24-L27
+    if id=="integration/benchy" && args.len()==4 {
+        if (try garnet.vessel.ship(step_preamble())) is .Ok(text) {return publish_step(args[3],text)?}
+        return refusal("Could not fit and close the measured vessel")?
+    }

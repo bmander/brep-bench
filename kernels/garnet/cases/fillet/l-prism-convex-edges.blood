@@ -1,0 +1,27 @@
+// src/fullblend/fullblend_chain_bench.blood#L3-L6
+priv fn gd_line(x:f64,y:f64) -> garnet.revolution.Node {.{r:x,z:y}}
+priv fn gd_arc(x:f64,y:f64,u:f64,v:f64,orientation:i64) -> garnet.revolution.Node {
+    .{r:x,z:y,cr:u,cz:v,arc:orientation}
+}
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L94-L105
+        // workaround fillet/l-prism-convex-edges: construct both rolling
+        // caps on the filleted profile. A collapsed reflex arc grows
+        // into a quarter horn torus on each end of the sharp line.
+        "fillet/l-prism-convex-edges" => {
+            let p=[gd_line(1.0,0.0),gd_arc(8.0,0.0,8.0,1.0,1),
+                   gd_line(9.0,1.0),gd_arc(9.0,2.0,8.0,2.0,1),
+                   gd_line(8.0,3.0),gd_arc(3.0,3.0,3.0,3.0,-1),
+                   gd_line(3.0,3.0),gd_arc(3.0,6.0,2.0,6.0,1),
+                   gd_line(2.0,7.0),gd_arc(1.0,7.0,1.0,6.0,1),
+                   gd_line(0.0,6.0),gd_arc(0.0,1.0,1.0,1.0,1)]
+            garnet.revolution.cap_step(axis,p,5.0,1.0,1.0) ?? fail .Failed
+        }
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

@@ -1,0 +1,18 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L334-L342
+        // case offset/block-drilled-aslant-shrunk
+        "offset/block-drilled-aslant-shrunk" => {
+            let d=1.5
+            let stock=garnet.revolution.Plate {x:d,y:d,z:d,length:40.0-2.0*d,width:30.0-2.0*d,height:20.0-2.0*d}
+            let angle=radians_bench(30.0)
+            let bit=garnet.revolution.ThroughDrill {center:.{x:20.0,y:15.0,z:10.0},radius:4.0+d,
+                    axis:.{x:std.f64.sin(angle),z:std.f64.cos(angle)}}
+            garnet.revolution.drilled(stock,[bit],[]) ?? fail .Failed
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

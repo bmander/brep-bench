@@ -1,0 +1,29 @@
+// src/fullblend/fullblend_rail_recipes.blood#L3-L17
+priv fn rr_bevel_variable() -> str fails {RectError} {
+    let p=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,9.0),pr_xy(8.0,10.0),pr_xy(0.0,10.0)]
+    let path:Vec<garnet.revolution.Rail>=[]
+    for i in 0..p.len() {
+        let j=(i+1)%p.len()
+        let a=p[i]
+        let b=p[j]
+        a.z=10.0
+        b.z=10.0
+        if i==2 {a.y=7.0}
+        if j==2 {b.y=7.0}
+        path.push(rail_span([p[i],p[j]],[a,b],[1.0,1.0]))
+    }
+    garnet.revolution.rail_step(blend_frame(rb_origin_frame()),path,10.0,0.0,0.0) ?? fail .Failed
+}
+// src/fullblend/fullblend_rail_recipes.blood#L19-L24
+priv fn rail_recipe(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    let square=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,10.0),pr_xy(0.0,10.0)]
+    match id {
+// src/fullblend/fullblend_rail_recipes.blood#L74-L78
+        // workaround chamfer/variable-distance-edge: the bevel is a bilinear ruled patch
+        "chamfer/variable-distance-edge" => rr_bevel_variable()?
+        _ => sk_bench(id)?
+    }
+}

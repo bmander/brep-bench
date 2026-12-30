@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L110-L110
+        "swept/rack-cut-tooth-space" => cut_by_rack(RackTooth{pitch:20.0,root:18.0,half:1.5707963267948966,pressure:0.3490658503988659},22.0,6.0,1.0471975511965976)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

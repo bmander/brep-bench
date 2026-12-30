@@ -1,0 +1,17 @@
+// src/bench/bench_profiles.blood#L26-L28
+priv fn pg_front(at:f64) -> Placement {
+    .{origin:bench_xyz(0.0,at,0.0),x:lg_axis(0),y:lg_axis(2),z:rx_scale(lg_axis(1),-1.0)}
+}
+// src/bench/bench_profiles.blood#L151-L152
+priv fn pg_parts(id:str) -> str fails {RectError} {
+    match id {
+// src/bench/bench_profiles.blood#L157-L161
+        "parts/pin-lug"=>{
+            let blank=pc_box(bench_xyz(0.0,-5.0,0.0),bench_xyz(80.0,5.0,40.0))?
+            let f=Placement {origin:bench_xyz(60.0,6.0,20.0),..pg_front(6.0)}
+            ly_build(blank,round_make("cylinder",f,8.0,12.0)?,"difference",false)?.step()?
+        }
+// src/bench/bench_profiles.blood#L180-L182
+        _=>fail .Unsupported
+    }
+}

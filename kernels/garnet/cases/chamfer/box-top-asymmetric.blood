@@ -1,0 +1,22 @@
+// src/bench/bench_convex.blood#L48-L51
+priv fn solid_block(x:f64,y:f64,z:f64) -> ConvexBody fails { RectError } {
+    let box = rect_box(bench_frame(),bench_xyz(x,y,z))?
+    convex_hull(box.points())?
+}
+// src/bench/bench_convex.blood#L97-L99
+priv fn hull_case(id:str, params:str) -> ConvexBody fails { RectError } {
+    let points:Vec<XYZ> = []
+    match id {
+// src/bench/bench_convex.blood#L152-L159
+        // workaround chamfer/box-top-asymmetric: oblique half-space cuts for unequal distances
+        "chamfer/box-top-asymmetric" => {
+            let part = solid_block(20.0,10.0,6.0)?
+            part = part.clip(bench_xyz(-2.0,0.0,1.0),4.0)?
+            part = part.clip(bench_xyz(2.0,0.0,1.0),44.0)?
+            part = part.clip(bench_xyz(0.0,-2.0,1.0),4.0)?
+            part.clip(bench_xyz(0.0,2.0,1.0),24.0)?
+        }
+// src/bench/bench_convex.blood#L168-L170
+        _ => fail .Unsupported
+    }
+}

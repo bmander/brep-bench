@@ -1,0 +1,26 @@
+// src/bench/blend_bench.blood#L3-L5
+priv fn blend_frame(f:Placement) -> garnet.revolution.AxisMap {
+    .{o:rs_vec(f.origin),x:rs_vec(f.x),y:rs_vec(f.y),z:rs_vec(f.z)}
+}
+// src/bench/blend_bench.blood#L7-L10
+priv fn blend_section(f:Placement,p:[XYZ],sizes:[f64],h:f64) -> str fails {RectError} {
+    let a=pr_body(f,h,p,sizes)?
+    garnet.revolution.polygon_step(blend_frame(f),a.path,h) ?? fail .Failed
+}
+// src/bench/blend_bench.blood#L12-L14
+priv fn blend_rect(f:Placement,x:f64,y:f64,h:f64,sizes:[f64]) -> str fails {RectError} {
+    blend_section(f,[pr_xy(0.0,0.0),pr_xy(x,0.0),pr_xy(x,y),pr_xy(0.0,y)],sizes,h)?
+}
+// src/bench/blend_bench.blood#L16-L20
+priv fn blend_recipe(id:str,_params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    match id {
+// src/bench/blend_bench.blood#L82-L83
+        // workaround fillet/rib-end-rounded-a-hair-under-half-its-width: explicit prism supports from the public recipe
+        "fillet/rib-end-rounded-a-hair-under-half-its-width" => blend_rect(f,4.0,8.0,5.0,[0.0,0.0,1.99999995,1.99999995])?
+// src/bench/blend_bench.blood#L101-L103
+        _ => rail_recipe(id) ?? (gd_bench(id)?)
+    }
+}

@@ -1,0 +1,17 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L326-L333
+        // case offset/rounded-boxes-in-translation
+        "offset/rounded-boxes-in-translation" => {
+            let axes=rb_origin_frame()
+            let p=[rx_scale(axes.x,8.0),rx_scale(axes.y,6.0),rx_scale(axes.z,4.0),
+                   rx_scale(.{x:1.0,y:8.0,z:-4.0},5.0/9.0),rx_scale(.{x:8.0,y:1.0,z:4.0},3.0/9.0),
+                   rx_scale(.{x:4.0,y:-4.0,z:-7.0},2.0/9.0)]
+            ch_grow_zonotope(p,1.0+0.5)?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

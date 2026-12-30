@@ -1,0 +1,43 @@
+// src/bench/bench_placed.blood#L3-L3
+priv fn bench_xyz(x: f64, y: f64, z: f64) -> XYZ { XYZ { x, y, z } }
+// src/bench/bench_placed.blood#L5-L10
+priv fn bench_frame() -> Placement {
+    Placement {
+        origin: bench_xyz(0.0,0.0,0.0),
+        x: bench_xyz(1.0,0.0,0.0), y: bench_xyz(0.0,1.0,0.0), z: bench_xyz(0.0,0.0,1.0)
+    }
+}
+// src/bench/bench_placed.blood#L12-L15
+priv fn bench_brick(lo: XYZ, hi: XYZ) -> RectBody fails { RectError } {
+    let bricks: Vec<Brick> = [Brick { lo, hi }]
+    from_bricks(bench_frame(), bricks)?
+}
+// src/bench/bench_placed.blood#L23-L40
+priv fn open_shell(params: str) -> RectBody fails { RectError } {
+    let s = if params.is_empty() {
+        ShellNumbers {}
+    } else {
+        std.json.decode<ShellNumbers>(params) ?? fail .Invalid
+    }
+    let n = s.open
+    let t = s.thickness
+    if !(n == 1.0 || n == 2.0 || n == 3.0 || n == 4.0 || n == 5.0) ||
+        t <= 0.0 || 2.0*t >= std.num.min(s.length, std.num.min(s.width, s.height)) { fail .Invalid }
+    let stock = rect_box(bench_frame(), bench_xyz(s.length,s.width,s.height))?
+    let lo = XYZ { x: if n < 5.0 { t } else { 0.0 }, y: if n < 2.0 { t } else { 0.0 }, z:t }
+    let hi = XYZ {
+        x: if n < 3.0 { s.length-t } else { s.length },
+        y: if n < 4.0 { s.width-t } else { s.width }, z:s.height
+    }
+    rect_boolean(stock, .Cut, bench_brick(lo,hi)?)?
+}
+// src/bench/bench_placed.blood#L42-L46
+priv fn floating_case(id: str, params: str) -> RectBody fails { RectError } {
+    let frame = bench_frame()
+    match id {
+        // workaround shell/box-open-at-its-faces: construct walls from box differences
+        "shell/box-open-at-its-faces" => open_shell(params)?
+// src/bench/bench_placed.blood#L89-L91
+        _ => fail .Unsupported
+    }
+}

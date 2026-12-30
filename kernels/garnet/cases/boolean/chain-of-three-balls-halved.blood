@@ -1,0 +1,123 @@
+// src/revolution/bench/bench_arrangement.blood#L8-L11
+priv fn sphere_surface(mut w:Writer,a:BallSite) -> u64 {
+    let ax=w.frame(a.p,V{z:1.0},V{x:1.0})
+    w.record("SPHERICAL_SURFACE('',#$ax,${number(a.r)})")
+}
+// src/revolution/bench/bench_arrangement.blood#L15-L29
+priv fn joint_circle(mut w:Writer,a:BallSite,b:BallSite,half:bool) -> SeamArc fails {Error} {
+    let d=addv(b.p,mul(a.p,-1.0))
+    let axis=unit(d)?
+    let dist=norm(d)
+    if !(a.r+b.r>dist && dist>std.f64.abs(a.r-b.r)) {fail Error{reason:"non-overlapping caps"}}
+    let x=(dist*dist+(a.r-b.r)*(a.r+b.r))/(2.0*dist)
+    let r=std.f64.sqrt((a.r-x)*(a.r+x))
+    let o=addv(a.p,mul(axis,x))
+    let up=if std.f64.abs(axis.z)<0.999 {V{z:1.0}} else {V{y:1.0}}
+    let ref=unit(cross(up,axis))?
+    let curve=w.circle(o,axis,ref,r)
+    let p=w.vertex(addv(o,mul(ref,r)))
+    let q=if half {w.vertex(addv(o,mul(ref,-r)))} else {p}
+    SeamArc{edge:w.edge(p,q,curve),start:p,end:q}
+}
+// src/revolution/bench/bench_arrangement.blood#L31-L35
+priv fn circle_bound(mut w:Writer,edge:u64,forward:bool,outer:bool) -> u64 {
+    let ids:Vec<u64>=[]
+    w.use_edge(mut ids,edge,forward)
+    bound_loop(mut w,ids,outer)
+}
+// src/revolution/bench/bench_arrangement.blood#L40-L87
+priv fn sphere_arrangement(balls:[BallSite],remove:bool) -> str fails {Error} {
+    let w=raised(false)
+    let n=balls.len()
+    let bounds:Vec<Vec<u64>>=[]
+    let contacts:Vec<Vec<V>>=[]
+    let widths:Vec<Vec<f64>>=[]
+    for i in 0..n {
+        bounds.push([])
+        contacts.push([])
+        widths.push([])
+        if !(balls[i].r>0.0) {fail Error{reason:"invalid ball"}}
+        for j in 0..i {
+            let a=balls[j]
+            let b=balls[i]
+            let v=addv(b.p,mul(a.p,-1.0))
+            let d=norm(v)
+            if d>=a.r+b.r {continue}
+            if remove && j!=0 {fail Error{reason:"cutters intersect"}}
+            let rim=joint_circle(mut w,a,b,false)?
+            let axis=unit(v)?
+            for t in 0..2 {
+                let k=if t==0 {j} else {i}
+                let radius=balls[k].r
+                let other=if t==0 {b.r} else {a.r}
+                let dir=if t==0 {axis} else {mul(axis,-1.0)}
+                let angle=std.f64.acos((d*d+radius*radius-other*other)/(2.0*d*radius))
+                for l in 0..contacts[k].len() {
+                    let u=contacts[k][l]
+                    if u.x*dir.x+u.y*dir.y+u.z*dir.z>=std.f64.cos(angle+widths[k][l]) {
+                        fail Error{reason:"triple intersection"}
+                    }
+                }
+                contacts[k].push(dir)
+                widths[k].push(angle)
+                let outside=bounds[k].is_empty()
+                bounds[k].push(circle_bound(mut w,rim.edge,t==1,outside))
+            }
+        }
+        if i!=0 && bounds[i].is_empty() {fail Error{reason:"disconnected sphere"}}
+    }
+    let faces:Vec<u64>=[]
+    for i in 0..n {
+        let surf=sphere_surface(mut w,balls[i])
+        let sense=flag(i==0 || !remove)
+        faces.push(w.record("ADVANCED_FACE('',(${refs(bounds[i])}),#$surf,$sense)"))
+    }
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_arrangement.blood#L118-L152
+priv fn half_chain(balls:[BallSite]) -> str fails {Error} {
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let a=joint_circle(mut w,balls[0],balls[1],true)?
+    let b=joint_circle(mut w,balls[1],balls[2],true)?
+    let circles:Vec<u64>=[]
+    for item in balls {circles.push(w.circle(item.p,V{z:1.0},V{x:1.0},item.r))}
+    // The four exposed arcs form one outline on the cutting plane in
+    // counterclockwise order, skipping the two buried lens intervals.
+    let x=w.edge(a.start,a.end,circles[0])
+    let y=w.edge(a.end,b.end,circles[1])
+    let z=w.edge(b.end,b.start,circles[2])
+    let t=w.edge(b.start,a.start,circles[1])
+    let left:Vec<u64>=[]
+    w.use_edge(mut left,x,true)
+    w.use_edge(mut left,a.edge,false)
+    let mid:Vec<u64>=[]
+    w.use_edge(mut mid,a.edge,true)
+    w.use_edge(mut mid,y,true)
+    w.use_edge(mut mid,b.edge,false)
+    w.use_edge(mut mid,t,true)
+    let right:Vec<u64>=[]
+    w.use_edge(mut right,b.edge,true)
+    w.use_edge(mut right,z,true)
+    let sa=sphere_surface(mut w,balls[0])
+    let sb=sphere_surface(mut w,balls[1])
+    let sc=sphere_surface(mut w,balls[2])
+    faces.push(w.face(left,sa,true))
+    faces.push(w.face(mid,sb,true))
+    faces.push(w.face(right,sc,true))
+    let base=signed_ring(mut w,[x,y,z,t],false)
+    let pl=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    faces.push(w.face(base,pl,true))
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_arrangement.blood#L154-L159
+pub fn arrangement_bench(id:str) -> str fails {Error} {
+    match id {
+        "boolean/chain-of-three-balls" | "boolean/chain-of-three-balls-halved" => {
+            let balls:[BallSite;3]=[BallSite{p:V{},r:5.0},BallSite{p:V{x:7.0},r:4.0},BallSite{p:V{x:10.0,y:4.0},r:3.0}]
+            if id.ends_with("-halved") {half_chain(balls)?} else {sphere_arrangement(balls,false)?}
+        }
+// src/revolution/bench/bench_arrangement.blood#L169-L171
+        _=>fail Error{reason:"unknown spherical arrangement"}
+    }
+}

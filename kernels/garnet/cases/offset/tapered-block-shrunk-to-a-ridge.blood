@@ -1,0 +1,60 @@
+// src/dispatch/dispatch_manifold.blood#L13-L22
+priv fn ch_lean(x:f64,y:f64,z:f64,angle:f64,d:f64) -> str fails {RectError} {
+    let c=std.f64.cos(angle)
+    let u=std.f64.sin(angle)
+    let p:Vec<ChPlane>=[.{n:.{x:0.0,y:0.0,z:-1.0},d:-d},.{n:.{x:0.0,y:0.0,z:1.0},d:z-d}]
+    for sign in [-1.0f64,1.0] {
+        p.push(.{n:.{x:sign*c,y:0.0,z:u},d:x*c-d})
+        p.push(.{n:.{x:0.0,y:sign*c,z:u},d:y*c-d})
+    }
+    ch_polyhedron(p,rx_zero())?.step()?
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L115-L116
+        // case offset/tapered-block-shrunk-to-a-ridge
+        "offset/tapered-block-shrunk-to-a-ridge" => ch_lean(12.0,8.0,20.0,radians_bench(15.0),4.0)?
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}
+// src/dispatch/dispatch_polyhedra.blood#L3-L5
+priv fn pc_from_hull(move s:ConvexBody) -> PolySolid {
+    PolySolid {vertices:move s.vertices,facets:move s.facets}
+}
+// src/dispatch/dispatch_polyhedra.blood#L13-L25
+pub fn convex_inset(s:PolySolid,amount:f64) -> PolySolid fails {RectError} {
+    if !(amount>0.0) {fail .Invalid}
+    let solid=convex_hull(s.vertices)?
+    for f in s.facets {
+        let plane=pp_plane(s,f)?
+        let bound=rx_dot(plane.p,plane.n)
+        for p in s.vertices {
+            if rx_dot(p,plane.n)>bound+pp_eps(s) {fail .Unsupported}
+        }
+        solid=solid.clip(plane.n,bound-amount)?
+    }
+    pc_from_hull(move solid)
+}
+// src/dispatch/dispatch_polyhedra.blood#L27-L36
+priv fn pc_draft(x0:f64,y0:f64,x1:f64,y1:f64,z0:f64,z1:f64,angle:f64) -> PolySolid fails {RectError} {
+    let k=slope_bench(angle)
+    let d=std.num.min(0.5*std.num.min(x1-x0,y1-y0),k*(z1-z0))
+    let z=if k>0.0 {std.num.min(z1,z0+d/k)} else {z1}
+    let points:Vec<XYZ>=[]
+    section_rect(mut points,x0,y0,x1,y1,z0)
+    section_rect(mut points,x0+d,y0+d,x1-d,y1-d,z)
+    let s=convex_hull(points)?
+    pc_from_hull(move s)
+}
+// src/dispatch/dispatch_polyhedra.blood#L67-L68
+priv fn pc_case(id:str) -> PolySolid fails {RectError} {
+    match id {
+// src/dispatch/dispatch_polyhedra.blood#L128-L128
+        "offset/tapered-block-shrunk-to-a-ridge" => convex_inset(pc_draft(-12.0,-8.0,12.0,8.0,0.0,20.0,15.0)?,4.0)?
+// src/dispatch/dispatch_polyhedra.blood#L135-L137
+        _ => fail .Unsupported
+    }
+}

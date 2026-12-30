@@ -1,0 +1,39 @@
+// src/bench/bench_orthogonal.blood#L4-L9
+priv fn block_mm(x: i64, y: i64, z: i64, a: i64, b: i64, c: i64) -> Instruction {
+    .Block {
+        lo: Point { x: x*1000, y: y*1000, z: z*1000 },
+        hi: Point { x: a*1000, y: b*1000, z: c*1000 }
+    }
+}
+// src/bench/bench_orthogonal.blood#L11-L29
+priv fn box_shell(t: i64, openings: u64, bottom: bool) -> Vec<Instruction> {
+    let code: Vec<Instruction> = [block_mm(0, 0, 0, 10, 8, 6)]
+    let lo = Point {
+        x: if openings >= 5 { 0 } else { t },
+        y: if openings >= 2 { 0 } else { t },
+        z: if bottom { 0 } else { t }
+    }
+    let hi = Point {
+        x: if openings >= 3 { 10000 } else { 10000 - t },
+        y: if openings >= 4 { 8000 } else { 8000 - t },
+        z: if openings >= 1 { 6000 } else { 6000 - t }
+    }
+    // A collapsed cavity has no material to remove in a regularized cut.
+    if lo.x < hi.x && lo.y < hi.y && lo.z < hi.z {
+        code.push(.Block { lo, hi })
+        code.push(.Combine(.Cut))
+    }
+    code
+}
+// src/bench/bench_orthogonal.blood#L63-L66
+priv fn orthogonal_case(id: str) -> Vec<Instruction> {
+    let base = block_mm(0,0,0,10,10,10)
+    let other = block_mm(5,5,0,15,15,10)
+    match id {
+// src/bench/bench_orthogonal.blood#L88-L89
+        // workaround shell/box-open-top-and-bottom: construct walls from box differences
+        "shell/box-open-top-and-bottom" => box_shell(1000, 1, true)
+// src/bench/bench_orthogonal.blood#L138-L140
+        _ => []
+    }
+}

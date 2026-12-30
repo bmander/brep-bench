@@ -1,0 +1,8 @@
+// src/revolution/bench/bench_fastener.blood#L116-L118
+pub fn fastener_case(id:str) -> str fails {Error} {
+    match id {
+        "parts/knurled-cap-threaded-inside" => knurled_cap()?
+// src/revolution/bench/bench_fastener.blood#L121-L123
+        _ => fail Error{reason:"unsupported fastener"}
+    }
+}

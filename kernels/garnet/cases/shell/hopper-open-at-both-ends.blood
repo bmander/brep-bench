@@ -1,0 +1,27 @@
+// src/dispatch/dispatch_manifold.blood#L3-L6
+priv fn ch_placed_wall(f:Placement,s:garnet.revolution.StraightWall,t:Option<garnet.revolution.StraightWall>)
+    -> str fails {RectError} {
+    garnet.revolution.wall_solid(rs_vec(f.origin),rs_vec(f.z),rs_vec(f.x),s,t) ?? fail .Failed
+}
+// src/dispatch/dispatch_manifold.blood#L8-L11
+priv fn ch_taper_rect(size:XYZ,delta:XYZ,z:f64,h:f64) -> garnet.revolution.StraightWall {
+    let a=rx_add(size,delta)
+    .{low:ch_rectangle(-size.x,-size.y,size.x,size.y),high:ch_rectangle(-a.x,-a.y,a.x,a.y),z0:z,z1:z+h}
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L204-L211
+        // case shell/hopper-open-at-both-ends
+        "shell/hopper-open-at-both-ends" => {
+            let taper=pr_xy(-5.0,-15.0)
+            let h=30.0
+            let outer=ch_taper_rect(pr_xy(20.0,20.0),taper,0.0,h)
+            let core=pr_xy(20.0-2.0*std.f64.hypot(1.0,taper.x/h),20.0-2.0*std.f64.hypot(1.0,taper.y/h))
+            ch_placed_wall(f,outer,.Some(ch_taper_rect(core,taper,0.0,h)))?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

@@ -1,0 +1,73 @@
+// src/revolution/bench/bench_limited.blood#L4-L12
+priv fn opened_face(mut s:PatchShell,mut w:Writer,edge:[V],hole:[V],out:V) fails {Error} {
+    let a=patch_loop(mut s,mut w,edge,out)?
+    let b=patch_loop(mut s,mut w,hole,mul(out,-1.0))?
+    let lo=bound_loop(mut w,a,true)
+    let hi=bound_loop(mut w,b,false)
+    let x=if std.f64.abs(out.x)<0.9*norm(out) {V{x:1.0}} else {V{y:1.0}}
+    let plane=plane_at(mut w,edge[0],cross(out,x),out)?
+    s.faces.push(face_loops(mut w,[lo,hi],plane))
+}
+// src/revolution/bench/bench_limited.blood#L14-L14
+priv fn y_at(p:V,y:f64) -> V {V{x:p.x,y,z:p.z}}
+// src/revolution/bench/bench_limited.blood#L17-L21
+priv fn y_section(points:[V],y:f64) -> Vec<V> {
+    let out:Vec<V>=[]
+    for p in points {out.push(y_at(p,y))}
+    out
+}
+// src/revolution/bench/bench_limited.blood#L25-L36
+priv fn y_walls(mut s:PatchShell,mut w:Writer,points:[V],lo:f64,hi:f64,exterior:bool,skip:[u64]) fails {Error} {
+    let axis=V{y:if exterior {1.0} else {-1.0}}
+    for i in 0..points.len() {
+        let omit=false
+        for k in skip {if i==k {omit=true}}
+        if omit {continue}
+        let a=points[i]
+        let b=points[(i+1)%points.len()]
+        let normal=cross(axis,vminus(b,a))
+        flat_face(mut s,mut w,[y_at(a,lo),y_at(a,hi),y_at(b,hi),y_at(b,lo)],normal)?
+    }
+}
+// src/revolution/bench/bench_limited.blood#L40-L70
+pub fn drill_first_wall(profile:[V],half:f64,x:f64,r:f64) -> str fails {Error} {
+    let top= -1e20
+    let bottom= -1e20
+    let i0:u64=0
+    let i1:u64=0
+    for i in 0..profile.len() {
+        let a=profile[i]
+        let b=profile[(i+1)%profile.len()]
+        if a.z!=b.z {continue}
+        if !((a.x<x-r && b.x>x+r) || (b.x<x-r && a.x>x+r)) {continue}
+        if a.z>top {bottom=top;i0=i1;top=a.z;i1=i}
+        else if a.z>bottom {bottom=a.z;i0=i}
+    }
+    if !(r>0.0 && r<half && top>bottom && bottom> -1e20) {fail Error{reason:"no through wall"}}
+    let w=raised(false)
+    let s=PatchShell{}
+    let n=V{y:1.0}
+    flat_face(mut s,mut w,y_section(profile,-half),V{y:-1.0})?
+    flat_face(mut s,mut w,y_section(profile,half),n)?
+    y_walls(mut s,mut w,profile,-half,half,true,[i0,i1])?
+    let rim:[V;4]=[V{x:x+r},V{x,y:r},V{x:x-r},V{x,y:-r}]
+    for i in 0..4 {z_strip(mut s,mut w,V{x},rim[i],rim[(i+1)%4],bottom,top,false)?}
+    for i in [i0,i1] {
+        let a=profile[i]
+        let b=profile[(i+1)%profile.len()]
+        let hole:Vec<V>=[]
+        for p in rim {hole.push(z_at(p,a.z))}
+        opened_face(mut s,mut w,[y_at(a,-half),y_at(b,-half),y_at(b,half),y_at(a,half)],hole,cross(n,vminus(b,a)))?
+    }
+    seal_shell(move w,s)?
+}
+// src/revolution/bench/bench_limited.blood#L125-L126
+pub fn limited_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_limited.blood#L139-L144
+        "feature/hole-through-the-upper-arm" => drill_first_wall([
+            V{},V{x:40.0},V{x:40.0,z:6.0},V{x:6.0,z:6.0},
+            V{x:6.0,z:24.0},V{x:40.0,z:24.0},V{x:40.0,z:30.0},V{z:30.0}],10.0,28.0,4.0)?,
+        _ => fail Error{reason:"unsupported bounded feature"}
+    }
+}

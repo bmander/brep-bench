@@ -1,0 +1,15 @@
+// src/extra/extra_turned.blood#L3-L6
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+// src/extra/extra_turned.blood#L40-L44
+        "edit/half-torus-flat-moved-down" => {
+            let a=de_xy(6.0,0.0)
+            let b=de_xy(14.0,0.0)
+            ed_finish(f,0.0,[ed_line(a,b),ed_arc(b,a,de_xy(10.0,0.0),1.0)],[0],2.0)?
+        }
+// src/extra/extra_turned.blood#L106-L108
+        _=>ed_drills(id,params)?
+    }
+}

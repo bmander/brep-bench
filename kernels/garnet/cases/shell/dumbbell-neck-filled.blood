@@ -1,0 +1,12 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L309-L311
+        // case offset/dumbbell-split
+        // case shell/dumbbell-neck-filled
+        "offset/dumbbell-split" | "shell/dumbbell-neck-filled" => ch_waist(10.0,10.0,2.0,4.0,6.0,1.5,id=="shell/dumbbell-neck-filled")?
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

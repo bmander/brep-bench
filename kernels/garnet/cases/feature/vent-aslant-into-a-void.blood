@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_limited.blood#L125-L126
+pub fn limited_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_limited.blood#L135-L135
+        "feature/vent-aslant-into-a-void" => spherical_vent(20.0,13.0,5.0,0.5235987755982988)?,
+// src/revolution/bench/bench_limited.blood#L142-L144
+        _ => fail Error{reason:"unsupported bounded feature"}
+    }
+}

@@ -1,0 +1,23 @@
+// src/fullblend/fullblend_chain_bench.blood#L3-L6
+priv fn gd_line(x:f64,y:f64) -> garnet.revolution.Node {.{r:x,z:y}}
+priv fn gd_arc(x:f64,y:f64,u:f64,v:f64,orientation:i64) -> garnet.revolution.Node {
+    .{r:x,z:y,cr:u,cz:v,arc:orientation}
+}
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L145-L152
+        // workaround fillet/frame-rim-lobe-into-reverse-arc: tangent semicircle into opposite bends
+        "fillet/frame-rim-lobe-into-reverse-arc" => {
+            let p=[gd_line(5.0,0.0),gd_arc(30.0,0.0,30.0,-5.0,-1),gd_arc(35.0,-5.0,45.0,-5.0,1),
+                   gd_line(55.0,-5.0),gd_arc(55.0,0.0,60.0,0.0,-1),gd_line(60.0,5.0),
+                   gd_arc(75.0,5.0,75.0,10.0,1),gd_line(80.0,10.0),gd_arc(80.0,35.0,75.0,35.0,1),
+                   gd_line(75.0,40.0),gd_arc(5.0,40.0,5.0,35.0,1),gd_line(0.0,35.0),gd_arc(0.0,5.0,5.0,5.0,1)]
+            garnet.revolution.cap_step(axis,p,10.0,0.0,2.0) ?? fail .Failed
+        }
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

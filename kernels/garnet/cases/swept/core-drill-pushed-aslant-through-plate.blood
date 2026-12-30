@@ -1,0 +1,11 @@
+// src/revolution/bench/bench_slide.blood#L3-L4
+pub fn slide_case(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_slide.blood#L33-L35
+        // A tube pushed along its axis cuts the annulus between two oblique cylinders.
+        "swept/core-drill-pushed-aslant-through-plate" => elliptic_punch(
+            SlideEllipse{a:2.5,b:2.5,c:2.5,dx:1.0/std.f64.sqrt(3.0),dy:0.0},20.0,1.5)?
+// src/revolution/bench/bench_slide.blood#L48-L50
+        _ => fail Error{reason:"unsupported slide"}
+    }
+}

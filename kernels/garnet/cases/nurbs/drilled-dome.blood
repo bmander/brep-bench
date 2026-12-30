@@ -1,0 +1,172 @@
+// src/revolution/bench/bench_trim.blood#L9-L17
+priv fn graph_net(g:Graph) -> Vec<V> {
+    let out:Vec<V>=[]
+    let n=g.n
+    for i in 0..n {for j in 0..n {
+        out.push(V{x:g.origin+g.side*i.to_f64()/(n-1).to_f64(),
+                   y:g.origin+g.side*j.to_f64()/(n-1).to_f64(),z:g.z[i*n+j]})
+    }}
+    out
+}
+// src/revolution/bench/bench_trim.blood#L19-L23
+priv fn choose(n:u64,i:u64) -> f64 {
+    let b=1.0
+    for j in 0..i {b=b*(n-j).to_f64()/(j+1).to_f64()}
+    b
+}
+// src/revolution/bench/bench_trim.blood#L27-L36
+priv fn bernstein_product(a:[f64],b:[f64]) -> Vec<f64> {
+    let m=a.len()-1
+    let n=b.len()-1
+    let out:Vec<f64>=[]
+    for i in 0..=m+n {out.push(0.0)}
+    for i in 0..=m {for j in 0..=n {
+        out[i+j]+=a[i]*b[j]*choose(m,i)*choose(n,j)/choose(m+n,i+j)
+    }}
+    out
+}
+// src/revolution/bench/bench_trim.blood#L38-L50
+priv fn terms(a:[f64],w:[f64],n:u64) -> Vec<Vec<f64>> {
+    let b:Vec<f64>=[]
+    for k in 0..a.len() {b.push(w[k]-a[k])}
+    let out:Vec<Vec<f64>>=[]
+    for i in 0..=n {
+        let p:Vec<f64>=[choose(n,i)]
+        for k in 0..n {
+            if k<i {p=bernstein_product(p,a)} else {p=bernstein_product(p,b)}
+        }
+        out.push(move p)
+    }
+    out
+}
+// src/revolution/bench/bench_trim.blood#L58-L91
+priv fn lift_circle(mut w:Writer,g:Graph,p0:V,p1:V,p2:V) -> Lifted {
+    let weights:[f64;3]=[1.0,std.f64.sqrt(0.5),1.0]
+    let coords:[V;3]=[p0,p1,p2]
+    let x:Vec<f64>=[]
+    let y:Vec<f64>=[]
+    for i in 0..3 {
+        x.push((coords[i].x-g.origin)/g.side*weights[i])
+        y.push((coords[i].y-g.origin)/g.side*weights[i])
+    }
+    let n=g.n
+    let du=terms(x,weights,n-1)
+    let dv=terms(y,weights,n-1)
+    let factor:Vec<f64>=[1.0]
+    for k in 0..(2*n-3) {factor=bernstein_product(factor,weights)}
+    let xs=bernstein_product(x,factor)
+    let ys=bernstein_product(y,factor)
+    let den=bernstein_product(weights,factor)
+    let zs:Vec<f64>=[]
+    for i in 0..den.len() {zs.push(0.0)}
+    for i in 0..n {for j in 0..n {
+        let mult=bernstein_product(du[i],dv[j])
+        for k in 0..den.len() {zs[k]+=g.z[i*n+j]*mult[k]}
+    }}
+    let cp:Vec<u64>=[]
+    let wt=""
+    let start=V{}
+    for i in 0..den.len() {
+        let p=V{x:g.origin+g.side*xs[i]/den[i],y:g.origin+g.side*ys[i]/den[i],z:zs[i]/den[i]}
+        cp.push(w.point(p))
+        if i>0 {wt.push(",")} else {start=p}
+        wt.push(number(den[i]))
+    }
+    Lifted{curve:spline_edge(mut w,cp,wt,bezier_basis(den.len())),start}
+}
+// src/revolution/bench/bench_trim.blood#L93-L100
+priv fn signed_ring(mut w:Writer,ids:[u64],positive:bool) -> Vec<u64> {
+    let out:Vec<u64>=[]
+    for i in 0..ids.len() {
+        let j=if positive {i} else {ids.len()-1-i}
+        w.use_edge(mut out,ids[j],positive)
+    }
+    out
+}
+// src/revolution/bench/bench_trim.blood#L102-L157
+priv fn drum_boundary(mut w:Writer,mut f:Skins,g:Graph,o:V,r:f64,outer:bool,trim:Option<u64>) fails {Error} {
+    let dirs:[V;4]=[V{x:1.0},V{y:1.0},V{x:-1.0},V{y:-1.0}]
+    let vertical=V{z:1.0}
+    let circle=w.circle(o,vertical,dirs[0],r)
+    let frame=w.frame(o,vertical,dirs[0])
+    let side=w.record("CYLINDRICAL_SURFACE('',#$frame,${number(r)})")
+    let lo:Vec<u64>=[]
+    let hi:Vec<u64>=[]
+    let meridians:Vec<u64>=[]
+    let curves:Vec<u64>=[]
+    let radial:Vec<u64>=[]
+    let c=V{z:10.0}
+    let hub=if trim is .Some(_) {w.vertex(c)} else {0}
+    let cut=if trim is .Some(_) {plane_at(mut w,c,dirs[0],vertical)?} else {0}
+    let cut_circle=if trim is .Some(_) {w.circle(c,vertical,dirs[0],r)} else {0}
+    for i in 0..4 {
+        let j=(i+1)%4
+        let p=addv(o,mul(dirs[i],r))
+        let mid=addv(p,mul(dirs[j],r))
+        let end=addv(o,mul(dirs[j],r))
+        let edge=lift_circle(mut w,g,p,mid,end)
+        lo.push(w.vertex(p))
+        hi.push(w.vertex(edge.start))
+        meridians.push(segment(mut w,p,edge.start,lo[i],hi[i])?)
+        curves.push(if trim is .Some(_) && i%2==0 {cut_circle} else {edge.curve})
+        if trim is .Some(_) {radial.push(segment(mut w,c,edge.start,hub,hi[i])?)}
+    }
+    let floor:Vec<u64>=[]
+    let roof:Vec<u64>=[]
+    for i in 0..4 {
+        let j=(i+1)%4
+        let a=w.edge(lo[i],lo[j],circle)
+        let b=w.edge(hi[i],hi[j],curves[i])
+        floor.push(a)
+        roof.push(b)
+        let ids:Vec<u64>=[]
+        w.use_edge(mut ids,if outer {a} else {b},true)
+        w.use_edge(mut ids,meridians[j],outer)
+        w.use_edge(mut ids,if outer {b} else {a},false)
+        w.use_edge(mut ids,meridians[i],!outer)
+        f.walls.push(w.face(ids,side,outer))
+        if trim is .Some(saddle) {
+            let top:Vec<u64>=[]
+            w.use_edge(mut top,radial[i],true)
+            w.use_edge(mut top,b,true)
+            w.use_edge(mut top,radial[j],false)
+            f.walls.push(w.face(top,if i%2==0 {cut} else {saddle},true))
+        }
+    }
+    let bottom=signed_ring(mut w,floor,!outer)
+    f.bottom.push(bound_loop(mut w,bottom,outer))
+    if trim is .None {
+        let ceiling=signed_ring(mut w,roof,outer)
+        f.top.push(bound_loop(mut w,ceiling,outer))
+    }
+}
+// src/revolution/bench/bench_trim.blood#L159-L187
+pub fn trim_bench(id:str) -> str fails {Error} {
+    let drum=id=="geometry/saddle-drum" || id=="geometry/saddle-drum-bored" ||
+        id=="singular/saddle-drum-cut-level-through-its-saddle"
+    if !drum && id!="nurbs/drilled-dome" {fail Error{reason:"unknown graph trim"}}
+    let g=if drum {
+        Graph{origin:-10.0,side:20.0,n:2,z:[22.5,-2.5,-2.5,22.5]}
+    } else {
+        Graph{origin:0.0,side:20.0,n:4,z:[4.0,6.0,7.0,5.0,6.0,14.0,12.0,7.0,
+            5.0,13.0,16.0,8.0,3.0,6.0,8.0,6.0]}
+    }
+    let w=raised(false)
+    let f=Skins{}
+    let cp=graph_net(g)
+    let b=bezier_basis(g.n)
+    let roof=polynomial_patch(mut w,cp,g.n,b,b)
+    if drum {
+        // workaround singular/saddle-drum-cut-level-through-its-saddle: split the height graph where xy changes sign
+        let trim:Option<u64>=if id.starts_with("singular/") {.Some(roof)} else {.None}
+        drum_boundary(mut w,mut f,g,V{},8.0,true,trim)?
+        if id.ends_with("-bored") {drum_boundary(mut w,mut f,g,V{},3.0,false,.None)?}
+    } else {
+        roof_walls(mut w,mut f,cp,g.n,b,b)?
+        drum_boundary(mut w,mut f,g,V{x:12.0,y:8.0},3.0,false,.None)?
+    }
+    let floor=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    f.walls.push(face_loops(mut w,f.bottom,floor))
+    if !f.top.is_empty() {f.walls.push(face_loops(mut w,f.top,roof))}
+    finish_faces(move w,f.walls)
+}

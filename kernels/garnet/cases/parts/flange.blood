@@ -1,0 +1,32 @@
+// src/bench/bench_profiles.blood#L3-L24
+priv fn pg_flange() -> str fails {RectError} {
+    let s=pg_new(bench_frame())
+    let plate=pg_disk(0.0,0.0,32.0)
+    let hub=pg_disk(0.0,0.0,15.0)
+    let through=pg_disk(0.0,0.0,8.0)
+    pg_wall(mut s,plate,0.0,6.0,true)?
+    pg_wall(mut s,hub,6.0,16.0,true)?
+    pg_wall(mut s,through,0.0,16.0,false)?
+    let bottom:Vec<u64>=[pg_rim(mut s,through,0.0,true,false)?]
+    let top:Vec<u64>=[pg_rim(mut s,hub,6.0,false,false)?]
+    for i in 0..6 {
+        let t=i.to_f64()*std.f64.PI/3.0
+        let hole=pg_disk(24.0*std.f64.cos(t),24.0*std.f64.sin(t),3.0)
+        pg_wall(mut s,hole,0.0,6.0,false)?
+        bottom.push(pg_rim(mut s,hole,0.0,true,false)?)
+        top.push(pg_rim(mut s,hole,6.0,false,false)?)
+    }
+    pg_cap(mut s,plate,0.0,false,bottom)?
+    pg_cap(mut s,plate,6.0,true,top)?
+    pg_cover(mut s,hub,through,16.0,true)?
+    pg_finish(mut s)?
+}
+// src/bench/bench_profiles.blood#L151-L152
+priv fn pg_parts(id:str) -> str fails {RectError} {
+    match id {
+// src/bench/bench_profiles.blood#L156-L156
+        "parts/flange"=>pg_flange()?
+// src/bench/bench_profiles.blood#L180-L182
+        _=>fail .Unsupported
+    }
+}

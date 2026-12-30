@@ -1,0 +1,11 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L175-L176
+        // case scale/micron-balls-united
+        "scale/micron-balls-united" => step(balls(V {},0.005,V {x:0.002,y:0.003,z:0.006},0.004,.Union)?)?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

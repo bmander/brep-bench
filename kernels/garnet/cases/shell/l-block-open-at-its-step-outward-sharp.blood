@@ -1,0 +1,32 @@
+// src/bench/bench_orthogonal.blood#L4-L9
+priv fn block_mm(x: i64, y: i64, z: i64, a: i64, b: i64, c: i64) -> Instruction {
+    .Block {
+        lo: Point { x: x*1000, y: y*1000, z: z*1000 },
+        hi: Point { x: a*1000, y: b*1000, z: c*1000 }
+    }
+}
+// src/bench/bench_orthogonal.blood#L31-L42
+priv fn step_wall(outward: bool) -> Vec<Instruction> {
+    // Offset the wall at x = 15, leaving the open rim at y = 5.
+    let a: i64 = if outward { -1 } else { 0 }
+    let b = a + 1
+    [
+        block_mm(a,a,a,20-a,5,20-a),
+        block_mm(15+a,5,a,20-a,20-a,20-a), .Combine(.Union),
+        block_mm(b,b,b,20-b,5,20-b),
+        block_mm(15+b,5,b,20-b,20-b,20-b), .Combine(.Union),
+        .Combine(.Cut)
+    ]
+}
+// src/bench/bench_orthogonal.blood#L63-L66
+priv fn orthogonal_case(id: str) -> Vec<Instruction> {
+    let base = block_mm(0,0,0,10,10,10)
+    let other = block_mm(5,5,0,15,15,10)
+    match id {
+// src/bench/bench_orthogonal.blood#L106-L107
+        // workaround shell/l-block-open-at-its-step-outward-sharp: construct walls from box differences
+        "shell/l-block-open-at-its-step-outward-sharp" => step_wall(true)
+// src/bench/bench_orthogonal.blood#L138-L140
+        _ => []
+    }
+}

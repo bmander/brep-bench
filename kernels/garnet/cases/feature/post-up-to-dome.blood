@@ -1,0 +1,16 @@
+// src/revolution/bench/bench_compose.blood#L89-L91
+pub fn composition_bench(id:str) -> str fails {Error} {
+    let q=std.f64.sqrt(0.5)
+    match id {
+// src/revolution/bench/bench_compose.blood#L136-L142
+        // workaround feature/post-up-to-dome: revolve the exposed cavity between the post and the hemisphere
+        "feature/post-up-to-dome" => {
+            let h=std.f64.sqrt((18.0-3.0)*(18.0+3.0))
+            let outside=turn([node(0.0,-2.0),node(20.0,-2.0),arc(20.0,0.0,0.0,0.0,1),node(0.0,20.0)])
+            let cavity=turn([node(3.0,0.0),arc(18.0,0.0,0.0,0.0,1),node(3.0,h)])
+            hollow(outside,cavity)?
+        }
+// src/revolution/bench/bench_compose.blood#L146-L148
+        _ => fail Error{reason:"unknown stock composition"}
+    }
+}

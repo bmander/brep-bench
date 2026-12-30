@@ -1,0 +1,38 @@
+// src/bench/bench_orthogonal.blood#L4-L9
+priv fn block_mm(x: i64, y: i64, z: i64, a: i64, b: i64, c: i64) -> Instruction {
+    .Block {
+        lo: Point { x: x*1000, y: y*1000, z: z*1000 },
+        hi: Point { x: a*1000, y: b*1000, z: c*1000 }
+    }
+}
+// src/bench/bench_orthogonal.blood#L44-L61
+priv fn mill_channels() -> Vec<Instruction> {
+    let program: Vec<Instruction> = [block_mm(0, 0, 0, 60, 40, 14)]
+    for axis in 0..2 {
+        let count: u64 = if axis == 0 { 15 } else { 10 }
+        for i in 0..=count {
+            let mid = 4 * i.to_i64()
+            let lo: i64 = if i == 0 { 0 } else { mid - 1 }
+            let hi = if i == count { mid } else { mid + 1 }
+            program.push(if axis == 0 {
+                block_mm(lo, 0, 4, hi, 40, 14)
+            } else {
+                block_mm(0, lo, 4, 60, hi, 14)
+            })
+            program.push(.Combine(.Cut))
+        }
+    }
+    program
+}
+// src/bench/bench_orthogonal.blood#L63-L66
+priv fn orthogonal_case(id: str) -> Vec<Instruction> {
+    let base = block_mm(0,0,0,10,10,10)
+    let other = block_mm(5,5,0,15,15,10)
+    match id {
+// src/bench/bench_orthogonal.blood#L81-L82
+        "boolean/pin-fin-heat-sink" => mill_channels()
+
+// src/bench/bench_orthogonal.blood#L138-L140
+        _ => []
+    }
+}

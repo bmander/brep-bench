@@ -1,0 +1,23 @@
+// src/bench/bench_convex.blood#L18-L23
+priv fn section_rect(mut p:Vec<XYZ>, x:f64, y:f64, a:f64, b:f64, z:f64) {
+    p.push(bench_xyz(x,y,z))
+    p.push(bench_xyz(a,y,z))
+    p.push(bench_xyz(a,b,z))
+    p.push(bench_xyz(x,b,z))
+}
+// src/bench/bench_convex.blood#L97-L99
+priv fn hull_case(id:str, params:str) -> ConvexBody fails { RectError } {
+    let points:Vec<XYZ> = []
+    match id {
+// src/bench/bench_convex.blood#L125-L131
+        // workaround loft/square-to-octagon: convex hull of both polygonal sections
+        "loft/square-to-octagon" => {
+            section_rect(mut points,-20.0,-20.0,20.0,20.0,0.0)
+            section_rect(mut points,-6.0,-14.0,6.0,14.0,30.0)
+            section_rect(mut points,-14.0,-6.0,14.0,6.0,30.0)
+            convex_hull(points)?
+        }
+// src/bench/bench_convex.blood#L168-L170
+        _ => fail .Unsupported
+    }
+}

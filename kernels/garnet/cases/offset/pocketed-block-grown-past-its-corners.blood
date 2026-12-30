@@ -1,0 +1,21 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L389-L404
+        // case offset/pocketed-block-grown-past-its-corners
+        // case offset/windowed-plate-grown-past-its-corners
+        "offset/pocketed-block-grown-past-its-corners" | "offset/windowed-plate-grown-past-its-corners" => {
+            let through=id=="offset/windowed-plate-grown-past-its-corners"
+            let p=ch_nodes(ch_rectangle(-20.0,-15.0,20.0,15.0))?
+            let cut=ch_nodes(ch_rectangle(-10.0,-7.0,10.0,7.0))?
+            let stock=ch_parallel(p,Vec.filled<f64>(4,0.0),3.0)?
+            let pocket=ch_parallel(cut,Vec.filled<f64>(4,2.0),-3.0)?
+            let tool=[pocket[3],pocket[2],pocket[1],pocket[0]]
+            let lo=if through {0.0f64} else {4.0}
+            let h=if through {4.0f64} else {10.0}
+            garnet.revolution.grow_past_round(stock,tool,lo,h,3.0,2.0) ?? fail .Failed
+        }
+        _ => fail .Unsupported
+    }
+}

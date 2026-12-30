@@ -1,0 +1,15 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L149-L154
+        // case shell/drilled-block-open-top
+        // case shell/drilled-block-open-at-its-bore
+        "shell/drilled-block-open-top" | "shell/drilled-block-open-at-its-bore" => {
+            let tray=ch_perforated(f,20.0,20.0,10.0,10.0,10.0,3.0,1.0,false,id=="shell/drilled-block-open-top")?
+            ch_tray_step(tray)?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

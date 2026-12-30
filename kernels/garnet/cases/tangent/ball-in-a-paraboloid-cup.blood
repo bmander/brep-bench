@@ -1,0 +1,35 @@
+// src/revolution/bench/bench_compose.blood#L4-L9
+priv fn cap_hole(mut w:Writer,mut bounds:Vec<u64>,edge:u64,up:bool) {
+    let loop_ids:Vec<u64>=[]
+    w.use_edge(mut loop_ids,edge,!up)
+    let loop_id=w.record("EDGE_LOOP('',(${refs(loop_ids)}))")
+    bounds.push(w.record("FACE_BOUND('',#$loop_id,.T.)"))
+}
+// src/revolution/bench/bench_compose.blood#L89-L91
+pub fn composition_bench(id:str) -> str fails {Error} {
+    let q=std.f64.sqrt(0.5)
+    match id {
+// src/revolution/bench/bench_compose.blood#L112-L130
+        // workaround tangent/ball-in-a-paraboloid-cup: expose only the hemisphere above the paraboloid's top plane
+        "tangent/ball-in-a-paraboloid-cup" => {
+            // At a common z, the square of the ball radius is 10z-z²,
+            // so the lower hemisphere is entirely in the cup.
+            let r=std.f64.sqrt(50.0)
+            let w=Writer{data:header(),id:15}
+            let faces:Vec<u64>=[]
+            let a=oval_side(mut w,[parallel(0.0,0.0),parallel(0.5*r,0.0),parallel(r,5.0)],bezier_basis(3),mut faces,true)?
+            let b=oval_side(mut w,[parallel(5.0,5.0),Oval{weight:q,..parallel(5.0,10.0)},parallel(0.0,10.0)],bezier_basis(3),mut faces,true)?
+            let ring:Vec<u64>=[]
+            w.use_edge(mut ring,a[1],true)
+            let outer=w.record("EDGE_LOOP('',(${refs(ring)}))")
+            let caps:Vec<u64>=[w.record("FACE_OUTER_BOUND('',#$outer,.T.)")]
+            cap_hole(mut w,mut caps,b[0],true)
+            let ax=w.frame(V{z:5.0},V{z:1.0},V{x:1.0})
+            let pl=w.record("PLANE('',#$ax)")
+            faces.push(w.record("ADVANCED_FACE('',(${refs(caps)}),#$pl,.T.)"))
+            finish_faces(move w,faces)
+        }
+// src/revolution/bench/bench_compose.blood#L146-L148
+        _ => fail Error{reason:"unknown stock composition"}
+    }
+}

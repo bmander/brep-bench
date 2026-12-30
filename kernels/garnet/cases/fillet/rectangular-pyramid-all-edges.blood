@@ -1,0 +1,18 @@
+// src/bench/blend_bench.blood#L16-L20
+priv fn blend_recipe(id:str,_params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    match id {
+// src/bench/blend_bench.blood#L31-L37
+        // workaround fillet/rectangular-pyramid-all-edges: apex splits at the inset
+        "fillet/rectangular-pyramid-all-edges" => {
+            let vertices:Vec<XYZ>=[bench_xyz(0.0,0.0,12.0)]
+            section_rect(mut vertices,-10.0,-6.0,10.0,6.0,0.0)
+            let solid=pc_from_hull(convex_hull(vertices)?)
+            ball_roll_step(convex_inset(solid,1.5)?,1.5)?
+        }
+// src/bench/blend_bench.blood#L101-L103
+        _ => rail_recipe(id) ?? (gd_bench(id)?)
+    }
+}

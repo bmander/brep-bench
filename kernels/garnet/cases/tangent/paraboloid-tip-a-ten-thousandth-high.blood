@@ -1,0 +1,15 @@
+// src/revolution/bench/bench_compose.blood#L89-L91
+pub fn composition_bench(id:str) -> str fails {Error} {
+    let q=std.f64.sqrt(0.5)
+    match id {
+// src/revolution/bench/bench_compose.blood#L106-L111
+        // workaround tangent/paraboloid-tip-a-ten-thousandth-high: exact restriction of the axial parabola at a circular section
+        "tangent/paraboloid-tip-a-ten-thousandth-high" => {
+            let h=0.0001
+            let r=std.f64.sqrt(8.0*h)
+            oval_loft([parallel(0.0,0.0),parallel(0.5*r,0.0),parallel(r,h)])?
+        }
+// src/revolution/bench/bench_compose.blood#L146-L148
+        _ => fail Error{reason:"unknown stock composition"}
+    }
+}

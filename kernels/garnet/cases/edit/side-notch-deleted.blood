@@ -1,0 +1,27 @@
+// src/extra/extra_turned.blood#L3-L6
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+// src/extra/extra_turned.blood#L71-L87
+        "edit/side-notch-deleted" | "edit/open-slot-deleted" => {
+            let slot=id.contains("slot")
+            let r=if slot {2.0} else {3.0}
+            let y=if slot {5.0} else {0.0}
+            let a=de_xy(10.0-r,y)
+            let b=de_xy(10.0+r,y)
+            let rim:Vec<SwEdge>=[ed_line(zero,de_xy(a.x,0.0))]
+            if slot {rim.push(ed_line(de_xy(a.x,0.0),a))}
+            rim.push(ed_arc(a,b,de_xy(10.0,y),-1.0))
+            if slot {rim.push(ed_line(b,de_xy(b.x,0.0)))}
+            rim.push(ed_line(de_xy(b.x,0.0),de_xy(20.0,0.0)))
+            rim.push(ed_line(de_xy(20.0,0.0),de_xy(20.0,10.0)))
+            rim.push(ed_line(de_xy(20.0,10.0),de_xy(0.0,10.0)))
+            rim.push(ed_line(de_xy(0.0,10.0),zero))
+            let ids:Vec<u64>=if slot {[1,2,3]} else {[1]}
+            ed_finish(f,10.0,move rim,ids,0.0)?
+        }
+// src/extra/extra_turned.blood#L106-L108
+        _=>ed_drills(id,params)?
+    }
+}

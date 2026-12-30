@@ -1,0 +1,159 @@
+namespace garnet.field
+
+@derive(Show, Copy)
+pub enum AuditError {
+    InvalidIndex { triangle: u64 },
+    Degenerate { triangle: u64 },
+    NonFinite,
+    Isolated { vertex: u64 },
+    DuplicateEdge { source: u64, target: u64 },
+    BrokenFan { vertex: u64 },
+    NonPositiveVolume,
+}
+
+@derive(Show, Copy)
+pub struct MeshReport {
+    pub volume: f64,
+    pub area: f64,
+    pub shells: u64,
+    pub euler: i64,
+}
+
+// Kahan compensation for the signed tetrahedra and unsigned triangle areas.
+@derive(Copy)
+priv struct Accumulator {
+    priv value: f64 = 0.0,
+    priv residual: f64 = 0.0,
+}
+
+priv fn Accumulator.add(mut total: Accumulator, contribution: f64) {
+    let corrected = contribution - total.residual
+    let sum = total.value + corrected
+    total.residual = (sum - total.value) - corrected
+    total.value = sum
+}
+
+priv fn measure_triangle(mesh: Mesh, index: u64, origin: V,
+                         mut volume: Accumulator, mut area: Accumulator) fails { AuditError } {
+    let face = mesh.triangles[index]
+    let a = mesh.points[face.a]
+    let b = mesh.points[face.b]
+    let c = mesh.points[face.c]
+    let ux = b.x - a.x
+    let uy = b.y - a.y
+    let uz = b.z - a.z
+    let vx = c.x - a.x
+    let vy = c.y - a.y
+    let vz = c.z - a.z
+    let nx = uy * vz - uz * vy
+    let ny = uz * vx - ux * vz
+    let nz = ux * vy - uy * vx
+    let twice_area = std.f64.sqrt(nx * nx + ny * ny + nz * nz)
+    if !std.f64.is_finite(twice_area) { fail .NonFinite }
+    if twice_area == 0.0 { fail .Degenerate { triangle: index } }
+    area.add(twice_area)
+    volume.add((a.x - origin.x) * nx + (a.y - origin.y) * ny + (a.z - origin.z) * nz)
+}
+
+priv fn tri_corner(t: Tri, corner: u64) -> u64 {
+    match corner % 3 {
+        0 => t.a,
+        1 => t.b,
+        _ => t.c,
+    }
+}
+
+// Head[v] and next[corner] form a linked list of incident corners. Each
+// oriented triangle (v, u, w) contributes one arc u -> w to the link at v.
+priv struct Incidence {
+    priv head: Vec<u64>,
+    priv next: Vec<u64>,
+}
+
+priv fn incidence(mesh: Mesh) -> Incidence fails { AuditError } {
+    let n = mesh.points.len()
+    let limit = mesh.triangles.len() * 3
+    let head = Vec.filled(n, limit)
+    let next = Vec.with_capacity<u64>(limit)
+    for f in 0..mesh.triangles.len() {
+        let t = mesh.triangles[f]
+        if t.a >= n || t.b >= n || t.c >= n { fail .InvalidIndex { triangle: f } }
+        if t.a == t.b || t.b == t.c || t.c == t.a { fail .Degenerate { triangle: f } }
+        for j in 0..3 {
+            let v = tri_corner(t, j)
+            next.push(head[v])
+            head[v] = 3 * f + j
+        }
+    }
+    Incidence { head: move head, next: move next }
+}
+
+/// Validate a closed, oriented triangle complex and integrate each component
+/// about a local origin. Cavity walls subtract from the net signed volume.
+/// This does not detect geometric intersections or classify shell nesting.
+pub fn audit_iso(mesh: Mesh) -> MeshReport fails { AuditError } {
+    let n = mesh.points.len()
+    let m = mesh.triangles.len()
+    if n == 0 && m == 0 { return MeshReport { volume: 0.0, area: 0.0, shells: 0, euler: 0 } }
+    let links = incidence(mesh)?
+    let turn = Vec.filled(n, n)
+    let seen = Vec.filled(n, false)
+    let pending: Vec<u64> = []
+    let volume = Accumulator {}
+    let area = Accumulator {}
+    let shells: u64 = 0
+    for root in 0..n {
+        if seen[root] { continue }
+        let origin = mesh.points[root]
+        shells += 1
+        seen[root] = true
+        pending.clear()
+        pending.push(root)
+        let cursor: u64 = 0
+        while cursor < pending.len() {
+            let v = pending[cursor]
+            cursor += 1
+            let h = links.head[v]
+            if h == links.next.len() { fail .Isolated { vertex: v } }
+            let degree: u64 = 0
+            let first = n
+            while h < links.next.len() {
+                let t = mesh.triangles[h / 3]
+                let u = tri_corner(t, h + 1)
+                let w = tri_corner(t, h + 2)
+                if turn[u] != n { fail .DuplicateEdge { source: v, target: u } }
+                turn[u] = w
+                first = u
+                degree += 1
+                if !seen[u] {
+                    pending.push(u)
+                    seen[u] = true
+                }
+                // Only the first corner owns this triangle's integration.
+                if h % 3 == 0 { measure_triangle(mesh, h / 3, origin, mut volume, mut area)? }
+                h = links.next[h]
+            }
+
+            // Consuming exactly one cycle through every neighbor certifies
+            // one incoming and one outgoing side per edge, with no pinches.
+            // Clearing each arc in place makes the scratch space reusable.
+            if degree < 3 { fail .BrokenFan { vertex: v } }
+            let u = first
+            for _ in 0..degree {
+                if u == n { fail .BrokenFan { vertex: v } }
+                let w = turn[u]
+                turn[u] = n
+                u = w
+            }
+            if u != first { fail .BrokenFan { vertex: v } }
+        }
+    }
+    let net = volume.value / 6.0
+    if !std.f64.is_finite(net) || !std.f64.is_finite(area.value) { fail .NonFinite }
+    if net <= 0.0 { fail .NonPositiveVolume }
+    // 2E = 3F after checking every oriented edge pair, so V - E + F = V - F/2.
+    MeshReport { volume: net, area: area.value / 2.0, shells, euler: n.to_i64() - (m / 2).to_i64() }
+}
+
+// Exhaust all 2^4 face winding assignments of a unit tetrahedron. Its
+// oriented boundary has exactly two coherent assignments, one positive.

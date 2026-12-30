@@ -1,0 +1,13 @@
+// src/revolution/bench/bench_slide.blood#L3-L4
+pub fn slide_case(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_slide.blood#L41-L45
+        "swept/torus-slid-past-its-hole" => {
+            let q=if params.is_empty() {SlideRing{}}
+                else {std.json.decode<SlideRing>(params) catch {_=>fail Error{reason:"invalid ring"}}}
+            slide_ring(q)?
+        }
+// src/revolution/bench/bench_slide.blood#L48-L50
+        _ => fail Error{reason:"unsupported slide"}
+    }
+}

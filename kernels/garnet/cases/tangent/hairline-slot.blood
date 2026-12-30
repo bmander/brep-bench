@@ -1,0 +1,28 @@
+// src/bench/bench_placed.blood#L3-L3
+priv fn bench_xyz(x: f64, y: f64, z: f64) -> XYZ { XYZ { x, y, z } }
+// src/bench/bench_placed.blood#L5-L10
+priv fn bench_frame() -> Placement {
+    Placement {
+        origin: bench_xyz(0.0,0.0,0.0),
+        x: bench_xyz(1.0,0.0,0.0), y: bench_xyz(0.0,1.0,0.0), z: bench_xyz(0.0,0.0,1.0)
+    }
+}
+// src/bench/bench_placed.blood#L12-L15
+priv fn bench_brick(lo: XYZ, hi: XYZ) -> RectBody fails { RectError } {
+    let bricks: Vec<Brick> = [Brick { lo, hi }]
+    from_bricks(bench_frame(), bricks)?
+}
+// src/bench/bench_placed.blood#L42-L44
+priv fn floating_case(id: str, params: str) -> RectBody fails { RectError } {
+    let frame = bench_frame()
+    match id {
+// src/bench/bench_placed.blood#L47-L51
+        "tangent/hairline-slot" => {
+            let cube = rect_box(frame, bench_xyz(10.0,10.0,10.0))?
+            let saw = bench_brick(bench_xyz(5.0,-1.0,5.0), bench_xyz(5.000001,11.0,11.0))?
+            rect_boolean(cube,.Cut,saw)?
+        }
+// src/bench/bench_placed.blood#L89-L91
+        _ => fail .Unsupported
+    }
+}

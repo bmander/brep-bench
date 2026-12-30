@@ -1,0 +1,28 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L155-L163
+        // case offset/drilled-plate-grown
+        // case offset/drilled-plate-grown-by-its-hole
+        // case offset/drilled-plate-grown-past-its-hole
+        // case scale/drilled-plate-grown-by-its-hole-ten-times-larger
+        // case offset/wide-hole-plate-grown-by-its-hole
+        // case offset/plate-drilled-off-center-grown
+        "offset/drilled-plate-grown" | "offset/drilled-plate-grown-by-its-hole" | "offset/drilled-plate-grown-past-its-hole" |
+        "scale/drilled-plate-grown-by-its-hole-ten-times-larger" | "offset/wide-hole-plate-grown-by-its-hole" | "offset/plate-drilled-off-center-grown" => {
+            let config=match id {
+// src/dispatch/dispatch_manifold.blood#L166-L166
+                "offset/drilled-plate-grown-past-its-hole" => ChPlate {growth:4.0}
+// src/dispatch/dispatch_manifold.blood#L169-L175
+                _ => ChPlate {}
+            }
+            let x=config.length*0.5
+            let y=config.width*0.5
+            let tray=ChTray {f,h:config.thickness,outer:ch_rectangle(-x,-y,x,y),inner:ch_circle(config.x,config.y,config.radius),hi:config.thickness}
+            ch_expand_step(tray,config.growth)?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

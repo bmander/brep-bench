@@ -1,0 +1,83 @@
+// src/revolution/bench/bench_groove.blood#L6-L78
+priv fn half_tube_cut(p:Plate,path:TubeRail,spans:u64) -> str fails {Error} {
+    let w=raised(false)
+    let f=Skins{}
+    sweep_loop(mut w,mut f,outline(p),p.z,0.0,true)?
+    let degree:u64=9
+    let knots=equal_spans(degree,spans)
+    let frames=rail_controls(path,0.0,1.0,spans,degree,cardinal(degree))?
+    let left:Vec<V>=[]
+    let right:Vec<V>=[]
+    let grid=""
+    let wt_grid=""
+    let xs:[f64;5]=[1.0,1.0,0.0,-1.0,-1.0]
+    let ys:[f64;5]=[0.0,-1.0,-1.0,-1.0,0.0]
+    for i in 0..5 {
+        let cp:Vec<u64>=[]
+        let weights=""
+        for section in frames {
+            let point=addv(section.p,addv(mul(section.x,xs[i]),mul(section.y,ys[i])))
+            if i==0 {left.push(point)}
+            if i==4 {right.push(point)}
+            cp.push(w.point(point))
+            if !weights.is_empty() {weights.push(",")}
+            weights.push(if i%2==0 {"1."} else {"0.7071067811865476"})
+        }
+        if i>0 {grid.push(",");wt_grid.push(",")}
+        grid.push("(${refs(cp)})")
+        wt_grid.push("($weights)")
+    }
+    let body=net_surface(mut w,grid,wt_grid,quadrant_pair(),knots)
+    let lo:Vec<u64>=[]
+    let hi:Vec<u64>=[]
+    let arcs:Vec<u64>=[]
+    let ends:Vec<u64>=[]
+    for i in 0..2 {
+        let k=i*(frames.len()-1)
+        let frame=frames[k]
+        let r=norm(frame.x)
+        let t=unit(cross(frame.x,frame.y))?
+        let a=w.vertex(left[k])
+        let b=w.vertex(right[k])
+        lo.push(a)
+        hi.push(b)
+        let meridian=w.circle(frame.p,mul(t,-1.0),unit(frame.x)?,r)
+        let level=w.circle(frame.p,V{z:1.0},unit(frame.x)?,r)
+        let section=w.edge(a,b,meridian)
+        let end=if i==0 {w.edge(a,b,level)} else {w.edge(b,a,level)}
+        arcs.push(section)
+        ends.push(end)
+        let sphere=sphere_surface(mut w,BallSite{p:frame.p,r})
+        let ids:Vec<u64>=[]
+        w.use_edge(mut ids,section,i==1)
+        w.use_edge(mut ids,end,true)
+        f.walls.push(w.face(ids,sphere,false))
+    }
+    let cl=polynomial_curve(mut w,left,knots)
+    let cr=polynomial_curve(mut w,right,knots)
+    let a=w.edge(lo[0],lo[1],cl)
+    let b=w.edge(hi[0],hi[1],cr)
+    let lower:Vec<u64>=[]
+    w.use_edge(mut lower,arcs[0],true)
+    w.use_edge(mut lower,b,true)
+    w.use_edge(mut lower,arcs[1],false)
+    w.use_edge(mut lower,a,false)
+    f.walls.push(w.face(lower,body,true))
+    let rim:Vec<u64>=[]
+    w.use_edge(mut rim,a,true)
+    w.use_edge(mut rim,ends[1],false)
+    w.use_edge(mut rim,b,false)
+    w.use_edge(mut rim,ends[0],false)
+    f.top.push(bound_loop(mut w,rim,false))
+    close_stock(mut w,mut f,p.z,0.0)
+    finish_faces(move w,f.walls)
+}
+// src/revolution/bench/bench_groove.blood#L80-L81
+pub fn groove_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_groove.blood#L85-L89
+        // workaround swept/ball-swung-groove: the circular path at the stock surface leaves a half tube with quarter-sphere ends
+        "swept/ball-swung-groove" => half_tube_cut(Plate{x:-6.0,y:-6.0,z:-8.0,length:24.0,width:24.0,height:8.0},.Swing,4)?
+        _=>fail Error{reason:"unknown ball groove"}
+    }
+}

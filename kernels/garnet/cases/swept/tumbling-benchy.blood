@@ -1,0 +1,10 @@
+// src/bench/bench.blood#L3-L6
+priv fn refusal(reason: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("{\"status\":\"refused\",\"reason\":\"$reason\"}\n")?
+    0
+}
+// src/bench/bench.blood#L28-L31
+    if id=="swept/tumbling-benchy" {
+        if (try garnet.vessel.tumbling_ship()) is .Ok(mesh) {return iso_publish(mesh,args[2])?}
+        return refusal("Could not construct the swept vessel contour")?
+    }

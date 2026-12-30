@@ -1,0 +1,10 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L130-L131
+        // workaround swept/ball-swung-across-its-own-center-line: short circular tube with caps clipped to their bisector
+        "swept/ball-swung-across-its-own-center-line" => spindle_ball_swing(1.0,2.0,2.0943951023931953)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

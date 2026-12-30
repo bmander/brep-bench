@@ -1,0 +1,59 @@
+// src/bench/bench_profiles.blood#L55-L62
+priv fn pg_rot(p:XYZ,k:u64) -> XYZ {
+    match k%4 {
+        0=>p
+        1=>ly_xy(-p.y,p.x)
+        2=>ly_xy(-p.x,-p.y)
+        _=>ly_xy(p.y,-p.x)
+    }
+}
+// src/bench/bench_profiles.blood#L64-L66
+priv fn pg_corner(i:u64) -> XYZ {
+    .{x:if i<2 {34.0} else {-34.0},y:if i==0 || i==3 {-19.0} else {19.0},z:0.0}
+}
+// src/bench/bench_profiles.blood#L68-L81
+priv fn pg_box_loop(radius:f64,posts:bool) -> Vec<PgNode> {
+    let nodes:Vec<PgNode>=[]
+    for i in 0..4 {
+        let center=pg_corner(i)
+        let count:u64=if posts {3} else {1}
+        for j in 0..count {
+            let v=pg_rot(ly_xy(0.0,-radius),i+4-j)
+            nodes.push(.{p:rx_add(center,v),c:center,arc:if posts {-1} else {1}})
+        }
+        let v=rx_add(center,pg_rot(ly_xy(radius,0.0),i))
+        nodes.push(pg_line(v.x,v.y))
+    }
+    nodes
+}
+// src/bench/bench_profiles.blood#L83-L103
+priv fn pg_enclosure() -> str fails {RectError} {
+    let s=pg_new(bench_frame())
+    let outline=pg_box_loop(6.0,false)
+    let pocket=pg_box_loop(4.0,false)
+    let posts=pg_box_loop(4.0,true)
+    pg_cap(mut s,outline,0.0,false,[])?
+    pg_wall(mut s,outline,0.0,25.0,true)?
+    pg_cover(mut s,outline,pocket,25.0,true)?
+    pg_wall(mut s,pocket,20.0,25.0,false)?
+    pg_wall(mut s,posts,2.0,20.0,false)?
+    pg_cap(mut s,posts,2.0,true,[])?
+    for i in 0..4 {
+        let c=pg_corner(i)
+        let post=pg_disk(c.x,c.y,4.0)
+        let drill=pg_disk(c.x,c.y,1.5)
+        pg_cover(mut s,post,drill,20.0,true)?
+        pg_wall(mut s,drill,10.0,20.0,false)?
+        pg_cap(mut s,drill,10.0,true,[])?
+    }
+    pg_finish(mut s)?
+}
+// src/bench/bench_profiles.blood#L151-L152
+priv fn pg_parts(id:str) -> str fails {RectError} {
+    match id {
+// src/bench/bench_profiles.blood#L155-L155
+        "parts/enclosure-with-corner-posts"=>pg_enclosure()?
+// src/bench/bench_profiles.blood#L180-L182
+        _=>fail .Unsupported
+    }
+}

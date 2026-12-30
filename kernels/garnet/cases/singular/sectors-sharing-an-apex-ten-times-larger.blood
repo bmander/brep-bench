@@ -1,0 +1,45 @@
+// src/revolution/bench/bench_singular.blood#L62-L93
+priv fn intersect_sectors(r:f64,angle:f64,tilt:f64) -> str fails {Error} {
+    let w=raised(false)
+    let a=V{z:1.0}
+    let b=V{x:std.f64.sin(tilt),z:std.f64.cos(tilt)}
+    let c=std.f64.cos(angle)
+    let z=c*r
+    let x=(1.0-b.z)*z/b.x
+    let y=std.f64.sqrt(r*r-z*z-x*x)
+    let p=V{x,y:-y,z}
+    let q=V{x,y,z}
+    let i=w.vertex(p)
+    let j=w.vertex(q)
+    let top=w.vertex(V{})
+    let e0=segment(mut w,V{},p,top,i)?
+    let e1=segment(mut w,V{},q,top,j)?
+    let first=circular_arc(mut w,mul(a,z),p,q,i,j)?
+    let second=circular_arc(mut w,mul(b,z),q,p,j,i)?
+    let sphere_id=sphere_surface(mut w,BallSite{p:V{},r})
+    let cap=signed_ring(mut w,[first,second],true)
+    let faces:Vec<u64>=[w.face(cap,sphere_id,true)]
+    for k in 0..2 {
+        let axis=if k==0 {a} else {b}
+        let frame=w.frame(V{},axis,V{y:1.0})
+        let side=w.record("CONICAL_SURFACE('',#$frame,0.,${number(angle)})")
+        let loop_ids:Vec<u64>=[]
+        w.use_edge(mut loop_ids,if k==0 {e1} else {e0},true)
+        w.use_edge(mut loop_ids,if k==0 {first} else {second},false)
+        w.use_edge(mut loop_ids,if k==0 {e0} else {e1},false)
+        faces.push(w.face(loop_ids,side,true))
+    }
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_singular.blood#L150-L151
+pub fn singular_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_singular.blood#L156-L159
+        // workaround singular/sectors-sharing-an-apex: analytic simultaneous intersection of equal angular constraints
+        // workaround singular/sectors-sharing-an-apex-ten-times-larger: analytic simultaneous intersection of equal angular constraints
+        "singular/sectors-sharing-an-apex" | "singular/sectors-sharing-an-apex-ten-times-larger" =>
+            intersect_sectors(if id.ends_with("-larger") {100.0} else {10.0},std.f64.PI*0.25,std.f64.PI/3.0)?
+// src/revolution/bench/bench_singular.blood#L162-L164
+        _=>fail Error{reason:"unknown singular trim"}
+    }
+}

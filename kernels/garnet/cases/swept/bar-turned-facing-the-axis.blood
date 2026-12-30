@@ -1,0 +1,26 @@
+// src/bench/bench_sweeps.blood#L4-L10
+priv fn pg_prism(path:[PgNode],end:[PgNode],lo:f64,hi:f64) -> str fails {RectError} {
+    let s=pg_new(bench_frame())
+    pg_strip(mut s,path,end,lo,hi,true,path.len())?
+    pg_cap(mut s,path,lo,false,[])?
+    pg_cap(mut s,end,hi,true,[])?
+    pg_finish(mut s)?
+}
+// src/bench/bench_sweeps.blood#L12-L15
+priv fn pg_sector(r:f64) -> Vec<PgNode> {
+    let t=std.f64.sqrt(3.0)/2.0
+    [pg_line(8.0,0.0),pg_arc(r,0.0,0.0,0.0,1),pg_line(0.5*r,t*r),pg_arc(4.0,8.0*t,0.0,0.0,-1)]
+}
+// src/bench/bench_sweeps.blood#L99-L100
+priv fn pg_sweeps(id:str) -> str fails {RectError} {
+    match id {
+// src/bench/bench_sweeps.blood#L124-L128
+        // workaround swept/bar-turned-facing-the-axis: revolve the linear change of the inner radius as a cone
+        "swept/bar-turned-facing-the-axis" => {
+            let h=std.f64.tan(std.f64.PI/9.0)
+            pg_prism(pg_sector(10.0-h),pg_sector(10.0+h),-1.0,1.0)?
+        }
+// src/bench/bench_sweeps.blood#L137-L139
+        _ => fail .Unsupported
+    }
+}

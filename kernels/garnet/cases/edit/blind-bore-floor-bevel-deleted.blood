@@ -1,0 +1,24 @@
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L60-L74
+        "edit/blind-bore-floor-bevel-deleted" | "edit/blind-bore-floor-round-deleted" => {
+            let a=de_xy(0.0,4.0)
+            let b=de_xy(3.0,4.0)
+            let c=de_xy(4.0,5.0)
+            let d=de_xy(4.0,11.0)
+            let e=de_xy(0.0,11.0)
+            let trim=if id.contains("bevel") {ed_line(b,c)} else {ed_arc(b,c,de_xy(3.0,5.0),1.0)}
+            let mid=sw_jet(trim,0,0.5)?.p
+            let tool=ed_input(f,0.0,[[ed_line(a,b),move trim,ed_line(c,d),ed_line(d,e),ed_line(e,a)]])?
+            let restored=de_profile(tool,[XYZ{x:mid.x,y:0.0,z:mid.y}],true,0.0,.None)?
+            let .Swept(t)=restored else {fail .Failed}
+            let block=garnet.revolution.Plate{x:-10.0,y:-10.0,length:20.0,width:20.0,height:10.0}
+            if t.section.high.y<=block.height {fail .Invalid}
+            garnet.revolution.de_floor_file(block,t.section.high.x,t.section.low.y) catch {_=>fail .Failed}
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}

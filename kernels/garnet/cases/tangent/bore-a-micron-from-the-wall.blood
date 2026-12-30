@@ -1,0 +1,19 @@
+// src/extra/extra_bench.blood#L5-L7
+priv fn ed_world() -> Placement {
+    .{origin:rx_zero(),x:de_xy(1.0,0.0),y:de_xy(0.0,1.0),z:XYZ{x:0.0,y:0.0,z:1.0}}
+}
+// src/extra/extra_bench.blood#L99-L108
+priv fn ed_recipe(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    let xz=Placement{origin:de_xy(0.0,10.0),x:f.x,y:f.z,z:rx_scale(f.y,-1.0)}
+    let yz=Placement{origin:rx_zero(),x:f.y,y:f.z,z:f.x}
+    let zero=rx_zero()
+    match id {
+        "tangent/bore-a-micron-from-the-wall" => {
+            let p=garnet.revolution.Plate{height:10.0,disk:5.0,cuts:[garnet.revolution.Slot{x:0.999999,y:0.0,radius:4.0}]}
+            garnet.revolution.plate_step(p) catch {_ => fail .Failed}
+        }
+// src/extra/extra_bench.blood#L165-L167
+        _=>ed_more(id,params)?
+    }
+}

@@ -1,0 +1,29 @@
+// src/revolution/bench/bench_fold.blood#L170-L188
+priv fn sleeve_union(r:f64,outer:f64,low:f64,high:f64,height:f64) -> str fails {Error} {
+    let cx:[f64;9]=[0.0,-5.0,-5.0,-5.0,0.0,5.0,5.0,5.0,0.0]
+    let cy:[f64;9]=[5.0,5.0,0.0,-5.0,-5.0,-5.0,0.0,5.0,5.0]
+    let q=std.f64.sqrt(0.5)
+    for i in 0..4 {
+        let j=i*2
+        let x:[f64;3]=[cx[j],cx[j+1]*q,cx[j+2]]
+        let y:[f64;3]=[cy[j],cy[j+1]*q,cy[j+2]]
+        let h:[f64;3]=[r,q*r,r]
+        let xx=bernstein_product(x,x)
+        let yy=bernstein_product(y,y)
+        let hh=bernstein_product(h,h)
+        for k in 0..5 {
+            if std.f64.abs(xx[k]+yy[k]-hh[k])>1e-13*r*r {fail Error{reason:"incompatible NURBS bore"}}
+        }
+    }
+    step(turn([node(0.0,0.0),node(r,0.0),node(r,low),node(outer,low),node(outer,high),
+               node(r,high),node(r,height),node(0.0,height)]))?
+}
+// src/revolution/bench/bench_fold.blood#L190-L191
+pub fn folded_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_fold.blood#L200-L204
+        // workaround nurbs/drum-in-a-nurbs-sleeve: verify circular spline identity and turn the exposed meridian
+        "nurbs/drum-in-a-nurbs-sleeve" => sleeve_union(5.0,7.0,2.0,8.0,10.0)?
+        _=>fail Error{reason:"unknown spline section"}
+    }
+}

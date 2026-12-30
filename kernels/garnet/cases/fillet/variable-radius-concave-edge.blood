@@ -1,0 +1,17 @@
+// src/fullblend/fullblend_rail_recipes.blood#L19-L24
+priv fn rail_recipe(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    let square=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,10.0),pr_xy(0.0,10.0)]
+    match id {
+// src/fullblend/fullblend_rail_recipes.blood#L69-L73
+        // workaround fillet/variable-radius-concave-edge: reversed tangent arc at the reflex vertex
+        "fillet/variable-radius-concave-edge" => {
+            let p=[pr_xy(0.0,0.0),pr_xy(12.0,0.0),pr_xy(12.0,6.0),pr_xy(4.0,6.0),pr_xy(4.0,20.0),pr_xy(0.0,20.0)]
+            rail_variable(zx,p,3,10.0,1.0,3.0)?
+        }
+// src/fullblend/fullblend_rail_recipes.blood#L76-L78
+        _ => sk_bench(id)?
+    }
+}

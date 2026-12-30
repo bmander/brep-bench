@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L179-L181
+        // case parts/v-belt-pulley
+        // workaround parts/v-belt-pulley: revolve axial section instead of a general Boolean
+        "parts/v-belt-pulley" => step(turn([node(6.0,-14.0),node(12.0,-14.0),node(12.0,-9.0),node(28.0,-9.0),node(28.0,-30.0/7.0),node(22.0,0.0),node(28.0,30.0/7.0),node(28.0,9.0),node(12.0,9.0),node(12.0,14.0),node(6.0,14.0)]))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

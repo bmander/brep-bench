@@ -1,0 +1,30 @@
+// src/revolution/bench/bench_thread.blood#L23-L51
+pub fn thread_sweep(id:str) -> str fails {Error} {
+    if id=="scale/box-screwed-inside-a-rod-a-hundred-times-larger" {return tb_tunnel(false,100.0)?}
+    if id=="scale/spline-bar-screwed-through-rod-ten-times-larger" {
+        let large=thread_tool("swept/spline-bar-screwed-through-rod")?
+        large.lead*=10.0
+        large.height*=10.0
+        large.root*=10.0
+        large.outer*=10.0
+        for i in 0..large.poles.len() {large.poles[i]=mul(large.poles[i],10.0)}
+        return screw_cut(large,.None)?
+    }
+    if id=="swept/tetrahedron-screwed" {
+        return tetra_screw([V{x:5.0,y:1.0,z:1.0},V{x:5.0,y:-1.0,z:-1.0},
+            V{x:3.0,y:1.0,z:-1.0},V{x:3.0,y:-1.0,z:1.0}],3.0*std.f64.PI,2.5/std.f64.PI)?
+    }
+    // workaround swept/cube-spun-on-its-diagonal-inside-a-block: revolve the three axial profile generators as a ruled surface
+    if id=="swept/cube-spun-on-its-diagonal-inside-a-block" {return ts_cube()?}
+    // workaround swept/annular-sector-screwed-into-itself: remove overlap in the unwrapped angle-height strip
+    if id=="swept/annular-sector-screwed-into-itself" {return ts_annular()?}
+    if id=="swept/box-screwed-inside-a-rod" || id=="swept/box-screwed-inside-a-tilted-rod" {
+        return tb_tunnel(id.contains("tilted"),1.0)?
+    }
+    if id=="swept/square-thread-at-a-growing-lead" {return sb_cut(24.675,true)?}
+    if id=="swept/square-bar-screwed-partway-up-rod" {return sb_cut(10.0,false)?}
+    if id=="swept/square-thread-with-a-run-out" {return sb_cut(15.0,false)?}
+    let q=thread_tool(id)?
+    let position:Option<AxisMap>=if id.contains("tilted") {.Some(thread_frame())} else {.None}
+    screw_cut(q,position)?
+}

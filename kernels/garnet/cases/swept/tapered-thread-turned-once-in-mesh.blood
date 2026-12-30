@@ -1,0 +1,10 @@
+// src/bench/bench.blood#L3-L6
+priv fn refusal(reason: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("{\"status\":\"refused\",\"reason\":\"$reason\"}\n")?
+    0
+}
+// src/bench/bench.blood#L32-L35
+    if id=="swept/tapered-thread-turned-once-in-mesh" {
+        if (try worm_motion()) is .Ok(mesh) {return iso_publish(mesh,args[2])?}
+        return refusal("tool motion did not resolve to one closed component")?
+    }

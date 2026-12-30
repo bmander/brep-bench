@@ -1,0 +1,59 @@
+// src/revolution/bench/bench_periodic.blood#L5-L7
+priv fn cyclic_four() -> Basis {
+    Basis{degree:2,mult:"(1,1,1,1,1,1,1,1,1)",knots:"(-2.,-1.,0.,1.,2.,3.,4.,5.,6.)",closed:true}
+}
+// src/revolution/bench/bench_periodic.blood#L9-L12
+priv fn rounded_square(size:f64,z:f64) -> Vec<V> {
+    [V{x:size,y:-size,z},V{x:size,y:size,z},V{x:-size,y:size,z},
+     V{x:-size,y:-size,z},V{x:size,y:-size,z},V{x:size,y:size,z}]
+}
+// src/revolution/bench/bench_periodic.blood#L55-L94
+priv fn periodic_ring(major:f64,size:f64) -> str fails {Error} {
+    let w=raised(false)
+    let loop_cp=rounded_square(size,0.0)
+    let v=cyclic_four()
+    let q=std.f64.sqrt(0.5)
+    let xs:[f64;9]=[1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0,1.0,1.0]
+    let ys:[f64;9]=[0.0,1.0,1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0]
+    let points=""
+    let weights=""
+    let meridian:Vec<V>=[]
+    for i in 0..9 {
+        let row:Vec<u64>=[]
+        let wt=""
+        let wu=if i%2==0 {1.0} else {q}
+        for p in loop_cp {
+            let r=major+p.x
+            let cp=V{x:r*xs[i],y:r*ys[i],z:p.y}
+            if i==0 {meridian.push(cp)}
+            row.push(w.point(cp))
+            if !wt.is_empty() {wt.push(",")}
+            wt.push(number(wu))
+        }
+        if i>0 {points.push(",");weights.push(",")}
+        points.push("(${refs(row)})")
+        weights.push("($wt)")
+    }
+    let surface=net_surface(mut w,points,weights,circle_basis(),v)
+    let vertex=w.vertex(V{x:major+size})
+    let latitude=w.circle(V{},V{z:1.0},V{x:1.0},major+size)
+    let longitude=polynomial_curve(mut w,meridian,v)
+    let a=w.edge(vertex,vertex,latitude)
+    let b=w.edge(vertex,vertex,longitude)
+    let loop_ids:Vec<u64>=[]
+    w.use_edge(mut loop_ids,a,true)
+    w.use_edge(mut loop_ids,b,true)
+    w.use_edge(mut loop_ids,a,false)
+    w.use_edge(mut loop_ids,b,false)
+    let face=w.face(loop_ids,surface,true)
+    finish_faces(move w,[face])
+}
+// src/revolution/bench/bench_periodic.blood#L160-L161
+pub fn closed_net_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_periodic.blood#L164-L164
+        "geometry/periodic-bspline-ring" => periodic_ring(10.0,3.0)?
+// src/revolution/bench/bench_periodic.blood#L167-L169
+        _ => fail Error{reason:"unknown cyclic loft"}
+    }
+}

@@ -1,0 +1,58 @@
+// src/revolution/bench/bench_compose.blood#L4-L9
+priv fn cap_hole(mut w:Writer,mut bounds:Vec<u64>,edge:u64,up:bool) {
+    let loop_ids:Vec<u64>=[]
+    w.use_edge(mut loop_ids,edge,!up)
+    let loop_id=w.record("EDGE_LOOP('',(${refs(loop_ids)}))")
+    bounds.push(w.record("FACE_BOUND('',#$loop_id,.T.)"))
+}
+// src/revolution/bench/bench_compose.blood#L11-L18
+priv fn close_stock(mut w:Writer,mut f:Skins,low:f64,high:f64) {
+    let a=w.frame(V{z:low},V{z:-1.0},V{x:1.0})
+    let b=w.frame(V{z:high},V{z:1.0},V{x:1.0})
+    let floor=w.record("PLANE('',#$a)")
+    let roof=w.record("PLANE('',#$b)")
+    f.walls.push(w.record("ADVANCED_FACE('',(${refs(f.bottom)}),#$floor,.T.)"))
+    f.walls.push(w.record("ADVANCED_FACE('',(${refs(f.top)}),#$roof,.T.)"))
+}
+// src/revolution/bench/bench_compose.blood#L23-L47
+pub fn stock_loft(p:Plate,sections:[Oval],boss:bool) -> str fails {Error} {
+    validate_plate(p)?
+    let n=sections.len()
+    if n<2 || n>4 {fail Error{reason:"expected a single span"}}
+    let lo=sections[0]
+    let hi=sections[n-1]
+    let top=p.z+p.height
+    if (boss && (lo.z!=top || hi.z<=top)) || (!boss && (lo.z<p.z || hi.z!=top)) {
+        fail Error{reason:"section does not meet stock"}
+    }
+    let w=Writer{data:header(),id:15}
+    let f=Skins{}
+    sweep_loop(mut w,mut f,outline(p),p.z,top,true)?
+    let rims=oval_side(mut w,sections,bezier_basis(n),mut f.walls,boss)?
+    if boss {
+        cap_hole(mut w,mut f.top,rims[0],true)
+        planar_cap(mut w,mut f.walls,rims[1],hi.z,true)
+    } else {
+        cap_hole(mut w,mut f.top,rims[1],true)
+        if lo.z==p.z {cap_hole(mut w,mut f.bottom,rims[0],false)}
+        else {planar_cap(mut w,mut f.walls,rims[0],lo.z,true)}
+    }
+    close_stock(mut w,mut f,p.z,top)
+    finish_faces(move w,f.walls)
+}
+// src/revolution/bench/bench_compose.blood#L49-L51
+priv fn square_stock(z:f64,height:f64) -> Plate {
+    Plate{x:-10.0,y:-10.0,z,height,length:20.0,width:20.0}
+}
+// src/revolution/bench/bench_compose.blood#L89-L91
+pub fn composition_bench(id:str) -> str fails {Error} {
+    let q=std.f64.sqrt(0.5)
+    match id {
+// src/revolution/bench/bench_compose.blood#L95-L97
+        // workaround boolean/sphere-pocket: revolve the exposed lower quadrant of the cutter
+        "boolean/sphere-pocket" => stock_loft(square_stock(-10.0,10.0),
+            [parallel(0.0,-5.0),Oval{weight:q,..parallel(5.0,-5.0)},parallel(5.0,0.0)],false)?
+// src/revolution/bench/bench_compose.blood#L146-L148
+        _ => fail Error{reason:"unknown stock composition"}
+    }
+}

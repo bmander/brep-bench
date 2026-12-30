@@ -1,0 +1,24 @@
+// src/fullblend/fullblend_rail_recipes.blood#L19-L24
+priv fn rail_recipe(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    let square=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,10.0),pr_xy(0.0,10.0)]
+    match id {
+// src/fullblend/fullblend_rail_recipes.blood#L44-L55
+        // workaround fillet/edge-rounded-into-a-slanted-end: affine height preserves the rational arc
+        // workaround chamfer/edge-chamfered-into-a-slanted-end: planar bevel trimmed by the same slope
+        "fillet/edge-rounded-into-a-slanted-end" | "chamfer/edge-chamfered-into-a-slanted-end" => {
+            let a=pr_xy(3.0,12.0)
+            let b=pr_xy(0.0,9.0)
+            let remaining=[pr_xy(0.0,0.0),pr_xy(20.0,0.0),pr_xy(20.0,12.0)]
+            let sx= -slope_bench(20.0)
+            let sy= -slope_bench(15.0)
+            if id.starts_with("fillet/") {
+                rail_closed(yz,[a,pr_xy(0.0,12.0),b],[1.0,std.f64.sqrt(0.5),1.0],remaining,40.0,sx,sy)?
+            } else {rail_closed(yz,[a,b],[1.0,1.0],remaining,40.0,sx,sy)?}
+        }
+// src/fullblend/fullblend_rail_recipes.blood#L76-L78
+        _ => sk_bench(id)?
+    }
+}

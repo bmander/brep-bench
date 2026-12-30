@@ -1,0 +1,80 @@
+// src/revolution/bench/bench_elbow.blood#L107-L121
+priv fn sew_station(mut w:Writer,theta:f64,r:f64,mut verts:Vec<u64>,mut rings:Vec<u64>) {
+    let x=V{x:std.f64.cos(theta),y:std.f64.sin(theta)}
+    let center=mul(x,20.0)
+    let axis=V{x:x.y,y:-x.x}
+    let c=w.circle(center,axis,x,r)
+    let base=verts.len()
+    for i in 0..16 {
+        let a=i.to_f64()*std.f64.PI/8.0
+        let point=addv(mul(x,20.0+r*std.f64.cos(a)),V{z:r*std.f64.sin(a)})
+        verts.push(w.vertex(point))
+    }
+    for i in 0..16 {
+        rings.push(w.edge(verts[base+i],verts[base+(i+1)%16],c))
+    }
+}
+// src/revolution/bench/bench_elbow.blood#L123-L160
+priv fn sew_skin(mut w:Writer,mut f:Skins,turn:f64,r:f64,inner:bool) {
+    let z=V{z:1.0}
+    let x=V{x:1.0}
+    let ax=w.frame(V{},z,x)
+    let torus=w.record("TOROIDAL_SURFACE('',#$ax,20.,${number(r)})")
+    let p:Vec<u64>=[]
+    let e:Vec<u64>=[]
+    for i in 0..3 {sew_station(mut w,i.to_f64()*turn*0.5,r,mut p,mut e)}
+    for i in 0..2 {
+        let seams:Vec<u64>=[]
+        let offset=i*2
+        for j in 0..4 {
+            let k=offset+4*j
+            let angle=k.to_f64()*std.f64.PI/8.0
+            let curve=w.circle(V{z:r*std.f64.sin(angle)},z,x,20.0+r*std.f64.cos(angle))
+            seams.push(w.edge(p[16*i+k],p[16*(i+1)+k],curve))
+        }
+        for j in 0..4 {
+            let start=offset+4*j
+            let ids:Vec<u64>=[]
+            let lo=if inner {i+1} else {i}
+            let hi=if inner {i} else {i+1}
+            w.use_edge(mut ids,seams[j],!inner)
+            for k in 0..4 {w.use_edge(mut ids,e[16*hi+(start+k)%16],true)}
+            w.use_edge(mut ids,seams[(j+1)%4],inner)
+            for k in 0..4 {w.use_edge(mut ids,e[16*lo+(start+3-k)%16],false)}
+            f.walls.push(w.face(ids,torus,!inner))
+        }
+        let end:Vec<u64>=[]
+        let forward=(i==0)!=inner
+        for j in 0..16 {
+            let idx=if forward {(1+j)%16} else {(16-j)%16}
+            w.use_edge(mut end,e[32*i+idx],forward)
+        }
+        let bound=bound_loop(mut w,end,!inner)
+        if i==0 {f.bottom.push(bound)} else {f.top.push(bound)}
+    }
+}
+// src/revolution/bench/bench_elbow.blood#L162-L174
+priv fn toroidal_sew(gap:f64) -> str fails {Error} {
+    if !(gap>0.0 && gap<std.f64.PI) {fail Error{reason:"invalid gap"}}
+    let w=raised(false)
+    let f=Skins{}
+    let turn=2.0*std.f64.PI-gap
+    sew_skin(mut w,mut f,turn,4.0,false)
+    sew_skin(mut w,mut f,turn,3.0,true)
+    let first=plane_at(mut w,V{},V{x:1.0},V{y:-1.0})?
+    let last=plane_at(mut w,V{},V{z:1.0},V{x:-std.f64.sin(turn),y:std.f64.cos(turn)})?
+    f.walls.push(face_loops(mut w,f.bottom,first))
+    f.walls.push(face_loops(mut w,f.top,last))
+    finish_faces(move w,f.walls)
+}
+// src/revolution/bench/bench_elbow.blood#L176-L177
+pub fn elbow_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_elbow.blood#L188-L194
+        "sew/elbow-with-staggered-seams" => {
+            let cfg=if params.is_empty() {GapSpec{}} else {std.json.decode<GapSpec>(params) catch {_=>fail Error{reason:"invalid gap"}}}
+            toroidal_sew(cfg.gap)?
+        }
+        _=>fail Error{reason:"unknown elbow"}
+    }
+}

@@ -1,0 +1,22 @@
+// src/bench/bench_sweeps.blood#L99-L115
+priv fn pg_sweeps(id:str) -> str fails {RectError} {
+    match id {
+        // workaround swept/end-mill-turned-about-a-line-through-its-end: circular outer locus and endpoint disks meet behind the spindle
+        "swept/end-mill-turned-about-a-line-through-its-end" => {
+            let h=std.f64.sqrt(3.0)/2.0
+            let r=0.75-std.f64.sqrt(9.0-2.25*h*h)
+            let p:Vec<PgNode>=[pg_arc(4.5,0.0,0.0,0.0,1),pg_arc(-2.25,4.5*h,-0.75,1.5*h,1),
+                             pg_arc(0.5*r,h*r,1.5,0.0,1)]
+            let stock=pg_rectangle(10.0,10.0)
+            let s=pg_new(bench_frame())
+            pg_wall(mut s,stock,-5.0,0.0,true)?
+            pg_cap(mut s,stock,-5.0,false,[])?
+            pg_cover(mut s,stock,p,0.0,true)?
+            pg_wall(mut s,p,-2.0,0.0,false)?
+            pg_cap(mut s,p,-2.0,true,[])?
+            pg_finish(mut s)?
+        }
+// src/bench/bench_sweeps.blood#L137-L139
+        _ => fail .Unsupported
+    }
+}

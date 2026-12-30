@@ -1,0 +1,18 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L109-L109
+        "swept/plus-cut-wheel" => cut_by_cross(50.0,30.0,4.0,40.0,-8.0,-2.0)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}
+// src/revolution/bench/bench_slide.blood#L3-L4
+pub fn slide_case(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_slide.blood#L11-L11
+        "swept/plus-cut-wheel" => ge_model(true)?
+// src/revolution/bench/bench_slide.blood#L48-L50
+        _ => fail Error{reason:"unsupported slide"}
+    }
+}

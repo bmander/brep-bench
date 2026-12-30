@@ -1,0 +1,23 @@
+// src/fullblend/fullblend_chain_bench.blood#L3-L6
+priv fn gd_line(x:f64,y:f64) -> garnet.revolution.Node {.{r:x,z:y}}
+priv fn gd_arc(x:f64,y:f64,u:f64,v:f64,orientation:i64) -> garnet.revolution.Node {
+    .{r:x,z:y,cr:u,cz:v,arc:orientation}
+}
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L31-L38
+        // workaround fillet/round-run-over-a-rounds-end: terminate both runs at perpendicular cuts
+        // workaround chamfer/chamfer-run-over-a-rounds-end: identical mask with ruled wall offsets
+        "fillet/round-run-over-a-rounds-end" | "chamfer/chamfer-run-over-a-rounds-end" => {
+            let p=[gd_line(0.0,0.0),gd_line(20.0,0.0),gd_line(20.0,12.0),gd_arc(4.0,12.0,4.0,8.0,1),gd_line(0.0,8.0)]
+            let yz=Placement {origin:f.origin,x:f.y,y:f.z,z:f.x}
+            let r:f64=if id.starts_with("fillet/") {1.5} else {-1.5}
+            garnet.revolution.run_step(blend_frame(yz),p,30.0,0.0,r,[false,false,true,true,true]) ?? fail .Failed
+        }
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

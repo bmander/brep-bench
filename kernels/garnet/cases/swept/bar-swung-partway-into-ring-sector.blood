@@ -1,0 +1,37 @@
+// src/bench/bench_sweeps.blood#L12-L15
+priv fn pg_sector(r:f64) -> Vec<PgNode> {
+    let t=std.f64.sqrt(3.0)/2.0
+    [pg_line(8.0,0.0),pg_arc(r,0.0,0.0,0.0,1),pg_line(0.5*r,t*r),pg_arc(4.0,8.0*t,0.0,0.0,-1)]
+}
+// src/bench/bench_sweeps.blood#L17-L37
+priv fn pg_notch() -> str fails {RectError} {
+    let s=pg_new(bench_frame())
+    let r=std.f64.sqrt(11.0*11.0+0.25)
+    let c=std.f64.sqrt(3.0)/2.0
+    let outer=pg_sector(12.0)
+    let a=pg_line(10.0*c,5.0)
+    let b=pg_line(10.0*c-0.25,5.0+0.5*c)
+    let d=pg_line(11.0*c-0.25,5.5+0.5*c)
+    let notch:Vec<PgNode>=[pg_line(10.0,0.0),pg_arc(r,0.0,0.0,0.0,1),d,b,pg_arc(a.p.x,a.p.y,0.0,0.0,-1)]
+    let cut:Vec<PgNode>=[outer[0],pg_arc(10.0,0.0,0.0,0.0,1),a,b,
+        pg_arc(d.p.x,d.p.y,0.0,0.0,-1),pg_line(r,0.0),outer[1],outer[2],outer[3]]
+    let full:Vec<PgNode>=[outer[0],pg_line(10.0,0.0),pg_line(r,0.0),outer[1],outer[2],outer[3]]
+    pg_cap(mut s,full,-1.0,false,[])?
+    pg_cap(mut s,full,1.0,true,[])?
+    pg_wall(mut s,full,-1.0,-0.6,true)?
+    pg_wall(mut s,cut,-0.6,0.6,true)?
+    pg_wall(mut s,full,0.6,1.0,true)?
+    pg_cap(mut s,notch,-0.6,true,[])?
+    pg_cap(mut s,notch,0.6,false,[])?
+    pg_finish(mut s)?
+}
+// src/bench/bench_sweeps.blood#L99-L100
+priv fn pg_sweeps(id:str) -> str fails {RectError} {
+    match id {
+// src/bench/bench_sweeps.blood#L122-L123
+        // workaround swept/bar-swung-partway-into-ring-sector: stack the sector and its circular notch terminated at the stopping position
+        "swept/bar-swung-partway-into-ring-sector" => pg_notch()?
+// src/bench/bench_sweeps.blood#L137-L139
+        _ => fail .Unsupported
+    }
+}

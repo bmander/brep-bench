@@ -1,0 +1,50 @@
+// src/revolution/bench/bench_limited.blood#L15-L15
+priv fn x_at(p:V,x:f64) -> V {V{x,y:p.y,z:p.z}}
+// src/revolution/bench/bench_limited.blood#L73-L110
+pub fn cylinder_pad(r:f64,half:f64,dx:f64,dy:f64,top:f64) -> str fails {Error} {
+    if !(top>r && r>dy && dy>0.0 && half>dx && dx>0.0) {fail Error{reason:"invalid pad dimensions"}}
+    let s=PatchShell{}
+    let w=raised(false)
+    let x=V{x:1.0}
+    let z=V{z:1.0}
+    let y=V{y:1.0}
+    let surface=round_tube_face(mut w,V{},x,y,r)
+    let height=std.f64.sqrt(r*r-dy*dy)
+    let rim:[V;5]=[V{y:-dy,z:height},V{y:dy,z:height},V{y:r},V{z:-r},V{y:-r}]
+    let cuts:[f64;4]=[-half,-dx,dx,half]
+    let crown:Vec<V>=[]
+    for j in 0..4 {
+        let c=V{x:cuts[j]}
+        let contour:Vec<V>=[]
+        for i in 0..5 {
+            let k=(i+1)%5
+            let a=x_at(rim[i],c.x)
+            let b=x_at(rim[k],c.x)
+            contour.push(a)
+            register_minor(mut s,mut w,c,a,b)?
+            if j==0 || (i==0 && j==2) {continue}
+            let l=cuts[j-1]
+            patch_face(mut s,mut w,[a,b,x_at(b,l),x_at(a,l)],addv(rim[i],rim[k]),surface,true)?
+        }
+        if j==0 || j==3 {flat_face(mut s,mut w,contour,c)?}
+        else {
+            flat_face(mut s,mut w,[contour[0],contour[1],z_at(contour[1],top),z_at(contour[0],top)],c)?
+            crown.push(z_at(contour[if j==1 {0u64} else {1u64}],top))
+            crown.push(z_at(contour[if j==1 {1u64} else {0u64}],top))
+        }
+    }
+    for i in 0..2 {
+        z_flat(mut s,mut w,x_at(rim[i],-dx),x_at(rim[i],dx),height,top,V{y:rim[i].y})?
+    }
+    flat_face(mut s,mut w,crown,z)?
+    seal_shell(move w,s)?
+}
+// src/revolution/bench/bench_limited.blood#L125-L126
+pub fn limited_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_limited.blood#L138-L138
+        "feature/pad-down-to-cylinder" => cylinder_pad(10.0,20.0,3.0,3.0,15.0)?,
+// src/revolution/bench/bench_limited.blood#L142-L144
+        _ => fail Error{reason:"unsupported bounded feature"}
+    }
+}

@@ -1,0 +1,30 @@
+// src/fullblend/fullblend_chain_bench.blood#L4-L7
+priv fn gd_arc(x:f64,y:f64,u:f64,v:f64,orientation:i64) -> garnet.revolution.Node {
+    .{r:x,z:y,cr:u,cz:v,arc:orientation}
+}
+priv fn gd_polar(r:f64,t:f64) -> XYZ {pr_xy(r*std.f64.cos(t),r*std.f64.sin(t))}
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L165-L183
+        // workaround fillet/lobed-plate-rims: alternate positive and negative meridian curvatures
+        "fillet/lobed-plate-rims" => {
+            let path:Vec<garnet.revolution.Node>=[]
+            let d=20.0*std.f64.sqrt(3.0)+6.0*std.f64.sqrt(29.0)
+            for k in 0..6 {
+                let a=std.f64.PI*k.to_f64()/3.0
+                let lobe=gd_polar(40.0,a)
+                let prev=gd_polar(d,a-std.f64.PI/6.0)
+                let next=gd_polar(d,a+std.f64.PI/6.0)
+                let p=rx_add(lobe,rx_scale(rx_sub(prev,lobe),8.0/38.0))
+                let q=rx_add(lobe,rx_scale(rx_sub(next,lobe),8.0/38.0))
+                path.push(gd_arc(p.x,p.y,lobe.x,lobe.y,1))
+                path.push(gd_arc(q.x,q.y,next.x,next.y,-1))
+            }
+            garnet.revolution.cap_step(axis,path,12.0,1.0,1.0) ?? fail .Failed
+        }
+        _ => fail .Unsupported
+    }
+}

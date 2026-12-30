@@ -1,0 +1,11 @@
+// src/revolution/bench/bench_compose.blood#L89-L91
+pub fn composition_bench(id:str) -> str fails {Error} {
+    let q=std.f64.sqrt(0.5)
+    match id {
+// src/revolution/bench/bench_compose.blood#L143-L148
+        // workaround swept/drill-pushed-through-plate: the full cylinder traverses every horizontal slice of the plate
+        "swept/drill-pushed-through-plate" => plate_step(Plate{length:20.0,y:-5.0,width:10.0,height:4.0,
+            cuts:[Slot{x:10.0,y:0.0,radius:2.0}]})?
+        _ => fail Error{reason:"unknown stock composition"}
+    }
+}

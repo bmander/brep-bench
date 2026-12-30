@@ -1,0 +1,22 @@
+// src/extra/extra_turned.blood#L3-L6
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+// src/extra/extra_turned.blood#L59-L70
+        "edit/shaft-flat-deleted" | "edit/shaft-two-flats-deleted" => {
+            if id.contains("two-") {
+                let a=de_xy(4.0,-3.0)
+                let b=de_xy(4.0,3.0)
+                let c=de_xy(-4.0,3.0)
+                let d=de_xy(-4.0,-3.0)
+                return ed_finish(f,20.0,[ed_line(a,b),ed_arc(b,c,zero,1.0),ed_line(c,d),ed_arc(d,a,zero,1.0)],[0,2],0.0)?
+            }
+            let a=de_xy(-3.0,-4.0)
+            let b=de_xy(3.0,-4.0)
+            ed_finish(f,20.0,[ed_line(a,b),ed_arc(b,a,zero,1.0)],[0],0.0)?
+        }
+// src/extra/extra_turned.blood#L106-L108
+        _=>ed_drills(id,params)?
+    }
+}

@@ -1,0 +1,21 @@
+// src/extra/extra_turned.blood#L3-L6
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+// src/extra/extra_turned.blood#L22-L32
+        // workaround edit/domed-post-cap-turned-rounds-deleted: tangent supports are processed in one meridian with a common seam
+        "edit/domed-post-round-deleted" | "edit/domed-post-cap-turned-rounds-deleted" => {
+            let z=3.0+std.f64.sqrt(7.0)
+            let u=de_xy(4.0,z)
+            let v=de_xy(3.75,3.0+1.25*(z-3.0))
+            let b=de_xy(0.0,8.0)
+            let m=ed_loop([zero,de_xy(4.0,0.0),u,v,b])
+            m[2]=ed_arc(u,v,de_xy(3.0,z),1.0)
+            m[3]=ed_arc(v,b,de_xy(0.0,3.0),1.0)
+            ed_turn(move m,[2])?
+        }
+// src/extra/extra_turned.blood#L106-L108
+        _=>ed_drills(id,params)?
+    }
+}

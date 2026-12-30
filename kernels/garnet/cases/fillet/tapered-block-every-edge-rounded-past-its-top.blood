@@ -1,0 +1,16 @@
+// src/bench/blend_bench.blood#L16-L20
+priv fn blend_recipe(id:str,_params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    match id {
+// src/bench/blend_bench.blood#L44-L48
+        // workaround fillet/tapered-block-every-edge-rounded-past-its-top: core loses the upper cap
+        "fillet/tapered-block-every-edge-rounded-past-its-top" => {
+            let solid=pc_draft(-12.0,-8.0,12.0,8.0,0.0,20.0,15.0)?
+            ball_roll_step(convex_inset(solid,4.0)?,4.0)?
+        }
+// src/bench/blend_bench.blood#L101-L103
+        _ => rail_recipe(id) ?? (gd_bench(id)?)
+    }
+}

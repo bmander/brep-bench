@@ -1,0 +1,10 @@
+// src/revolution/bench/bench_coffset.blood#L104-L108
+pub fn conic_offset_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+        "scale/micro-cylinder-rim-rounded-unequally" => oval_loft([
+            parallel(0.05,0.0),parallel(0.05,0.035),parallel(0.05,0.07),
+            Oval{a:0.05,b:0.05,z:0.1,weight:std.f64.sqrt(0.5)},parallel(0.04,0.1)])?,
+// src/revolution/bench/bench_coffset.blood#L126-L128
+        _ => fail Error{reason:"unsupported conic offset"}
+    }
+}

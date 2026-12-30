@@ -1,0 +1,27 @@
+// src/revolution/plate/plate_cases.blood#L12-L32
+pub fn plate_case(id:str,params:str) -> str fails {Error,std.json.Bad} {
+    if id=="boolean/steinmetz-common" || id=="boolean/steinmetz-union" || id=="boolean/crossed-cylinders-common" {
+        let d=if params.is_empty() {DrillCross{}} else {std.json.decode<DrillCross>(params)?}
+        let t=d.angle*std.f64.PI/180.0
+        let l=d.length*0.5
+        let y=if d.angle==90.0 {V{y:1.0}} else {V{x:std.f64.cos(t),y:std.f64.sin(t)}}
+        return cross_tubes(V{},V{x:1.0},y,d.radius,-l,l,-l,l,id=="boolean/steinmetz-union")?
+    }
+    let q=if params.is_empty() {StockSize{}} else {std.json.decode<StockSize>(params)?}
+    let p=Plate{length:10.0,width:10.0,height:10.0}
+    match id {
+        // workaround fillet/box-one-edge: exact quarter-circle extrusion on an upright edge
+        // workaround fillet/block-edge-rounded: exact quarter-circle extrusion on an upright edge
+        // workaround fillet/block-upright-edges-rounded: tangent arc and line prism with consumed sides removed
+        "fillet/box-one-edge" | "fillet/block-edge-rounded" | "fillet/block-upright-edges-rounded" => {
+            if !(q.count>=1.0 && q.count<=4.0 && q.count==std.f64.floor(q.count)) {fail Error{reason:"count"}}
+            p.length=q.length
+            p.width=q.width
+            p.height=q.height
+            for i in 0..q.count.to_u64() {p.corners[i]=q.round}
+        }
+// src/revolution/plate/plate_cases.blood#L66-L69
+        _=>fail Error{reason:"unknown plate case"}
+    }
+    plate_step(p)?
+}

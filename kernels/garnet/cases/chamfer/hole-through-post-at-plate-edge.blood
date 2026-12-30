@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_limited.blood#L125-L126
+pub fn limited_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_limited.blood#L128-L128
+        "chamfer/hole-through-post-at-plate-edge" => post_edge_bore(50.0,20.0,45.0,15.0,40.0,6.0,1.5)?,
+// src/revolution/bench/bench_limited.blood#L142-L144
+        _ => fail Error{reason:"unsupported bounded feature"}
+    }
+}

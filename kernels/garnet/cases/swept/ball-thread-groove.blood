@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_thread.blood#L3-L4
+priv fn thread_tool(id:str) -> ThreadTool fails {Error} {
+    match id {
+// src/revolution/bench/bench_thread.blood#L12-L12
+        "swept/ball-thread-groove" => ThreadTool{kind:"ball",offset:5.0,lean:5.0,lead:4.0,half:0.0,start:-2.0}
+// src/revolution/bench/bench_thread.blood#L19-L21
+        _ => fail Error{reason:"unsupported screw"}
+    }
+}

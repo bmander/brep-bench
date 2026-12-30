@@ -1,0 +1,32 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L149-L154
+        // case shell/drilled-block-open-top
+        // case shell/drilled-block-open-at-its-bore
+        "shell/drilled-block-open-top" | "shell/drilled-block-open-at-its-bore" => {
+            let tray=ch_perforated(f,20.0,20.0,10.0,10.0,10.0,3.0,1.0,false,id=="shell/drilled-block-open-top")?
+            ch_tray_step(tray)?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}
+// src/dispatch/dispatch_polyhedra.blood#L139-L141
+priv fn pc_layer(id:str) -> LayerBody fails {RectError} {
+    let f=bench_frame()
+    match id {
+// src/dispatch/dispatch_polyhedra.blood#L154-L161
+        // workaround shell/drilled-block-open-at-its-bore: subtract the inner box and then drill both remaining webs
+        "shell/drilled-block-open-at-its-bore" => {
+            let blank=rect_box(f,bench_xyz(20.0,20.0,10.0))?
+            let void=bench_brick(bench_xyz(1.0,1.0,1.0),bench_xyz(19.0,19.0,9.0))?
+            let wall=rect_boolean(blank,.Cut,void)?
+            f.origin=bench_xyz(10.0,10.0,-1.0)
+            ly_build(poly_from_rect(wall)?,round_make("cylinder",f,3.0,12.0)?,"difference",false)?
+        }
+// src/dispatch/dispatch_polyhedra.blood#L172-L174
+        _ => fail .Unsupported
+    }
+}

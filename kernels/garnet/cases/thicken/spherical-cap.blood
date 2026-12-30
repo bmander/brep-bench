@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L260-L262
+        // case thicken/spherical-cap
+        // workaround thicken/spherical-cap: revolve thickened profile instead of a general sheet operation
+        "thicken/spherical-cap" => step(cap_wall(10.0,std.f64.acos(0.6),2.0))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

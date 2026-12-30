@@ -1,0 +1,34 @@
+// src/dispatch/dispatch_manifold.blood#L62-L66
+priv fn ch_grow_loop(p:[XYZ],h:f64,d:f64) -> str fails {RectError} {
+    let path:Vec<garnet.revolution.Node>=[]
+    for q in p {path.push(garnet.revolution.node(q.x,q.y))}
+    ch_expand_step(.{f:rb_origin_frame(),outer:move path,h},d)?
+}
+// src/dispatch/dispatch_manifold.blood#L68-L77
+priv fn ch_shrink_prism(p:[XYZ],h:f64,wall:bool) -> str fails {RectError} {
+    let sizes=Vec.filled<f64>(p.len(),0.0)
+    let core=ch_parallel(p,sizes,-1.0)?
+    let f=rb_origin_frame()
+    if wall {
+        return ch_tray_step(.{f,h,outer:ch_parallel(p,sizes,0.0)?,inner:move core,lo:1.0,hi:h})?
+    }
+    f.origin.z=1.0
+    ch_tray_step(.{f,h:h-2.0,outer:move core})?
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L125-L132
+        // case offset/plus-shaped-plate-shrunk
+        // case offset/plus-shaped-plate-grown
+        "offset/plus-shaped-plate-grown" | "offset/plus-shaped-plate-shrunk" => {
+            let p=[pr_xy(3.0,0.0),pr_xy(6.0,0.0),pr_xy(6.0,3.0),pr_xy(9.0,3.0),pr_xy(9.0,6.0),pr_xy(6.0,6.0),
+                   pr_xy(6.0,9.0),pr_xy(3.0,9.0),pr_xy(3.0,6.0),pr_xy(0.0,6.0),pr_xy(0.0,3.0),pr_xy(3.0,3.0)]
+            if id=="offset/plus-shaped-plate-grown" {return ch_grow_loop(p,2.0,1.0)?}
+            ch_shrink_prism(p,4.0,false)?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

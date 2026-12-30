@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_coffset.blood#L104-L105
+pub fn conic_offset_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_coffset.blood#L113-L113
+        "offset/box-with-a-spheroidal-cavity-grown" => cube_with_oblate_cavity(10.0,6.0,3.0,1.0)?,
+// src/revolution/bench/bench_coffset.blood#L126-L128
+        _ => fail Error{reason:"unsupported conic offset"}
+    }
+}

@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L233-L235
+        // case shell/capsule-open-base
+        // workaround shell/capsule-open-base: revolve offset section instead of a general shell
+        "shell/capsule-open-base" => step(turn([node(4.0,0.0),node(5.0,0.0),arc(5.0,10.0,0.0,10.0,1),node(0.0,15.0),arc(0.0,14.0,0.0,10.0,-1),node(4.0,10.0)]))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

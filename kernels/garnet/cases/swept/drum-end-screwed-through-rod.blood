@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_thread.blood#L3-L4
+priv fn thread_tool(id:str) -> ThreadTool fails {Error} {
+    match id {
+// src/revolution/bench/bench_thread.blood#L10-L10
+        "swept/drum-end-screwed-through-rod" => ThreadTool{kind:"drum",half:1.2}
+// src/revolution/bench/bench_thread.blood#L19-L21
+        _ => fail Error{reason:"unsupported screw"}
+    }
+}

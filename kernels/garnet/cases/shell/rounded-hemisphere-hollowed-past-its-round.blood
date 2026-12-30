@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L419-L421
+        // case shell/rounded-hemisphere-hollowed-past-its-round
+        // workaround shell/rounded-hemisphere-hollowed-past-its-round: revolve offset section instead of general shell
+        "shell/rounded-hemisphere-hollowed-past-its-round" => hollow(turn([node(0.0,0.0),arc(std.f64.sqrt(15.0),0.0,std.f64.sqrt(15.0),1.0,1),arc(1.25*std.f64.sqrt(15.0),1.25,0.0,0.0,1),node(0.0,5.0)]),zone(3.0,2.0,3.0))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

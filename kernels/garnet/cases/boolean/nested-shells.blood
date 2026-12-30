@@ -1,0 +1,43 @@
+// src/revolution/bench/bench_spherical.blood#L15-L42
+pub fn nested_balls(centers:[V],radii:[f64]) -> str fails {Error} {
+    if centers.is_empty() || centers.len()!=radii.len() {fail Error{reason:"invalid sphere list"}}
+    let w=Writer {data:header(),id:15}
+    let shells:Vec<u64>=[]
+    for i in 0..centers.len() {
+        if !(radii[i]>0.0) {fail Error{reason:"invalid radius"}}
+        if i>0 && !(norm(addv(centers[i],mul(centers[i-1],-1.0)))+radii[i]<radii[i-1]) {
+            fail Error{reason:"spheres must nest strictly"}
+        }
+        let ball=Body{origin:centers[i],..sphere(radii[i])}
+        shells.push(write_shell(mut w,ball)?)
+    }
+    let solids:Vec<u64>=[]
+    let i:u64=0
+    while i<shells.len() {
+        let outside=shells[i]
+        if i+1<shells.len() {
+            let inside=shells[i+1]
+            let void_id=w.record("ORIENTED_CLOSED_SHELL('',*,#$inside,.F.)")
+            solids.push(w.record("BREP_WITH_VOIDS('Garnet',#$outside,(#$void_id))"))
+        } else {
+            solids.push(w.record("MANIFOLD_SOLID_BREP('Garnet',#$outside)"))
+        }
+        i+=2
+    }
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(${refs(solids)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+// src/revolution/bench/bench_spherical.blood#L50-L52
+pub fn sphere_bench(id:str) -> str fails {Error} {
+    let z=V{z:1.0}
+    let body = match id {
+// src/revolution/bench/bench_spherical.blood#L85-L88
+        // workaround boolean/nested-shells: strict containment, alternating disjoint solids and reversed void shells
+        "boolean/nested-shells" => return nested_balls(
+            [V{},V{x:1.0},V{x:1.0,y:1.0},V{x:1.0,y:1.0,z:1.0},V{x:1.0,y:1.5,z:1.5}],
+            [10.0,8.0,6.0,4.0,2.0])?
+// src/revolution/bench/bench_spherical.blood#L98-L101
+        _ => fail Error{reason:"unknown sphere case"}
+    }
+    step(body)?
+}

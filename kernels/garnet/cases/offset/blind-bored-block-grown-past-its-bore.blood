@@ -1,0 +1,17 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L268-L269
+        // case offset/blind-bored-block-grown-past-its-bore
+        "offset/blind-bored-block-grown-past-its-bore" => ch_pocket_job(.{},4.0)?
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}
+// src/dispatch/dispatch_manifold.blood#L423-L427
+priv fn ch_pocket_job(s:ChPocketSetup,d:f64) -> str fails {RectError} {
+    let plate=ch_deck(s.length,s.width,s.height,s.fillet,d)?
+    plate.ports.push(.{p:ch_blind_port(s.diameter/2.0,s.height,s.depth,d)?})
+    garnet.revolution.turned_deck(plate) ?? fail .Failed
+}

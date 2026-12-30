@@ -1,0 +1,26 @@
+// src/bench/bench_placed.blood#L3-L3
+priv fn bench_xyz(x: f64, y: f64, z: f64) -> XYZ { XYZ { x, y, z } }
+// src/bench/bench_placed.blood#L5-L10
+priv fn bench_frame() -> Placement {
+    Placement {
+        origin: bench_xyz(0.0,0.0,0.0),
+        x: bench_xyz(1.0,0.0,0.0), y: bench_xyz(0.0,1.0,0.0), z: bench_xyz(0.0,0.0,1.0)
+    }
+}
+// src/bench/bench_placed.blood#L42-L44
+priv fn floating_case(id: str, params: str) -> RectBody fails { RectError } {
+    let frame = bench_frame()
+    match id {
+// src/bench/bench_placed.blood#L52-L59
+        "tangent/small-cube-raised-a-hundredth-common" |
+        "tangent/small-cube-raised-a-hundredth-cut" |
+        "tangent/small-cube-raised-a-hundredth-united" => {
+            let size = bench_xyz(0.0015,0.0015,0.0015)
+            let shifted = Placement { origin: bench_xyz(0.0,0.0,size.z/100.0), ..frame }
+            let op: Op = if id.ends_with("-common") { .Common } else if id.ends_with("-cut") { .Cut } else { .Union }
+            rect_boolean(rect_box(frame,size)?,op,rect_box(shifted,size)?)?
+        }
+// src/bench/bench_placed.blood#L89-L91
+        _ => fail .Unsupported
+    }
+}

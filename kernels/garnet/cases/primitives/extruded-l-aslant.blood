@@ -1,0 +1,34 @@
+// src/bench/bench_placed.blood#L3-L3
+priv fn bench_xyz(x: f64, y: f64, z: f64) -> XYZ { XYZ { x, y, z } }
+// src/bench/bench_placed.blood#L5-L10
+priv fn bench_frame() -> Placement {
+    Placement {
+        origin: bench_xyz(0.0,0.0,0.0),
+        x: bench_xyz(1.0,0.0,0.0), y: bench_xyz(0.0,1.0,0.0), z: bench_xyz(0.0,0.0,1.0)
+    }
+}
+// src/bench/bench_placed.blood#L42-L44
+priv fn floating_case(id: str, params: str) -> RectBody fails { RectError } {
+    let frame = bench_frame()
+    match id {
+// src/bench/bench_placed.blood#L72-L91
+        "primitives/extruded-l" | "primitives/extruded-l-aslant" => {
+            let lean = id.ends_with("aslant")
+            let dx = if lean { 24.0 } else { 20.0 }
+            let dy = if lean { 20.0 } else { 15.0 }
+            let tx = if lean { 6.0 } else { 5.0 }
+            let ty = if lean { 8.0 } else { 5.0 }
+            let outline: Vec<SketchEdge> = [
+                .{line:[[0.0,0.0],[dx,0.0]]}, .{line:[[dx,0.0],[dx,ty]]},
+                .{line:[[dx,ty],[tx,ty]]}, .{line:[[tx,ty],[tx,dy]]},
+                .{line:[[tx,dy],[0.0,dy]]}, .{line:[[0.0,dy],[0.0,0.0]]}
+            ]
+            let sketch: Vec<Vec<SketchEdge>> = [move outline]
+            if lean {
+                sketch.push(plate_loop(20.0,2.0,12.0,6.0))
+                rect_extrude(Placement { z:bench_xyz(5.0,9.0,12.0), ..frame },sketch,1.0)?
+            } else { rect_extrude(frame,sketch,8.0)? }
+        }
+        _ => fail .Unsupported
+    }
+}

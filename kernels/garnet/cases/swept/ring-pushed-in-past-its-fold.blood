@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L116-L116
+        "swept/ring-pushed-in-past-its-fold" => plunge_folded_ring(V{x:-8.0,y:-8.0,z:-8.0},V{x:8.0,y:8.0},V{z:-4.0},3.0,1.0,1.1344640137963142)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

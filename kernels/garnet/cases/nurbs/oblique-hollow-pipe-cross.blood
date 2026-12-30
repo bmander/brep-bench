@@ -1,0 +1,99 @@
+// src/revolution/bench/bench_crossnet.blood#L6-L21
+priv fn cylinder_net(mut w:Writer,r:f64,half:f64,phase:f64) -> u64 {
+    let xs:[f64;9]=[1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0,1.0,1.0]
+    let ys:[f64;9]=[0.0,1.0,1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0]
+    let points=""
+    let weights=""
+    for i in 0..9 {
+        let p=rotate_flat(V{x:r*xs[i],y:r*ys[i]},phase)
+        let a=w.point(V{z:-half,..p})
+        let b=w.point(V{z:half,..p})
+        if i>0 {points.push(",");weights.push(",")}
+        points.push("(#$a,#$b)")
+        let q=if i%2==0 {"1."} else {"0.7071067811865476"}
+        weights.push("($q,$q)")
+    }
+    net_surface(mut w,points,weights,circle_basis(),bezier_basis(2))
+}
+// src/revolution/bench/bench_crossnet.blood#L23-L30
+priv fn oriented_quad(mut w:Writer,ids:[u64;4],senses:[bool;4],surface:u64,reverse:bool) -> u64 {
+    let wire:Vec<u64>=[]
+    for i in 0..4 {
+        let k=if reverse {3-i} else {i}
+        w.use_edge(mut wire,ids[k],senses[k]!=reverse)
+    }
+    w.face(wire,surface,!reverse)
+}
+// src/revolution/bench/bench_crossnet.blood#L32-L55
+priv fn tube_half(mut w:Writer,mut faces:Vec<u64>,axis:V,n:V,r:f64,z:f64,
+    south:u64,north:u64,near:u64,far:u64,wall:u64,inner:bool) -> u64 fails {Error} {
+    let p=mul(axis,z)
+    let a=addv(p,mul(n,-r))
+    let b=addv(p,mul(n,r))
+    let v=w.vertex(a)
+    let u=w.vertex(b)
+    let l=w.line(a,axis)?
+    let k=w.line(b,axis)?
+    let e=if z<0.0 {w.edge(v,south,l)} else {w.edge(south,v,l)}
+    let f=if z<0.0 {w.edge(u,north,k)} else {w.edge(north,u,k)}
+    let circle=w.circle(p,axis,cross(n,axis),r)
+    let left=w.edge(v,u,circle)
+    let right=w.edge(u,v,circle)
+    let bound=signed_ring(mut w,[left,right],(z>0.0)!=inner)
+    if z<0.0 {
+        faces.push(oriented_quad(mut w,[left,f,near,e],[true,true,false,false],wall,inner))
+        faces.push(oriented_quad(mut w,[right,e,far,f],[true,true,true,false],wall,inner))
+    } else {
+        faces.push(oriented_quad(mut w,[near,f,left,e],[true,true,false,false],wall,inner))
+        faces.push(oriented_quad(mut w,[far,e,right,f],[false,true,false,false],wall,inner))
+    }
+    bound_loop(mut w,bound,!inner)
+}
+// src/revolution/bench/bench_crossnet.blood#L60-L106
+pub fn pipe_cross_bench(id:str,params:str) -> str fails {Error} {
+    if id!="nurbs/oblique-hollow-pipe-cross" {fail Error{reason:"unknown pipe junction"}}
+    let cfg=if params.is_empty() {JointSpec{}}
+        else {std.json.decode<JointSpec>(params) catch {_=>fail Error{reason:"invalid junction"}}}
+    let theta=cfg.angle*std.f64.PI/180.0
+    let seam=cfg.seam*std.f64.PI/180.0
+    let x=V{z:1.0}
+    let y=V{x:std.f64.sin(theta),z:std.f64.cos(theta)}
+    let sn=norm(cross(x,y))
+    let normal=unit(cross(x,y))?
+    let u=addv(x,y)
+    let v=vminus(y,x)
+    let half=30.0
+    if !(3.0*norm(u)*norm(u)<sn*half) {fail Error{reason:"intersecting ends"}}
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let rings:Vec<u64>=[]
+    for j in 0..2 {
+        let r=if j==0 {6.0} else {4.0}
+        let a=w.vertex(mul(normal,-r))
+        let b=w.vertex(mul(normal,r))
+        let edges:Vec<u64>=[]
+        for t in [u,v,mul(u,-1.0),mul(v,-1.0)] {
+            let z=unit(t)?
+            let ax=w.frame(V{},cross(z,normal),z)
+            let ellipse=w.record("ELLIPSE('',#$ax,${number(r*norm(t)/sn)},${number(r)})")
+            edges.push(w.edge(a,b,ellipse))
+        }
+        let wall_x=if j==0 {cylinder_net(mut w,r,half,seam)} else {
+            let px=w.frame(V{},x,normal)
+            w.record("CYLINDRICAL_SURFACE('',#$px,${number(r)})")
+        }
+        let py=w.frame(V{},y,normal)
+        let wall_y=w.record("CYLINDRICAL_SURFACE('',#$py,${number(r)})")
+        let inner=j==1
+        rings.push(tube_half(mut w,mut faces,x,normal,r,-half,a,b,edges[1],edges[2],wall_x,inner)?)
+        rings.push(tube_half(mut w,mut faces,x,normal,r,half,a,b,edges[0],edges[3],wall_x,inner)?)
+        rings.push(tube_half(mut w,mut faces,y,normal,r,-half,a,b,edges[2],edges[3],wall_y,inner)?)
+        rings.push(tube_half(mut w,mut faces,y,normal,r,half,a,b,edges[1],edges[0],wall_y,inner)?)
+    }
+    for i in 0..4 {
+        let axis=mul(if i<2 {x} else {y},sign_coord(i%2))
+        let plane=plane_at(mut w,mul(axis,half),normal,axis)?
+        faces.push(face_loops(mut w,[rings[i],rings[i+4]],plane))
+    }
+    finish_faces(move w,faces)
+}

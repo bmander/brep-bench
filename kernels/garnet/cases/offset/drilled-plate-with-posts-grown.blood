@@ -1,0 +1,27 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L282-L286
+        // case offset/drilled-plate-with-posts-grown
+        "offset/drilled-plate-with-posts-grown" => {
+            let s=if params.is_empty() {ChRowSetup {}} else {std.json.decode<ChRowSetup>(params) ?? fail .Invalid}
+            ch_row_job(s)?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}
+// src/dispatch/dispatch_manifold.blood#L429-L440
+priv fn ch_row_job(s:ChRowSetup) -> str fails {RectError} {
+    let plate=ch_deck(s.length,s.width,s.thickness,0.0,s.growth)?
+    if !(s.bores>=0.0 && s.posts>=0.0 && s.bores+s.posts<=100.0) {fail .Invalid}
+    let count=s.bores+s.posts
+    for k in 0..count.to_u64() {
+        let x=(k.to_f64()-(count-1.0)*0.5)*s.pitch
+        let p=if k.to_f64()<s.bores {ch_round_drill(s.radius,s.thickness,s.growth)?}
+            else {ch_round_post(s.radius,s.thickness,s.rise,s.growth)?}
+        plate.ports.push(.{x,p:move p})
+    }
+    garnet.revolution.turned_deck(plate) ?? fail .Failed
+}

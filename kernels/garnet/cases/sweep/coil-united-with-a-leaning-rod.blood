@@ -1,0 +1,11 @@
+// src/revolution/bench/bench_limited.blood#L125-L126
+pub fn limited_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_limited.blood#L129-L131
+        "sweep/coil-united-with-a-leaning-rod" => unite_coil_rod(CoilRod{
+            big:7.0,section:0.5,start:0.75,pitch:2.5,origin:V{x:2.5,y:-6.5,z:0.5},
+            axis:unit(V{x:-1.0,y:2.5,z:1.0})?,length:15.0,radius:2.0})?,
+// src/revolution/bench/bench_limited.blood#L142-L144
+        _ => fail Error{reason:"unsupported bounded feature"}
+    }
+}

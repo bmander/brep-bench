@@ -1,0 +1,130 @@
+// src/revolution/bench/bench_net.blood#L11-L11
+pub fn parallel(r:f64,z:f64) -> Oval { Oval{a:r,b:r,z} }
+// src/revolution/bench/bench_net.blood#L20-L28
+priv fn bezier_basis(n:u64) -> Basis {
+    Basis{degree:n-1,mult:"($n,$n)",knots:"(0.,1.)"}
+}
+priv fn circle_basis() -> Basis {
+    Basis{degree:2,mult:"(3,2,2,2,3)",knots:"(0.,0.25,0.5,0.75,1.)",closed:true}
+}
+priv fn quadrant_pair() -> Basis {
+    Basis{degree:2,mult:"(3,2,3)",knots:"(0.,0.5,1.)"}
+}
+// src/revolution/bench/bench_net.blood#L30-L35
+priv fn spline_edge(mut w:Writer,points:[u64],weights:str,kn:Basis) -> u64 {
+    let d=kn.degree
+    let cp=refs(points)
+    let closed=flag(kn.closed)
+    w.record("(BOUNDED_CURVE() B_SPLINE_CURVE($d,($cp),.UNSPECIFIED.,$closed,.F.) B_SPLINE_CURVE_WITH_KNOTS(${kn.mult},${kn.knots},.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(($weights)) REPRESENTATION_ITEM(''))")
+}
+// src/revolution/bench/bench_net.blood#L37-L43
+priv fn net_surface(mut w:Writer,points:str,weights:str,u:Basis,v:Basis) -> u64 {
+    let du=u.degree
+    let dv=v.degree
+    let cu=flag(u.closed)
+    let cv=flag(v.closed)
+    w.record("(BOUNDED_SURFACE() B_SPLINE_SURFACE($du,$dv,($points),.UNSPECIFIED.,$cu,$cv,.F.) B_SPLINE_SURFACE_WITH_KNOTS(${u.mult},${v.mult},${u.knots},${v.knots},.UNSPECIFIED.) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE(($weights)) REPRESENTATION_ITEM('') SURFACE())")
+}
+// src/revolution/bench/bench_net.blood#L45-L50
+priv fn finish_faces(move w:Writer, faces:[u64]) -> str {
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let obj=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$obj),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+// src/revolution/bench/bench_net.blood#L52-L59
+priv fn end_rim(mut w:Writer,o:Oval,p:u64) -> u64 {
+    if o.a==0.0 && o.b==0.0 {return 0}
+    let ax=w.frame(V{x:o.x,y:o.y,z:o.z},V{z:1.0},V{x:std.f64.cos(o.twist),y:std.f64.sin(o.twist)})
+    let curve=if o.a==o.b {
+        w.record("CIRCLE('',#$ax,${number(o.a)})")
+    } else {w.record("ELLIPSE('',#$ax,${number(o.a)},${number(o.b)})")}
+    w.edge(p,p,curve)
+}
+// src/revolution/bench/bench_net.blood#L61-L68
+priv fn planar_cap(mut w:Writer,mut faces:Vec<u64>,edge:u64,z:f64,up:bool) {
+    if edge==0 {return}
+    let loop_ids:Vec<u64>=[]
+    w.use_edge(mut loop_ids,edge,up)
+    let ax=w.frame(V{z},V{z:1.0},V{x:1.0})
+    let support=w.record("PLANE('',#$ax)")
+    faces.push(w.face(loop_ids,support,up))
+}
+// src/revolution/bench/bench_net.blood#L72-L114
+priv fn oval_side(mut w:Writer,sections:[Oval],v:Basis,mut faces:Vec<u64>,outward:bool) -> [u64;2] fails {Error} {
+    let n=sections.len()
+    if n<2 {fail Error{reason:"empty loft"}}
+    for o in sections {
+        if !(o.weight>0.0 && o.a>=0.0 && o.b>=0.0 && (o.a==0.0)==(o.b==0.0)) {
+            fail Error{reason:"invalid section radii or weight"}
+        }
+    }
+    let q=std.f64.sqrt(0.5)
+    let xs:[f64;9]=[1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0,1.0,1.0]
+    let ys:[f64;9]=[0.0,1.0,1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0]
+    let points=""
+    let weights=""
+    let seam:u64=0
+    for i in 0..9 {
+        let row:Vec<u64>=[]
+        let wt=""
+        let wu=if i%2==0 {1.0} else {q}
+        for j in 0..n {
+            let sec=sections[j]
+            row.push(w.point(sec.at(xs[i],ys[i])))
+            if j!=0 {wt.push(",")}
+            wt.push(number(wu*sec.weight))
+        }
+        if i==0 {seam=spline_edge(mut w,row,wt,v)}
+        else {points.push(",");weights.push(",")}
+        points.push("(${refs(row)})")
+        weights.push("($wt)")
+    }
+    let surf=net_surface(mut w,points,weights,circle_basis(),v)
+    let low=w.vertex(sections[0].at(1.0,0.0))
+    let high=w.vertex(sections[n-1].at(1.0,0.0))
+    let path=w.edge(low,high,seam)
+    let base=end_rim(mut w,sections[0],low)
+    let top=end_rim(mut w,sections[n-1],high)
+    let ring:Vec<u64>=[]
+    w.use_edge(mut ring,if outward {base} else {top},true)
+    w.use_edge(mut ring,path,outward)
+    w.use_edge(mut ring,if outward {top} else {base},false)
+    w.use_edge(mut ring,path,!outward)
+    faces.push(w.face(ring,surf,outward))
+    [base,top]
+}
+// src/revolution/bench/bench_net.blood#L116-L126
+pub fn oval_loft(sections:[Oval]) -> str fails {Error} {
+    let n=sections.len()
+    if n<2 || n>5 {fail Error{reason:"expected two to five controls"}}
+    let v=if n==5 {quadrant_pair()} else {bezier_basis(n)}
+    let w=Writer{data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let rims=oval_side(mut w,sections,v,mut faces,true)?
+    planar_cap(mut w,mut faces,rims[0],sections[0].z,false)
+    planar_cap(mut w,mut faces,rims[1],sections[n-1].z,true)
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_net.blood#L128-L139
+pub fn ellipsoid(a:f64,b:f64,c:f64,upper:bool) -> str fails {Error} {
+    let q=std.f64.sqrt(0.5)
+    let sec:Vec<Oval>=[]
+    if !upper {
+        sec.push(parallel(0.0,-c))
+        sec.push(Oval{a,b,z:-c,weight:q})
+    }
+    sec.push(Oval{a,b,z:0.0})
+    sec.push(Oval{a,b,z:c,weight:q})
+    sec.push(parallel(0.0,c))
+    oval_loft(sec)?
+}
+// src/revolution/bench/bench_net.blood#L141-L142
+pub fn net_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_net.blood#L149-L149
+        "geometry/oblate-spheroid" => ellipsoid(6.0,6.0,3.0,false)?
+// src/revolution/bench/bench_net.blood#L172-L174
+        _ => fail Error{reason:"unknown tensor loft case"}
+    }
+}

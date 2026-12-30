@@ -1,0 +1,168 @@
+namespace garnet.vessel
+
+priv struct Writer {priv data:str,priv id:u64=24}
+priv fn put(mut w:Writer,text:str) -> u64 {
+    w.id+=1
+    w.data.push("#${w.id}=$text;\n")
+    w.id
+}
+priv fn real(x:f64) -> str {
+    let raw=std.json.encode(x).replace("e","E")
+    if raw.contains(".") {return raw}
+    if raw.contains("E") {return raw.replace("E",".E")}
+    "$raw."
+}
+priv fn boolean(x:bool) -> str {if x {".T."} else {".F."}}
+priv fn xyz(p:V) -> str {"(${real(p.x)},${real(p.y)},${real(p.z)})"}
+priv fn cart(mut w:Writer,p:V) -> u64 {put(mut w,"CARTESIAN_POINT('',${xyz(p)})")}
+priv fn dir(mut w:Writer,p:V) -> u64 {put(mut w,"DIRECTION('',${xyz(p)})")}
+priv fn vec(mut w:Writer,p:V) -> u64 {
+    let axis=dir(mut w,p)
+    put(mut w,"VECTOR('',#$axis,1.)")
+}
+priv fn place(mut w:Writer,o:V,z:V,x:V) -> u64 {
+    let a=cart(mut w,o)
+    let b=dir(mut w,z)
+    let c=dir(mut w,x)
+    put(mut w,"AXIS2_PLACEMENT_3D('',#$a,#$b,#$c)")
+}
+priv struct Knots {priv m:str,priv t:str}
+priv fn knots(b:Basis) -> Knots {
+    let m="("
+    let t="("
+    let i=0u64
+    while i<b.t.len() {
+        let j=i+1
+        while j<b.t.len() && b.t[i]==b.t[j] {j+=1}
+        if i>0 {m.push(",");t.push(",")}
+        m.push("${j-i}")
+        t.push(real(b.t[i]))
+        i=j
+    }
+    m.push(")")
+    t.push(")")
+    .{m:move m,t:move t}
+}
+priv fn spline(mut w:Writer,axis:Basis,points:[H]) -> u64 {
+    let ids="("
+    for i in 0..points.len() {
+        if i>0 {ids.push(",")}
+        let j=cart(mut w,point(points[i]))
+        ids.push("#$j")
+    }
+    ids.push(")")
+    let k=knots(axis)
+    let closed=boolean(len(sub(point(points[0]),point(points[points.len()-1])))<1e-8)
+    put(mut w,"B_SPLINE_CURVE_WITH_KNOTS('',${axis.d},$ids,.UNSPECIFIED.,$closed,.F.,${k.m},${k.t},.UNSPECIFIED.)")
+}
+priv fn path(mut w:Writer,r:Rail) -> u64 {
+    if r.curve is .Some(c) {return spline(mut w,c.axis,c.control)}
+    if r.kind==0 {
+        let a=cart(mut w,r.o)
+        let b=vec(mut w,r.x)
+        return put(mut w,"LINE('',#$a,#$b)")
+    }
+    let p=place(mut w,r.o,r.z,r.x)
+    if r.kind==1 {return put(mut w,"CIRCLE('',#$p,${real(r.r)})")}
+    put(mut w,"ELLIPSE('',#$p,${real(r.r)},${real(r.h)})")
+}
+
+priv fn tensor(mut w:Writer,s:Sheet) -> u64 {
+    let net="("
+    let weight="("
+    let cu=true
+    let cv=true
+    for i in 0..s.u.n {
+        if i>0 {net.push(",");weight.push(",")}
+        net.push("(")
+        weight.push("(")
+        for j in 0..s.v.n {
+            let h=s.control[i*s.v.n+j]
+            let p=point(h)
+            if i==0 && len(sub(p,point(s.control[(s.u.n-1)*s.v.n+j])))>1e-8 {cu=false}
+            if j==0 && len(sub(p,point(s.control[(i+1)*s.v.n-1])))>1e-8 {cv=false}
+            if j>0 {net.push(",");weight.push(",")}
+            let k=cart(mut w,p)
+            net.push("#$k")
+            weight.push(real(h.w))
+        }
+        net.push(")")
+        weight.push(")")
+    }
+    net.push(")")
+    weight.push(")")
+    let u=knots(s.u)
+    let v=knots(s.v)
+    let grid="${s.u.d},${s.v.d},$net,.UNSPECIFIED.,${boolean(cu)},${boolean(cv)},.F."
+    let k="${u.m},${v.m},${u.t},${v.t},.UNSPECIFIED."
+    if !s.rational {return put(mut w,"B_SPLINE_SURFACE_WITH_KNOTS('',$grid,$k)")}
+    put(mut w,"(BOUNDED_SURFACE() B_SPLINE_SURFACE($grid) B_SPLINE_SURFACE_WITH_KNOTS($k) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE($weight) REPRESENTATION_ITEM('') SURFACE())")
+}
+priv fn surface(mut w:Writer,s:Sheet) -> u64 {
+    if s.kind==6 {return tensor(mut w,s)}
+    if s.kind==5 {
+        let curve=spline(mut w,s.u,s.control)
+        let direction=vec(mut w,s.z)
+        return put(mut w,"SURFACE_OF_LINEAR_EXTRUSION('',#$curve,#$direction)")
+    }
+    let p=place(mut w,s.o,s.z,s.x)
+    if s.kind==0 {return put(mut w,"PLANE('',#$p)")}
+    if s.kind==1 {return put(mut w,"CYLINDRICAL_SURFACE('',#$p,${real(s.a)})")}
+    if s.kind==2 {return put(mut w,"SPHERICAL_SURFACE('',#$p,${real(s.a)})")}
+    if s.kind==3 {return put(mut w,"TOROIDAL_SURFACE('',#$p,${real(s.a)},${real(s.b)})")}
+    put(mut w,"CONICAL_SURFACE('',#$p,${real(s.a)},${real(s.b)})")
+}
+
+priv fn step_shell(net:Network,hull:Hull,prefix:str) -> str {
+    let w=Writer{data:prefix.replace("Orthogonal solid","Spline vessel").replace("1.E-7","0.001")}
+    let vertices:Vec<u64>=[]
+    for v in hull.vertices {
+        let p=cart(mut w,v)
+        vertices.push(put(mut w,"VERTEX_POINT('',#$p)"))
+    }
+    let edges:Vec<u64>=[]
+    for i in 0..net.rails.len() {
+        let a=vertices[hull.ends[i].a]
+        let b=vertices[hull.ends[i].b]
+        let c=path(mut w,net.rails[i])
+        edges.push(put(mut w,"EDGE_CURVE('',#$a,#$b,#$c,.T.)"))
+    }
+    let loops:Vec<u64>=[]
+    for ring in hull.rings {
+        let ids=""
+        // Start from the longest chord. This gives inverse projection
+        // on a freeform patch room to converge before the short edges.
+        let start=0u64
+        let best=0.0f64
+        for i in 0..ring.edges.len() {
+            let rail=net.rails[ring.edges[i]/2]
+            let d=len(sub(rail.b,rail.a))
+            if d>best {start=i;best=d}
+        }
+        for i in 0..ring.edges.len() {
+            let h=ring.edges[(start+i)%ring.edges.len()]
+            let e=put(mut w,"ORIENTED_EDGE('',*,*,#${edges[h/2]},${boolean(h%2==0)})")
+            if !ids.is_empty() {ids.push(",")}
+            ids.push("#$e")
+        }
+        loops.push(put(mut w,"EDGE_LOOP('',($ids))"))
+    }
+    let faces=""
+    for f in hull.patches {
+        let bounds=""
+        for j in f.bounds {
+            let name=if bounds.is_empty() {"FACE_OUTER_BOUND"} else {"FACE_BOUND"}
+            let b=put(mut w,"$name('',#${loops[j]},.T.)")
+            if !bounds.is_empty() {bounds.push(",")}
+            bounds.push("#$b")
+        }
+        let s=surface(mut w,net.sheets[f.sheet])
+        let face=put(mut w,"ADVANCED_FACE('',($bounds),#$s,${boolean(f.positive)})")
+        if !faces.is_empty() {faces.push(",")}
+        faces.push("#$face")
+    }
+    let shell=put(mut w,"CLOSED_SHELL('',($faces))")
+    let body=put(mut w,"MANIFOLD_SOLID_BREP('',#$shell)")
+    w.data.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$body),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}

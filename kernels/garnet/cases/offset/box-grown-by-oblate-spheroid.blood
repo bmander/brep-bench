@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_coffset.blood#L104-L105
+pub fn conic_offset_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_coffset.blood#L112-L112
+        "offset/box-grown-by-oblate-spheroid" => ellipsoid_padded_box(V{x:6.0,y:4.0,z:2.5},V{x:3.0,y:3.0,z:2.0})?,
+// src/revolution/bench/bench_coffset.blood#L126-L128
+        _ => fail Error{reason:"unsupported conic offset"}
+    }
+}

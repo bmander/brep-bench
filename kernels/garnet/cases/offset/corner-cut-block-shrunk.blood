@@ -1,0 +1,55 @@
+// src/dispatch/dispatch_manifold.blood#L24-L35
+priv fn ch_cut_block(height:f64,d:f64) -> str fails {RectError} {
+    let planes:Vec<ChPlane>=[]
+    let size=XYZ {x:30.0,y:20.0,z:height}
+    let f=rb_origin_frame()
+    for n in [f.x,f.y,f.z] {
+        planes.push(.{n,d:rx_dot(n,size)-d})
+        planes.push(.{n:rx_scale(n,-1.0),d:-d})
+    }
+    let normal=XYZ {x:-1.0/12.0,y:-1.0/8.0,z:-1.0/4.0}
+    planes.push(.{n:normal,d:-1.0-rx_len(normal)*d})
+    ch_polyhedron(planes,rx_zero())?.step()?
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L109-L110
+        // case offset/corner-cut-block-shrunk
+        "offset/corner-cut-block-shrunk" => ch_cut_block(12.0,3.0)?
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}
+// src/dispatch/dispatch_polyhedra.blood#L3-L5
+priv fn pc_from_hull(move s:ConvexBody) -> PolySolid {
+    PolySolid {vertices:move s.vertices,facets:move s.facets}
+}
+// src/dispatch/dispatch_polyhedra.blood#L13-L25
+pub fn convex_inset(s:PolySolid,amount:f64) -> PolySolid fails {RectError} {
+    if !(amount>0.0) {fail .Invalid}
+    let solid=convex_hull(s.vertices)?
+    for f in s.facets {
+        let plane=pp_plane(s,f)?
+        let bound=rx_dot(plane.p,plane.n)
+        for p in s.vertices {
+            if rx_dot(p,plane.n)>bound+pp_eps(s) {fail .Unsupported}
+        }
+        solid=solid.clip(plane.n,bound-amount)?
+    }
+    pc_from_hull(move solid)
+}
+// src/dispatch/dispatch_polyhedra.blood#L67-L68
+priv fn pc_case(id:str) -> PolySolid fails {RectError} {
+    match id {
+// src/dispatch/dispatch_polyhedra.blood#L129-L137
+        "offset/corner-cut-block-shrunk" | "offset/corner-cut-block-shrunk-to-its-cut" => {
+            let close=id.ends_with("-to-its-cut")
+            let blank=solid_block(30.0,20.0,if close {16.0} else {12.0})?
+            let cut=blank.clip(bench_xyz(-2.0,-3.0,-6.0),-24.0)?
+            convex_inset(pc_from_hull(move cut),if close {6.0} else {3.0})?
+        }
+        _ => fail .Unsupported
+    }
+}

@@ -1,0 +1,31 @@
+// src/bench/bench_profiles.blood#L105-L126
+priv fn pg_clevis() -> str fails {RectError} {
+    let s=pg_new(.{origin:rx_zero(),x:lg_axis(1),y:lg_axis(2),z:lg_axis(0)})
+    let base:Vec<PgNode>=[pg_line(-12.0,0.0),pg_line(12.0,0.0),pg_line(12.0,8.0),pg_line(-12.0,8.0)]
+    let ear:Vec<PgNode>=[pg_line(-12.0,8.0),pg_line(12.0,8.0),pg_arc(12.0,30.0,0.0,30.0,1),
+                            pg_arc(0.0,42.0,0.0,30.0,1),pg_line(-12.0,30.0)]
+    let bore=pg_disk(0.0,30.0,5.0)
+    let xs:Vec<f64>=[-20.0,-12.0,-6.0,6.0,12.0,20.0]
+    for i in 1..xs.len() {
+        let a=xs[i-1]
+        let b=xs[i]
+        if i%2==0 {
+            pg_strip(mut s,base,base,a,b,true,2)?
+            pg_strip(mut s,ear,ear,a,b,true,0)?
+            pg_wall(mut s,bore,a,b,false)?
+            pg_cover(mut s,ear,bore,a,false)?
+            pg_cover(mut s,ear,bore,b,true)?
+        } else {pg_wall(mut s,base,a,b,true)?}
+    }
+    pg_cap(mut s,base,-20.0,false,[])?
+    pg_cap(mut s,base,20.0,true,[])?
+    pg_finish(mut s)?
+}
+// src/bench/bench_profiles.blood#L151-L153
+priv fn pg_parts(id:str) -> str fails {RectError} {
+    match id {
+        "parts/clevis"=>pg_clevis()?
+// src/bench/bench_profiles.blood#L180-L182
+        _=>fail .Unsupported
+    }
+}

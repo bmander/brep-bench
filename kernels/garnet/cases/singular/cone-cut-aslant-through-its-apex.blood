@@ -1,0 +1,41 @@
+// src/revolution/bench/bench_singular.blood#L28-L57
+priv fn clipped_cone(r:f64,height:f64,cut:f64) -> str fails {Error} {
+    let w=raised(false)
+    let y=std.f64.sqrt((r-cut)*(r+cut))
+    let a=V{x:cut,y}
+    let b=V{x:cut,y:-y}
+    let o=V{z:height}
+    let p=w.vertex(a)
+    let q=w.vertex(b)
+    let apex=w.vertex(o)
+    let circle=w.circle(V{},V{z:1.0},V{x:1.0},r)
+    let rim=w.edge(p,q,circle)
+    let chord=segment(mut w,b,a,q,p)?
+    let l=segment(mut w,a,o,p,apex)?
+    let t=segment(mut w,b,o,q,apex)?
+    let base=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    let slice=plane_at(mut w,a,V{y:1.0},V{x:height,z:cut})?
+    let ax=w.frame(o,V{z:-1.0},V{x:1.0})
+    let side=w.record("CONICAL_SURFACE('',#$ax,0.,${number(std.f64.atan(r/height))})")
+    let floor=signed_ring(mut w,[rim,chord],false)
+    let wall:Vec<u64>=[]
+    let flat:Vec<u64>=[]
+    w.use_edge(mut wall,rim,true)
+    w.use_edge(mut wall,t,true)
+    w.use_edge(mut wall,l,false)
+    w.use_edge(mut flat,chord,true)
+    w.use_edge(mut flat,l,true)
+    w.use_edge(mut flat,t,false)
+    let faces:Vec<u64>=[w.face(floor,base,true),w.face(wall,side,true),w.face(flat,slice,true)]
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_singular.blood#L150-L151
+pub fn singular_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_singular.blood#L154-L155
+        // workaround singular/cone-cut-aslant-through-its-apex: split cone at both retained generators
+        "singular/cone-cut-aslant-through-its-apex" => clipped_cone(5.0,10.0,2.5)?
+// src/revolution/bench/bench_singular.blood#L162-L164
+        _=>fail Error{reason:"unknown singular trim"}
+    }
+}

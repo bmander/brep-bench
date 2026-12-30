@@ -1,0 +1,151 @@
+// src/revolution/bench/bench_guides.blood#L5-L48
+priv fn polygon_walls(mut w:Writer,mut f:Skins,cp:[V],v:Basis,n:u64,inner:bool) fails {Error} {
+    if n<2 || cp.len()%n!=0 || cp.len()<3*n {fail Error{reason:"invalid guide net"}}
+    let count=cp.len()/n
+    let point=cp[n-1]
+    let apex=true
+    for i in 1..count {
+        let p=cp[(i+1)*n-1]
+        if p.x!=point.x || p.y!=point.y || p.z!=point.z {apex=false}
+    }
+    let feet:Vec<u64>=[]
+    let tips:Vec<u64>=[]
+    let pillars:Vec<u64>=[]
+    for i in 0..count {
+        let rail:Vec<V>=[]
+        for j in 0..n {rail.push(cp[i*n+j])}
+        feet.push(w.vertex(rail[0]))
+        if apex && i>0 {tips.push(tips[0])} else {tips.push(w.vertex(rail[n-1]))}
+        let edge=polynomial_curve(mut w,rail,v)
+        pillars.push(w.edge(feet[i],tips[i],edge))
+    }
+    let low:Vec<u64>=[]
+    let high:Vec<u64>=[]
+    for i in 0..count {
+        let j=(i+1)%count
+        let grid:Vec<V>=[]
+        for k in 0..n {grid.push(cp[i*n+k])}
+        for k in 0..n {grid.push(cp[j*n+k])}
+        let surf=polynomial_patch(mut w,grid,n,bezier_basis(2),v)
+        let floor=segment(mut w,grid[0],grid[n],feet[i],feet[j])?
+        let roof=if apex {0} else {segment(mut w,grid[n-1],grid[2*n-1],tips[i],tips[j])?}
+        let loop_ids:Vec<u64>=[]
+        w.use_edge(mut loop_ids,floor,true)
+        w.use_edge(mut loop_ids,pillars[j],true)
+        w.use_edge(mut loop_ids,roof,false)
+        w.use_edge(mut loop_ids,pillars[i],false)
+        f.walls.push(w.face(loop_ids,surf,true))
+        low.push(floor)
+        w.use_edge(mut high,roof,true)
+    }
+    let below:Vec<u64>=[]
+    for i in 0..count {w.use_edge(mut below,low[count-1-i],false)}
+    f.bottom.push(bound_loop(mut w,below,!inner))
+    if !apex {f.top.push(bound_loop(mut w,high,!inner))}
+}
+// src/revolution/bench/bench_guides.blood#L50-L58
+priv fn polygon_finish(move w:Writer,move f:Skins,low:f64,high:f64) -> str fails {Error} {
+    let base=plane_at(mut w,V{z:low},V{x:1.0},V{z:-1.0})?
+    f.walls.push(face_loops(mut w,f.bottom,base))
+    if !f.top.is_empty() {
+        let roof=plane_at(mut w,V{z:high},V{x:1.0},V{z:1.0})?
+        f.walls.push(face_loops(mut w,f.top,roof))
+    }
+    finish_faces(move w,f.walls)
+}
+// src/revolution/bench/bench_guides.blood#L60-L69
+priv fn corners(controls:[V],inner:bool) -> Vec<V> {
+    let out:Vec<V>=[]
+    for i in 0..4 {
+        let k=if inner {3-i} else {i}
+        let a=if k==0 || k==3 {-1.0} else {1.0}
+        let b=if k<2 {-1.0} else {1.0}
+        for p in controls {out.push(V{x:a*p.x,y:b*p.y,z:p.z})}
+    }
+    out
+}
+// src/revolution/bench/bench_guides.blood#L71-L75
+priv fn raised(axis_y:bool) -> Writer {
+    let w=Writer{data:header(),id:15}
+    if axis_y {w.position=.Some(AxisMap{o:V{},x:V{x:1.0},y:V{z:-1.0},z:V{y:1.0}})}
+    w
+}
+// src/revolution/bench/bench_guides.blood#L86-L97
+priv fn equal_spans(degree:u64,spans:u64) -> Basis {
+    let edge=degree+1
+    let mult="($edge"
+    let knots="(0."
+    for i in 1..spans {
+        mult.push(",$degree")
+        knots.push(",${number(i.to_f64()/spans.to_f64())}")
+    }
+    mult.push(",$edge)")
+    knots.push(",1.)")
+    Basis{degree,mult,knots}
+}
+// src/revolution/bench/bench_guides.blood#L99-L103
+priv fn rotate_flat(p:V,a:f64) -> V {
+    let c=std.f64.cos(a)
+    let s=std.f64.sin(a)
+    V{x:p.x*c-p.y*s,y:p.x*s+p.y*c,z:p.z}
+}
+// src/revolution/bench/bench_guides.blood#L109-L139
+priv fn helix_column(p:V,scale:f64,angle:f64,height:f64,spans:u64,degree:u64) -> Vec<V> {
+    let controls:Vec<V>=[]
+    let h=1.0/spans.to_f64()
+    let delta=angle*h
+    for j in 0..spans {
+        let t=j.to_f64()*h
+        let dr=(scale-1.0)*h
+        let r=1.0+(scale-1.0)*t
+        let x=rotate_flat(p,angle*t)
+        let power:Vec<V>=[mul(x,r)]
+        let term=x
+        for k in 1..=degree {
+            let prev=term
+            term=mul(V{x:-prev.y,y:prev.x},delta/k.to_f64())
+            power.push(addv(mul(term,r),mul(prev,dr)))
+        }
+        for i in 0..degree {
+            let ratio=1.0
+            let point=power[0]
+            for k in 1..=i {
+                ratio=ratio*(i-k+1).to_f64()/(degree-k+1).to_f64()
+                point=addv(point,mul(power[k],ratio))
+            }
+            point.z=height*(t+h*i.to_f64()/degree.to_f64())
+            controls.push(point)
+        }
+    }
+    let end=mul(rotate_flat(p,angle),scale)
+    controls.push(V{x:end.x,y:end.y,z:height})
+    controls
+}
+// src/revolution/bench/bench_guides.blood#L141-L158
+pub fn twisted_loop(profile:[V],scale:f64,radians:f64,height:f64,hole:f64) -> str fails {Error} {
+    let spans=std.num.max(1,std.f64.ceil(4.0*std.f64.abs(radians)/std.f64.PI).to_u64())
+    let d:u64=12
+    if !(height>0.0 && scale>0.0 && hole>=0.0 && spans<=64) {fail Error{reason:"invalid twisted loft"}}
+    let guides:Vec<V>=[]
+    for p in profile {
+        for q in helix_column(p,scale,radians,height,spans,d) {guides.push(q)}
+    }
+    let w=raised(false)
+    let f=Skins{}
+    polygon_walls(mut w,mut f,guides,equal_spans(d,spans),spans*d+1,false)?
+    if hole>0.0 {
+        let loop_ids=oval_side(mut w,[parallel(hole,0.0),parallel(hole,height)],bezier_basis(2),mut f.walls,false)?
+        cap_hole(mut w,mut f.bottom,loop_ids[0],false)
+        cap_hole(mut w,mut f.top,loop_ids[1],true)
+    }
+    polygon_finish(move w,move f,0.0,height)?
+}
+// src/revolution/bench/bench_guides.blood#L176-L177
+pub fn guide_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_guides.blood#L202-L202
+        "loft/twisted-tapering-square" => twisted_loop(corners([V{x:15.0,y:15.0}],false),1.0/3.0,std.f64.PI,40.0,0.0)?
+// src/revolution/bench/bench_guides.blood#L208-L210
+        _ => fail Error{reason:"unknown rail loft"}
+    }
+}

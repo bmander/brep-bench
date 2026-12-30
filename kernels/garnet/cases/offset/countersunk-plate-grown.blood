@@ -1,0 +1,17 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L287-L294
+        // case offset/countersunk-plate-grown
+        // case offset/countersunk-plate-shrunk
+        "offset/countersunk-plate-grown" | "offset/countersunk-plate-shrunk" => {
+            let d=if id=="offset/countersunk-plate-grown" {1.0f64} else {-1.0}
+            let plate=ch_deck(40.0,40.0,10.0,0.0,d)?
+            plate.ports.push(.{p:ch_countersink(4.0,8.0,6.0,10.0,d)?})
+            garnet.revolution.turned_deck(plate) ?? fail .Failed
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

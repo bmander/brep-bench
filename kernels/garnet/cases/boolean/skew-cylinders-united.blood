@@ -1,0 +1,47 @@
+// src/dispatch/dispatch_crossing.blood#L5-L43
+priv fn x_rod(p:XYZ,axis:XYZ,r:f64,h:f64) -> WireSolid fails {RectError} {
+    .Round(round_make("cylinder",pm_frame(p,axis)?,r,h)?)
+}
+priv fn x_rods(a:WireSolid,b:WireSolid,cmd:str) -> str fails {RectError} {
+    pair_step(crossed(a,b,cmd)?)?
+}
+priv fn x_bench_step(id:str) -> str fails {RectError} {
+    let x=XYZ{x:1.0,y:0.0,z:0.0}
+    let y=XYZ{x:0.0,y:1.0,z:0.0}
+    let z=XYZ{x:0.0,y:0.0,z:1.0}
+    if id=="fillet/vane-on-a-spherical-crown" {
+        return xv_crown_step(.{f:rb_origin_frame(),disc:100.0,big:800.0,c:3.0-pm_width(800.0,100.0),
+            start:22.0,stop:88.0,y:0.0,width:2.0,top:31.0,r:2.0,round:true})?
+    }
+    if id=="fillet/tee-of-two-cylinders" {return xj_tee(6.0,3.0,1.0,20.0,15.0)?}
+    if id=="boolean/offset-hole-sphere" {
+        let ball=WireSolid.Round(round_make("sphere",rb_origin_frame(),20.0,0.0)?)
+        let tool=x_rod(.{x:5.0,y:-21.0,z:0.0},y,6.0,42.0)?
+        return x_rods(ball,tool,"difference")?
+    }
+    if id=="boolean/skew-cylinders-united" {
+        let a=x_rod(rx_scale(z,-15.0),z,7.5,30.0)?
+        let b=x_rod(.{x:-10.0,y:-8.0,z:5.0},.{x:6.0,y:3.0,z:-1.0},7.5,30.0)?
+        return x_rods(a,b,"union")?
+    }
+    if id=="tangent/crossed-cylinders-a-hair-deep-united" {
+        let a=x_rod(rx_scale(x,-13.0),x,2.0,26.0)?
+        let b=x_rod(.{x:0.0,y:-13.0,z:7.499995},y,5.5,26.0)?
+        return x_rods(a,b,"union")?
+    }
+    if id=="scale/cylinders-crossed-a-million-from-the-origin" {
+        let origin=XYZ{x:600000.0,y:-800000.0,z:0.0}
+        let u=rb_unit(.{x:2.0,y:3.0,z:6.0})?
+        let v=rb_unit(.{x:3.0,y:-6.0,z:2.0})?
+        let a=x_rod(rx_sub(origin,rx_scale(u,10.0)),u,3.0,20.0)?
+        let b=x_rod(rx_sub(origin,rx_scale(v,10.0)),v,3.0,20.0)?
+        return x_rods(a,b,"intersection")?
+    }
+    let cfg:XYZ=match id {
+// src/dispatch/dispatch_crossing.blood#L47-L52
+        _=>fail .Unsupported
+    }
+    let a=x_rod(rx_scale(x,-cfg.y/2.0),x,cfg.x,cfg.y)?
+    let b=x_rod(.{x:0.0,y:-cfg.y/2.0,z:cfg.z},y,cfg.x,cfg.y)?
+    x_rods(a,b,"intersection")?
+}

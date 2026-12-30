@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_thread.blood#L3-L4
+priv fn thread_tool(id:str) -> ThreadTool fails {Error} {
+    match id {
+// src/revolution/bench/bench_thread.blood#L16-L16
+        "swept/v-wheel-screwed-through-rod" => ThreadTool{kind:"wheel",offset:14.0,lean:4.5,major:10.0,slope:std.f64.tan(std.f64.PI/6.0),lead:30.0,half:0.0}
+// src/revolution/bench/bench_thread.blood#L19-L21
+        _ => fail Error{reason:"unsupported screw"}
+    }
+}

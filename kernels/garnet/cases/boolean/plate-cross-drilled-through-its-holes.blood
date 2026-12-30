@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L133-L133
+        "boolean/plate-cross-drilled-through-its-holes" => drilled_row(14.0,8.0,4.0,[3.5,10.5],4.0,1.25,4.5,2.0,1.4)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

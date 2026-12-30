@@ -1,0 +1,20 @@
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L85-L95
+        "edit/box-every-round-deleted" => {
+            let a=FullBlend{f:Placement{origin:XYZ{x:10.0,y:8.0,z:6.0},..f},core:XYZ{x:8.0,y:6.0,z:4.0},r:2.0,round:true}
+            let picks:Vec<XYZ>=[]
+            for i in 0..27 {
+                let n=XYZ{x:(i%3).to_f64()-1.0,y:((i/3)%3).to_f64()-1.0,z:(i/9).to_f64()-1.0}
+                if rx_square(n)<2.0 {continue}
+                let c=XYZ{x:n.x*a.core.x,y:n.y*a.core.y,z:n.z*a.core.z}
+                picks.push(rx_world(a.f,rx_add(c,rx_scale(rb_unit(n)?,a.r))))
+            }
+            ed_output(direct_faces(.Blend(.Full(a)),"delete_faces",picks,0.0)?)?
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}

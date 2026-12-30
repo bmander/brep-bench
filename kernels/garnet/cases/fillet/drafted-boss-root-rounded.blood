@@ -1,0 +1,25 @@
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L64-L78
+        // workaround fillet/drafted-boss-root-rounded: the meridian turns in the opposite direction
+        // workaround fillet/drafted-boss-top-rim-rounded: top radius measured from the drafted wall
+        // workaround chamfer/drafted-boss-top-rim-chamfered: two equal slant setbacks
+        // workaround fillet/drafted-pocket-floor-rounded: reverse the wall faces within the cavity
+        "fillet/drafted-boss-root-rounded" | "fillet/drafted-boss-top-rim-rounded" |
+        "chamfer/drafted-boss-top-rim-chamfered" | "fillet/drafted-pocket-floor-rounded" => {
+            let p=pr_body(f,12.0,[pr_xy(-15.0,-10.0),pr_xy(15.0,-10.0),pr_xy(15.0,10.0),pr_xy(-15.0,10.0)],[5.0,5.0,5.0,5.0])?
+            let inside=id.contains("pocket")
+            let root=id.contains("root")
+            let base:f64=if inside {8.0} else {5.0}
+            let height:f64=if inside {20.0} else {5.0}
+            let r:f64=if inside || root {2.0} else {1.5}
+            garnet.revolution.drafted_step(30.0,25.0,height,p.path,base,base+12.0,radians_bench(5.0),
+                r,inside,root,id.starts_with("chamfer/")) ?? fail .Failed
+        }
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

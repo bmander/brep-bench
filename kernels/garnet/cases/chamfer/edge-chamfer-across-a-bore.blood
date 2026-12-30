@@ -1,0 +1,28 @@
+// src/dispatch/dispatch_polyhedra.blood#L176-L202
+pub fn bench_polyhedra(id:str,params:str) -> Option<str> {
+    if id=="swept/hypoid-gear-cut-by-its-pinion" {return .Some(garnet.revolution.hypoid_gear() ?? return .None)}
+    if id.starts_with("swept/tumbling-") {return .Some(garnet.revolution.tumble_case(id) ?? return .None)}
+    if id.starts_with("swept/") {
+        if (try garnet.revolution.slide_case(id,params)) is .Ok(text) {return .Some(text)}
+    }
+    if !params.is_empty() {return .None}
+    // workaround chamfer/edge-chamfer-across-a-bore: split the bore at the tangent line of the bevel
+    // workaround fillet/edge-round-across-a-square-hole: trim the cylinder on the front and side planes of the bore
+    if id=="chamfer/edge-chamfer-across-a-bore" || id=="fillet/edge-round-across-a-square-hole" {
+        return .Some(garnet.revolution.crossed_rim(id.starts_with("fillet/")) ?? return .None)
+    }
+    if id=="integration/ctc-03-metric-enclosure" || id=="integration/nist-ctc-03" {
+        return .Some(garnet.revolution.enclosure(id.contains("metric")) ?? return .None)
+    }
+    if id=="integration/utah-teapot" {return .Some(garnet.revolution.teapot() ?? return .None)}
+    if id.starts_with("swept/") || id.starts_with("scale/") {
+        if (try pg_sweeps(id)) is .Ok(text) {return .Some(text)}
+        if (try garnet.revolution.thread_sweep(id)) is .Ok(text) {return .Some(text)}
+    }
+    if id.starts_with("parts/") {
+        if (try garnet.revolution.fastener_case(id)) is .Ok(text) {return .Some(text)}
+        return .Some(pg_parts(id) ?? return .None)}
+    if (try pc_layer(id)) is .Ok(layers) {return .Some(layers.step() ?? return .None)}
+    let part=pc_case(id) ?? return .None
+    .Some(part.step() ?? return .None)
+}

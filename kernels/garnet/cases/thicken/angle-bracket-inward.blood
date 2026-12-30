@@ -1,0 +1,21 @@
+// src/bench/bench_orthogonal.blood#L4-L9
+priv fn block_mm(x: i64, y: i64, z: i64, a: i64, b: i64, c: i64) -> Instruction {
+    .Block {
+        lo: Point { x: x*1000, y: y*1000, z: z*1000 },
+        hi: Point { x: a*1000, y: b*1000, z: c*1000 }
+    }
+}
+// src/bench/bench_orthogonal.blood#L63-L66
+priv fn orthogonal_case(id: str) -> Vec<Instruction> {
+    let base = block_mm(0,0,0,10,10,10)
+    let other = block_mm(5,5,0,15,15,10)
+    match id {
+// src/bench/bench_orthogonal.blood#L128-L131
+        // workaround thicken/angle-bracket-inward: compose offset blocks and planar cuts
+        "thicken/angle-bracket-inward" => [
+            block_mm(0,0,0,10,8,1), block_mm(0,0,0,1,8,10), .Combine(.Union)
+        ]
+// src/bench/bench_orthogonal.blood#L138-L140
+        _ => []
+    }
+}

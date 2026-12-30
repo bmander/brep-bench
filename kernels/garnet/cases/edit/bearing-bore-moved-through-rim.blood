@@ -1,0 +1,16 @@
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L142-L148
+        "edit/bearing-bore-moved-through-rim" => {
+            let p=if params.is_empty() {EdBore{}} else {std.json.decode<EdBore>(params) ?? fail .Invalid}
+            let tools=[BoreDisk{x:0.0,y:0.0,r:10.0},BoreDisk{x:4.0,y:0.0,r:4.0}]
+            let _=de_disk_regions(tools,true,true,0.0,0.0)?
+            tools[1].x+=2.0+(2.0*p.breakout-1.0)*p.step
+            de_transfer_regions(f,de_disk_regions(tools,true,true,0.0,0.0)?,6.0)?
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}

@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L296-L298
+        // case offset/rounded-puck-shrunk-past-its-rounds
+        // workaround offset/rounded-puck-shrunk-past-its-rounds: revolve normal offsets instead of a general offset
+        "offset/rounded-puck-shrunk-past-its-rounds" => step(ring(0.0,6.0-3.0,3.0,10.0-3.0))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

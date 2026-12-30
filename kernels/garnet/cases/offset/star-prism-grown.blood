@@ -1,0 +1,25 @@
+// src/dispatch/dispatch_manifold.blood#L62-L66
+priv fn ch_grow_loop(p:[XYZ],h:f64,d:f64) -> str fails {RectError} {
+    let path:Vec<garnet.revolution.Node>=[]
+    for q in p {path.push(garnet.revolution.node(q.x,q.y))}
+    ch_expand_step(.{f:rb_origin_frame(),outer:move path,h},d)?
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L139-L148
+        // case offset/star-prism-grown
+        "offset/star-prism-grown" => {
+            let p:Vec<XYZ>=[]
+            for i in 0..10 {
+                let angle=radians_bench(90.0+36.0*i.to_f64())
+                let r=if i%2==0 {10.0} else {5.0}
+                p.push(pr_xy(r*std.f64.cos(angle),r*std.f64.sin(angle)))
+            }
+            ch_grow_loop(p,2.0,0.5)?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

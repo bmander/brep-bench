@@ -1,0 +1,22 @@
+// src/bench/bench_sweeps.blood#L4-L10
+priv fn pg_prism(path:[PgNode],end:[PgNode],lo:f64,hi:f64) -> str fails {RectError} {
+    let s=pg_new(bench_frame())
+    pg_strip(mut s,path,end,lo,hi,true,path.len())?
+    pg_cap(mut s,path,lo,false,[])?
+    pg_cap(mut s,end,hi,true,[])?
+    pg_finish(mut s)?
+}
+// src/bench/bench_sweeps.blood#L99-L100
+priv fn pg_sweeps(id:str) -> str fails {RectError} {
+    match id {
+// src/bench/bench_sweeps.blood#L116-L121
+        // workaround swept/square-bar-on-its-edge-swung: cylindrical side loci and the bar at both ends form a planar extrusion
+        "swept/square-bar-on-its-edge-swung" => {
+            let p:Vec<PgNode>=[pg_line(4.0,0.0),pg_line(6.0,-2.0),pg_arc(8.0,0.0,0.0,0.0,1),
+                              pg_line(0.0,8.0),pg_line(-2.0,6.0),pg_arc(0.0,4.0,0.0,0.0,-1)]
+            pg_prism(p,p,0.0,3.0)?
+        }
+// src/bench/bench_sweeps.blood#L137-L139
+        _ => fail .Unsupported
+    }
+}

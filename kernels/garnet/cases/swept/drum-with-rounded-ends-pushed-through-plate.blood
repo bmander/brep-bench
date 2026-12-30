@@ -1,0 +1,13 @@
+// src/revolution/bench/bench_slide.blood#L3-L4
+pub fn slide_case(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_slide.blood#L36-L40
+        "swept/drum-pushed-aslant-through-plate" | "swept/drum-with-rounded-ends-pushed-through-plate" => {
+            let q=if params.is_empty() {SlideTool{}}
+                else {std.json.decode<SlideTool>(params) catch {_=>fail Error{reason:"invalid drum"}}}
+            drum_through(q)?
+        }
+// src/revolution/bench/bench_slide.blood#L48-L50
+        _ => fail Error{reason:"unsupported slide"}
+    }
+}

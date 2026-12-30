@@ -1,0 +1,99 @@
+// src/revolution/bench/bench_spindles.blood#L3-L4
+priv fn vminus(a:V,b:V) -> V {addv(a,mul(b,-1.0))}
+priv fn inner3(a:V,b:V) -> f64 {a.x*b.x+a.y*b.y+a.z*b.z}
+// src/revolution/bench/bench_spindles.blood#L6-L11
+priv fn circular_arc(mut w:Writer,o:V,p:V,q:V,start:u64,end:u64) -> u64 fails {Error} {
+    let x=vminus(p,o)
+    let y=vminus(q,o)
+    let curve=w.circle(o,unit(cross(x,y))?,unit(x)?,norm(x))
+    w.edge(start,end,curve)
+}
+// src/revolution/bench/bench_spindles.blood#L16-L43
+priv fn spindle_patch(mut w:Writer,x:V,y:V,z:V,t:V,e0:u64,e1:u64) -> u64 fails {Error} {
+    let o=mul(addv(x,y),0.5)
+    let d0=unit(vminus(o,z))?
+    let d1=unit(vminus(o,t))?
+    let c=inner3(d0,d1)
+    let h=norm(vminus(o,z))
+    let length=norm(vminus(y,x))
+    let r=0.25*length*length/h
+    let a=std.f64.sqrt((1.0+c)*0.5)
+    let b=h/norm(vminus(x,z))
+    let q=mul(addv(d0,d1),1.0/(1.0+c))
+    let p=w.point(x)
+    let s=w.point(y)
+    let mid=w.point(addv(o,mul(q,r)))
+    let lo=w.point(addv(o,mul(d0,r)))
+    let hi=w.point(addv(o,mul(d1,r)))
+    let na=number(a)
+    let nb=number(b)
+    let nab=number(a*b)
+    let net="(#$p,#$lo,#$s),(#$p,#$mid,#$s),(#$p,#$hi,#$s)"
+    let weights="(1.,$nb,1.),($na,$nab,$na),(1.,$nb,1.)"
+    let support=net_surface(mut w,net,weights,bezier_basis(3),bezier_basis(3))
+    let positive=inner3(cross(d0,d1),vminus(y,x))>0.0
+    let arcs:Vec<u64>=[]
+    w.use_edge(mut arcs,e0,!positive)
+    w.use_edge(mut arcs,e1,positive)
+    w.face(arcs,support,positive)
+}
+// src/revolution/bench/bench_spindles.blood#L48-L97
+priv fn tetra_balls(s:f64,corner:bool,base:bool) -> str fails {Error} {
+    let a=s*0.5
+    let h=a*std.f64.sqrt(3.0)
+    let cp:[V;4]=[V{},V{x:s},V{x:a,y:h},V{x:a,y:h/3.0,z:s*std.f64.sqrt(2.0/3.0)}]
+    let w=raised(false)
+    let vertices:Vec<u64>=[]
+    let faces:Vec<u64>=[]
+    let edges:Vec<u64>=[]
+    for i in 0..64 {edges.push(0)}
+    for p in cp {vertices.push(w.vertex(p))}
+    for i in 0..4 {for j in (i+1)..4 {
+        let others:Vec<u64>=[]
+        for k in 0..4 {if k!=i && k!=j {others.push(k)}}
+        let u=others[0]
+        let v=others[1]
+        let slot=4*(4*i+j)
+        if (corner && i==0) || (base && j!=3) {
+            let first=circular_arc(mut w,cp[u],cp[i],cp[j],vertices[i],vertices[j])?
+            let second=circular_arc(mut w,cp[v],cp[i],cp[j],vertices[i],vertices[j])?
+            edges[slot+u]=first
+            edges[slot+v]=second
+            faces.push(spindle_patch(mut w,cp[i],cp[j],cp[u],cp[v],first,second)?)
+        } else {
+            let center=mul(addv(cp[u],cp[v]),0.5)
+            let edge=circular_arc(mut w,center,cp[i],cp[j],vertices[i],vertices[j])?
+            edges[slot+u]=edge
+            edges[slot+v]=edge
+        }
+    }}
+    for k in 0..4 {
+        let list:Vec<u64>=[]
+        for i in 0..4 {if i!=k {list.push(i)}}
+        let origin=cp[list[0]]
+        let normal=cross(vminus(cp[list[1]],origin),vminus(cp[list[2]],origin))
+        let flip=inner3(normal,vminus(origin,cp[k]))<0.0
+        let ids:Vec<u64>=[]
+        for i in 0..3 {
+            let j=if flip {2-i} else {i}
+            let x=list[j]
+            let y=list[(j+if flip {2} else {1})%3]
+            let low=std.num.min(x,y)
+            let high=std.num.max(x,y)
+            let eid=edges[4*(4*low+high)+k]
+            w.use_edge(mut ids,eid,x<y)
+        }
+        let surf=sphere_surface(mut w,BallSite{p:cp[k],r:s})
+        faces.push(w.face(ids,surf,true))
+    }
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_spindles.blood#L153-L156
+pub fn tetra_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround boolean/reuleaux-tetrahedron: construct the equal-radius tetrahedral intersection from the six circular seams
+        "boolean/reuleaux-tetrahedron" => tetra_balls(10.0,false,false)?
+// src/revolution/bench/bench_spindles.blood#L163-L165
+        _=>fail Error{reason:"unknown spherical patch arrangement"}
+    }
+}

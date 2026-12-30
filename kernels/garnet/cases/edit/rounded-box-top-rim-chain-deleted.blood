@@ -1,0 +1,21 @@
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L48-L59
+        "edit/rounded-box-top-rim-chain-deleted" => {
+            let a=pr_body(f,8.0,[rx_zero(),de_xy(20.0,0.0),de_xy(20.0,12.0),de_xy(0.0,12.0)],[3.0,3.0,3.0,3.0])?
+            let rounded=pr_cap_blend(a,[XYZ{x:10.0,y:0.0,z:8.0}],[1.0],true)?
+            let d=1.0-std.f64.sqrt(0.5)
+            let e=3.0-(3.0-d)*std.f64.sqrt(0.5)
+            let picks:Vec<XYZ>=[]
+            for q in [de_xy(10.0,d),de_xy(10.0,12.0-d),de_xy(d,6.0),de_xy(20.0-d,6.0),
+                 de_xy(e,e),de_xy(20.0-e,e),de_xy(e,12.0-e),de_xy(20.0-e,12.0-e)] {
+                picks.push(XYZ{z:8.0-d,..q})
+            }
+            ed_output(direct_faces(.Blend(move rounded),"delete_faces",picks,0.0)?)?
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}

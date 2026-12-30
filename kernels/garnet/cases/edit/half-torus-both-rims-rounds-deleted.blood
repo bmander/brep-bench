@@ -1,0 +1,24 @@
+// src/extra/extra_turned.blood#L3-L6
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+// src/extra/extra_turned.blood#L45-L58
+        "edit/half-torus-outer-rim-round-deleted" | "edit/half-torus-both-rims-rounds-deleted" => {
+            let d=std.f64.sqrt(2.0)
+            let both=id.contains("both")
+            let a=de_xy(if both {6.0-d} else {4.0},0.0)
+            let b=de_xy(6.0+d,0.0)
+            let c=de_xy(6.0+4.0*d/3.0,2.0/3.0)
+            let e=if both {de_xy(6.0-4.0*d/3.0,2.0/3.0)} else {a}
+            let ring:Vec<SwEdge>=[ed_line(a,b),ed_arc(b,c,de_xy(6.0+d,0.5),1.0),ed_arc(c,e,de_xy(6.0,0.0),1.0)]
+            if both {
+                ring.push(ed_arc(e,a,de_xy(6.0-d,0.5),1.0))
+                return ed_turn(move ring,[1,3])?
+            }
+            ed_turn(move ring,[1])?
+        }
+// src/extra/extra_turned.blood#L106-L108
+        _=>ed_drills(id,params)?
+    }
+}

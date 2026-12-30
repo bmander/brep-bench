@@ -1,0 +1,135 @@
+// src/revolution/bench/bench_roof.blood#L4-L15
+priv fn polynomial_patch(mut w:Writer,coords:[V],nv:u64,u:Basis,v:Basis) -> u64 {
+    let grid=""
+    for i in 0..coords.len()/nv {
+        let row:Vec<u64>=[]
+        for j in 0..nv {row.push(w.point(coords[i*nv+j]))}
+        if i>0 {grid.push(",")}
+        grid.push("(${refs(row)})")
+    }
+    let du=u.degree
+    let dv=v.degree
+    w.record("B_SPLINE_SURFACE_WITH_KNOTS('',$du,$dv,($grid),.UNSPECIFIED.,${flag(u.closed)},${flag(v.closed)},.F.,${u.mult},${v.mult},${u.knots},${v.knots},.UNSPECIFIED.)")
+}
+// src/revolution/bench/bench_roof.blood#L17-L21
+priv fn polynomial_curve(mut w:Writer,coords:[V],basis:Basis) -> u64 {
+    let points:Vec<u64>=[]
+    for p in coords {points.push(w.point(p))}
+    w.record("B_SPLINE_CURVE_WITH_KNOTS('',${basis.degree},(${refs(points)}),.UNSPECIFIED.,${flag(basis.closed)},.F.,${basis.mult},${basis.knots},.UNSPECIFIED.)")
+}
+// src/revolution/bench/bench_roof.blood#L23-L26
+priv fn segment(mut w:Writer,a:V,b:V,start:u64,end:u64) -> u64 fails {Error} {
+    let curve=w.line(a,addv(b,mul(a,-1.0)))?
+    w.edge(start,end,curve)
+}
+// src/revolution/bench/bench_roof.blood#L28-L31
+priv fn plane_at(mut w:Writer,o:V,x:V,z:V) -> u64 fails {Error} {
+    let frame=w.frame(o,unit(z)?,unit(x)?)
+    w.record("PLANE('',#$frame)")
+}
+// src/revolution/bench/bench_roof.blood#L33-L37
+priv fn bound_loop(mut w:Writer,edges:[u64],outer:bool) -> u64 {
+    let loop_id=w.record("EDGE_LOOP('',(${refs(edges)}))")
+    let tag=if outer {"FACE_OUTER_BOUND"} else {"FACE_BOUND"}
+    w.record("$tag('',#$loop_id,.T.)")
+}
+// src/revolution/bench/bench_roof.blood#L39-L41
+priv fn face_loops(mut w:Writer,loops:[u64],surface:u64) -> u64 {
+    w.record("ADVANCED_FACE('',(${refs(loops)}),#$surface,.T.)")
+}
+// src/revolution/bench/bench_roof.blood#L45-L91
+priv fn roof_walls(mut w:Writer,mut f:Skins,cp:[V],nv:u64,u:Basis,v:Basis) fails {Error} {
+    let nu=cp.len()/nv
+    let k:[u64;4]=[0,(nu-1)*nv,nu*nv-1,nv-1]
+    let high:Vec<u64>=[]
+    let low:Vec<u64>=[]
+    let lines:Vec<u64>=[]
+    for i in 0..4 {
+        let p=cp[k[i]]
+        let base=V{x:p.x,y:p.y}
+        high.push(w.vertex(p))
+        low.push(w.vertex(base))
+        lines.push(segment(mut w,base,p,low[i],high[i])?)
+    }
+    let rim:Vec<u64>=[]
+    let foot:Vec<u64>=[]
+    for i in 0..4 {
+        let j=(i+1)%4
+        let a=V{x:cp[k[i]].x,y:cp[k[i]].y}
+        let b=V{x:cp[k[j]].x,y:cp[k[j]].y}
+        let dx=addv(b,mul(a,-1.0))
+        let normal=cross(dx,V{z:1.0})
+        let side=plane_at(mut w,a,dx,normal)?
+        let curve:Vec<V>=[]
+        if i%2==0 {
+            let slot=if i==0 {0} else {nv-1}
+            for t in 0..nu {curve.push(cp[t*nv+slot])}
+        } else {
+            let shift=if i==1 {(nu-1)*nv} else {0}
+            for t in 0..nv {curve.push(cp[shift+t])}
+        }
+        let edge=if i%2==0 {polynomial_curve(mut w,curve,u)} else {polynomial_curve(mut w,curve,v)}
+        let ceiling=if i<2 {w.edge(high[i],high[j],edge)} else {w.edge(high[j],high[i],edge)}
+        let floor=segment(mut w,a,b,low[i],low[j])?
+        let loop_ids:Vec<u64>=[]
+        w.use_edge(mut loop_ids,floor,true)
+        w.use_edge(mut loop_ids,lines[j],true)
+        w.use_edge(mut loop_ids,ceiling,i>=2)
+        w.use_edge(mut loop_ids,lines[i],false)
+        f.walls.push(w.face(loop_ids,side,true))
+        w.use_edge(mut rim,ceiling,i<2)
+        foot.push(floor)
+    }
+    let bottom:Vec<u64>=[]
+    for i in 0..4 {w.use_edge(mut bottom,foot[3-i],false)}
+    f.bottom.push(bound_loop(mut w,bottom,true))
+    f.top.push(bound_loop(mut w,rim,true))
+}
+// src/revolution/bench/bench_roof.blood#L95-L114
+priv fn graph_block(xs:[f64],ys:[f64],heights:[f64],u:Basis,v:Basis) -> str fails {Error} {
+    let nv=ys.len()
+    if xs.len()<2 || nv<2 || xs.len()*nv!=heights.len() {fail Error{reason:"inconsistent grid"}}
+    let cp:Vec<V>=[]
+    for i in 0..xs.len() {
+        for j in 0..nv {
+            let z=heights[i*nv+j]
+            if !(z>0.0) {fail Error{reason:"graph must stay above floor"}}
+            cp.push(V{x:xs[i],y:ys[j],z})
+        }
+    }
+    let w=Writer{data:header(),id:15}
+    let f=Skins{}
+    roof_walls(mut w,mut f,cp,nv,u,v)?
+    let roof=polynomial_patch(mut w,cp,nv,u,v)
+    let floor=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    f.walls.push(face_loops(mut w,f.top,roof))
+    f.walls.push(face_loops(mut w,f.bottom,floor))
+    finish_faces(move w,f.walls)
+}
+// src/revolution/bench/bench_roof.blood#L124-L137
+priv fn blend_graph(a:[f64],b:[f64],c:[f64],d:[f64]) -> Vec<f64> {
+    let z:Vec<f64>=[]
+    let n=a.len()
+    for i in 0..n {
+        let u=i.to_f64()/(n-1).to_f64()
+        for j in 0..n {
+            let v=j.to_f64()/(n-1).to_f64()
+            let left=d[j]-(1.0-v)*a[0]-v*c[0]
+            let right=b[j]-(1.0-v)*a[n-1]-v*c[n-1]
+            z.push((1.0-v)*a[i]+v*c[i]+(1.0-u)*left+u*right)
+        }
+    }
+    z
+}
+// src/revolution/bench/bench_roof.blood#L173-L174
+pub fn roof_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_roof.blood#L193-L196
+        "fill/coons-patch-of-four-lines" => {
+            let heights=blend_graph([5.0,5.0],[5.0,15.0],[5.0,15.0],[5.0,5.0])
+            graph_block([0.0,10.0],[0.0,10.0],heights,bezier_basis(2),bezier_basis(2))?
+        }
+// src/revolution/bench/bench_roof.blood#L205-L207
+        _ => fail Error{reason:"unknown roof"}
+    }
+}

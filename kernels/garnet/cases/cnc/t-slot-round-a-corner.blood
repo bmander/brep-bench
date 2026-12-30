@@ -1,0 +1,133 @@
+// src/revolution/bench/bench_stitch.blood#L12-L21
+priv fn shell_point(mut s:PatchShell,mut w:Writer,p:V) -> u64 {
+    for i in 0..s.points.len() {
+        let q=s.points[i]
+        if p.x==q.x && p.y==q.y && p.z==q.z {return s.vertices[i]}
+    }
+    let id=w.vertex(p)
+    s.points.push(p)
+    s.vertices.push(id)
+    id
+}
+// src/revolution/bench/bench_stitch.blood#L23-L30
+priv fn add_curve(mut s:PatchShell,mut w:Writer,a:V,b:V,support:u64) {
+    let start=shell_point(mut s,mut w,a)
+    let end=shell_point(mut s,mut w,b)
+    s.starts.push(start)
+    s.ends.push(end)
+    s.edges.push(w.edge(start,end,support))
+    s.senses.push(0)
+}
+// src/revolution/bench/bench_stitch.blood#L32-L67
+priv fn patch_loop(mut s:PatchShell,mut w:Writer,verts:[V],out:V) -> Vec<u64> fails {Error} {
+    let n=verts.len()
+    let normal=V{}
+    for i in 0..n {normal=addv(normal,cross(verts[i],verts[(i+1)%n]))}
+    let forward=inner3(normal,out)>0.0
+    let ids:Vec<u64>=[]
+    for i in 0..n {
+        let j=if forward {i} else {n-1-i}
+        let a=verts[j]
+        let b=verts[if forward {(j+1)%n} else {(j+n-1)%n}]
+        let first=shell_point(mut s,mut w,a)
+        let last=shell_point(mut s,mut w,b)
+        if first==last {continue}
+        let found=false
+        for k in 0..s.edges.len() {
+            let same=s.starts[k]==first && s.ends[k]==last
+            let opposite=s.starts[k]==last && s.ends[k]==first
+            if !same && !opposite {continue}
+            let sense:i64=if same {1} else {-1}
+            if s.senses[k]==0 {s.senses[k]=sense}
+            else if s.senses[k]== -sense {s.senses[k]=2}
+            else {fail Error{reason:"inconsistent use of trim"}}
+            w.use_edge(mut ids,s.edges[k],same)
+            found=true
+            break
+        }
+        if !found {
+            let curve=w.line(a,vminus(b,a))?
+            add_curve(mut s,mut w,a,b,curve)
+            let idx=s.edges.len()-1
+            s.senses[idx]=1
+            w.use_edge(mut ids,s.edges[idx],true)
+        }
+    }
+    ids
+}
+// src/revolution/bench/bench_stitch.blood#L69-L72
+priv fn patch_face(mut s:PatchShell,mut w:Writer,points:[V],out:V,surf:u64,same:bool) fails {Error} {
+    let ids=patch_loop(mut s,mut w,points,out)?
+    s.faces.push(w.face(ids,surf,same))
+}
+// src/revolution/bench/bench_stitch.blood#L74-L79
+priv fn flat_face(mut s:PatchShell,mut w:Writer,points:[V],out:V) fails {Error} {
+    let ref=if std.f64.abs(out.x)<0.9*norm(out) {V{x:1.0}} else {V{y:1.0}}
+    let x=cross(out,ref)
+    let plane=plane_at(mut w,points[0],x,out)?
+    patch_face(mut s,mut w,points,out,plane,true)?
+}
+// src/revolution/bench/bench_stitch.blood#L81-L84
+priv fn seal_shell(move w:Writer,s:PatchShell) -> str fails {Error} {
+    for check in s.senses {if check!=2 {fail Error{reason:"unpaired trim"}}}
+    finish_faces(move w,s.faces)
+}
+// src/revolution/bench/bench_stitch.blood#L88-L96
+priv fn slot_path(mut s:PatchShell,mut w:Writer,z:f64,r:f64) -> Vec<V> {
+    let x=60.0
+    let y=50.0
+    let p:Vec<V>=[V{y:y-r,z},V{x:x-r,y:y-r,z},V{x:x-r,z},V{x:x+r,z},V{x:x+r,y,z},
+        V{x,y:y+r,z},V{y:y+r,z}]
+    let arc=w.circle(V{x,y,z},V{z:1.0},V{x:1.0},r)
+    add_curve(mut s,mut w,p[4],p[5],arc)
+    p
+}
+// src/revolution/bench/bench_stitch.blood#L98-L111
+priv fn slot_walls(mut s:PatchShell,mut w:Writer,a:[V],b:[V],r:f64) fails {Error} {
+    let z=V{z:1.0}
+    for i in 0..6 {
+        if i==2 {continue}
+        let j=i+1
+        let face:[V;4]=[a[i],a[j],b[j],b[i]]
+        let normal=cross(z,vminus(a[j],a[i]))
+        if i==4 {
+            let axis=w.frame(V{x:60.0,y:50.0},z,V{x:1.0})
+            let cyl=w.record("CYLINDRICAL_SURFACE('',#$axis,${number(r)})")
+            patch_face(mut s,mut w,face,normal,cyl,false)?
+        } else {flat_face(mut s,mut w,face,normal)?}
+    }
+}
+// src/revolution/bench/bench_stitch.blood#L113-L137
+priv fn t_slot() -> str fails {Error} {
+    let w=raised(false)
+    let s=PatchShell{}
+    let a=slot_path(mut s,mut w,-12.0,8.0)
+    let b=slot_path(mut s,mut w,-7.0,8.0)
+    let c=slot_path(mut s,mut w,-7.0,4.0)
+    let d=slot_path(mut s,mut w,0.0,4.0)
+    let up=V{z:1.0}
+    let down=V{z:-1.0}
+    let bottom:[V;4]=[V{z:-20.0},V{x:100.0,z:-20.0},V{x:100.0,y:80.0,z:-20.0},V{y:80.0,z:-20.0}]
+    let top:[V;4]=[V{},V{x:100.0},V{x:100.0,y:80.0},V{y:80.0}]
+    flat_face(mut s,mut w,bottom,down)?
+    flat_face(mut s,mut w,a,up)?
+    flat_face(mut s,mut w,[b[0],b[1],b[2],c[2],c[1],c[0]],down)?
+    flat_face(mut s,mut w,[b[3],b[4],b[5],b[6],c[6],c[5],c[4],c[3]],down)?
+    flat_face(mut s,mut w,[d[0],d[1],d[2],top[0]],up)?
+    flat_face(mut s,mut w,[d[3],d[4],d[5],d[6],top[3],top[2],top[1]],up)?
+    slot_walls(mut s,mut w,a,b,8.0)?
+    slot_walls(mut s,mut w,c,d,4.0)?
+    flat_face(mut s,mut w,[bottom[1],bottom[2],top[2],top[1]],V{x:1.0})?
+    flat_face(mut s,mut w,[bottom[2],bottom[3],top[3],top[2]],V{y:1.0})?
+    flat_face(mut s,mut w,[bottom[0],top[0],d[0],c[0],b[0],a[0],a[6],b[6],c[6],d[6],top[3],bottom[3]],V{x:-1.0})?
+    flat_face(mut s,mut w,[bottom[0],top[0],d[2],c[2],b[2],a[2],a[3],b[3],c[3],d[3],top[1],bottom[1]],V{y:-1.0})?
+    seal_shell(move w,s)?
+}
+// src/revolution/bench/bench_stitch.blood#L139-L145
+pub fn stitched_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround cnc/t-slot-round-a-corner: sweep the two disk radii on their axial intervals, retain both exposed ledges
+        "cnc/t-slot-round-a-corner" => t_slot()?
+        _=>fail Error{reason:"unknown trimmed shell"}
+    }
+}

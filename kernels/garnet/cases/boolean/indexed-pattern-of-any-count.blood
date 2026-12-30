@@ -1,0 +1,27 @@
+// src/revolution/plate/plate_cases.blood#L12-L22
+pub fn plate_case(id:str,params:str) -> str fails {Error,std.json.Bad} {
+    if id=="boolean/steinmetz-common" || id=="boolean/steinmetz-union" || id=="boolean/crossed-cylinders-common" {
+        let d=if params.is_empty() {DrillCross{}} else {std.json.decode<DrillCross>(params)?}
+        let t=d.angle*std.f64.PI/180.0
+        let l=d.length*0.5
+        let y=if d.angle==90.0 {V{y:1.0}} else {V{x:std.f64.cos(t),y:std.f64.sin(t)}}
+        return cross_tubes(V{},V{x:1.0},y,d.radius,-l,l,-l,l,id=="boolean/steinmetz-union")?
+    }
+    let q=if params.is_empty() {StockSize{}} else {std.json.decode<StockSize>(params)?}
+    let p=Plate{length:10.0,width:10.0,height:10.0}
+    match id {
+// src/revolution/plate/plate_cases.blood#L39-L47
+        "boolean/indexed-pattern" | "boolean/indexed-pattern-of-any-count" => {
+            let n=if id=="boolean/indexed-pattern" || params.is_empty() {6.0} else {q.count}
+            if !(n>=1.0 && n<=24.0 && n==std.f64.floor(n)) {fail Error{reason:"count"}}
+            p=Plate{disk:q.radius,z:-q.thickness,height:q.thickness}
+            for i in 0..n.to_u64() {
+                let a=2.0*std.f64.PI*i.to_f64()/n
+                p.cuts.push(.{x:q.circle*std.f64.cos(a),y:q.circle*std.f64.sin(a),radius:q.hole})
+            }
+        }
+// src/revolution/plate/plate_cases.blood#L66-L69
+        _=>fail Error{reason:"unknown plate case"}
+    }
+    plate_step(p)?
+}

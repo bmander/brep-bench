@@ -1,0 +1,16 @@
+// src/bench/blend_bench.blood#L16-L20
+priv fn blend_recipe(id:str,_params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    match id {
+// src/bench/blend_bench.blood#L54-L58
+        // workaround fillet/plate-full-round: the axial waist vanishes at half height
+        "fillet/plate-full-round" => {
+            f.origin=.{x:20.0,y:15.0,z:3.0}
+            full_step(.{f,core:.{x:17.0,y:12.0,z:0.0},r:3.0,round:true})?
+        }
+// src/bench/blend_bench.blood#L101-L103
+        _ => rail_recipe(id) ?? (gd_bench(id)?)
+    }
+}

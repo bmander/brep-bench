@@ -1,0 +1,190 @@
+namespace garnet.field
+
+@derive(Copy)
+pub struct Tri { pub a: u64, pub b: u64, pub c: u64 }
+
+pub struct Mesh {
+    pub points: Vec<V>,
+    pub triangles: Vec<Tri>,
+}
+
+@derive(Copy, Show)
+pub enum MeshError {
+    InvalidGrid,
+    InvalidPitch,
+    CoordinateRange,
+    NonFiniteSample { index: u64 },
+}
+
+@derive(Copy, Eq, Hash)
+priv struct LatticeEdge { priv lo: u64, priv hi: u64 }
+
+priv struct Contour {
+    priv nx: u64,
+    priv layer: u64,
+    priv origin: V,
+    priv pitch: f64,
+    priv cache: Map<LatticeEdge, u64>,
+    priv mesh: Mesh,
+}
+
+// Divide the smaller magnitude by the larger one first, so even opposite
+// extreme finite values give a finite interpolation parameter. Keep all
+// crossings strictly interior to their grid edge, including zero samples.
+priv fn crossing_fraction(a: f64, b: f64) -> f64 {
+    let u = std.f64.abs(a)
+    let v = std.f64.abs(b)
+    let t = if u <= v {
+        let r = u / v
+        r / (1.0 + r)
+    } else {
+        1.0 / (1.0 + v / u)
+    }
+    let margin = 1.0 / 65536.0
+    if t < margin { margin } else if t > 1.0 - margin { 1.0 - margin } else { t }
+}
+
+priv fn axis_point(origin: f64, pitch: f64, a: u64, b: u64, t: f64) -> f64 {
+    let x = if a == b { a.to_f64() } else { a.to_f64() + t }
+    origin + pitch * x
+}
+
+// Edges of this triangulation always increase componentwise with grid id.
+// Lattice keys also weld all shared face and body diagonal intersections.
+priv fn Contour.crossing(mut out: Contour, field: [f64], i: u64, j: u64) -> u64 {
+    let lo = if i < j { i } else { j }
+    let hi = if i < j { j } else { i }
+    let key = LatticeEdge { lo, hi }
+    if out.cache.lookup(key) is .Some(id) { return id }
+    let t = crossing_fraction(field[lo], field[hi])
+    let p = V {
+        x: axis_point(out.origin.x, out.pitch, lo % out.nx, hi % out.nx, t),
+        y: axis_point(out.origin.y, out.pitch, lo % out.layer / out.nx, hi % out.layer / out.nx, t),
+        z: axis_point(out.origin.z, out.pitch, lo / out.layer, hi / out.layer, t),
+    }
+    let id = out.mesh.points.len()
+    out.mesh.points.push(p)
+    out.cache.insert(key, id)
+    id
+}
+
+priv fn diagonal2(a: V, b: V) -> f64 {
+    let x = b.x - a.x
+    let y = b.y - a.y
+    let z = b.z - a.z
+    x * x + y * y + z * z
+}
+
+// For a positively oriented tetrahedron (i,j,k,l) with i inside and the
+// rest outside, (ij,ik,il) has outward winding. Reverse for i outside.
+priv fn Contour.cap(mut out: Contour, s: [f64], i: u64, j: u64, k: u64, l: u64) {
+    let a = out.crossing(s, i, j)
+    let b = out.crossing(s, i, k)
+    let c = out.crossing(s, i, l)
+    if s[i] < 0.0 {
+        out.mesh.triangles.push(Tri { a, b, c })
+    } else {
+        out.mesh.triangles.push(Tri { a, b: c, c: b })
+    }
+}
+
+// Two interior vertices i,j give a four-sided cut. Prefer the shorter
+// diagonal, with a deterministic tie-break in the traversal order.
+priv fn Contour.strip(mut out: Contour, s: [f64], i: u64, j: u64, k: u64, l: u64) {
+    let a = out.crossing(s, i, k)
+    let b = out.crossing(s, i, l)
+    let c = out.crossing(s, j, l)
+    let d = out.crossing(s, j, k)
+    let ac = diagonal2(out.mesh.points[a], out.mesh.points[c])
+    let bd = diagonal2(out.mesh.points[b], out.mesh.points[d])
+    if ac <= bd {
+        out.mesh.triangles.push(Tri { a, b, c })
+        out.mesh.triangles.push(Tri { a, b: c, c: d })
+    } else {
+        out.mesh.triangles.push(Tri { a, b, c: d })
+        out.mesh.triangles.push(Tri { a: b, b: c, c: d })
+    }
+}
+
+// Dispatch by negative vertex bitset, using even permutations throughout.
+priv fn Contour.tetra(mut out: Contour, s: [f64], a: u64, b: u64, c: u64, d: u64) {
+    let mask: u8 = 0
+    if s[a] < 0.0 { mask += 1 }
+    if s[b] < 0.0 { mask += 2 }
+    if s[c] < 0.0 { mask += 4 }
+    if s[d] < 0.0 { mask += 8 }
+    match mask {
+        1 | 14 => out.cap(s, a, b, c, d),
+        2 | 13 => out.cap(s, b, a, d, c),
+        4 | 11 => out.cap(s, c, d, a, b),
+        8 | 7 => out.cap(s, d, c, b, a),
+        3 => out.strip(s, a, b, c, d),
+        5 => out.strip(s, a, c, d, b),
+        9 => out.strip(s, a, d, b, c),
+        6 => out.strip(s, b, c, a, d),
+        10 => out.strip(s, b, d, c, a),
+        12 => out.strip(s, c, d, a, b),
+        _ => (),
+    }
+}
+
+priv fn axis_resolvable(origin: f64, pitch: f64, count: u64) -> bool {
+    let extent = pitch * (count - 1).to_f64()
+    std.f64.is_finite(origin) && std.f64.is_finite(extent) &&
+        std.f64.is_finite(origin + extent) &&
+        std.f64.abs(origin) / pitch + count.to_f64() < 1e9
+}
+
+/// Extract the zero level of a vertex grid sampled with x varying fastest.
+/// Negative samples are interior. Zeros are exterior, with a deterministic
+/// endpoint clearance of 1/65536 of each crossed edge. For a closed mesh,
+/// provide an exterior sample layer around the entire region of interest.
+pub fn extract_iso(samples: [f64], nx: u64, ny: u64, nz: u64, origin: V, pitch: f64) -> Mesh fails { MeshError } {
+    if nx < 2 || ny < 2 || nz < 2 || nx > samples.len() / ny || nx * ny > samples.len() / nz {
+        fail .InvalidGrid
+    }
+    let layer = nx * ny
+    if layer * nz != samples.len() { fail .InvalidGrid }
+    if !std.f64.is_finite(pitch) || pitch <= 0.0 { fail .InvalidPitch }
+    if pitch < 1e-140 || pitch > 1e140 || !axis_resolvable(origin.x, pitch, nx) ||
+        !axis_resolvable(origin.y, pitch, ny) || !axis_resolvable(origin.z, pitch, nz) {
+        fail .CoordinateRange
+    }
+    for index in 0..samples.len() {
+        if !std.f64.is_finite(samples[index]) { fail .NonFiniteSample { index } }
+    }
+    let out = Contour {
+        nx, layer, origin, pitch,
+        cache: Map.new(),
+        mesh: Mesh { points: [], triangles: [] },
+    }
+    for z in 0..(nz - 1) {
+        for y in 0..(ny - 1) {
+            let base = z * layer + y * nx
+            for x in 0..(nx - 1) {
+                let a = base + x
+                let b = a + 1
+                let c = a + nx
+                let d = c + 1
+                let e = a + layer
+                let f = e + 1
+                let g = e + nx
+                let h = g + 1
+                let inside = samples[a] < 0.0
+                if (samples[b] < 0.0) == inside && (samples[c] < 0.0) == inside &&
+                    (samples[d] < 0.0) == inside && (samples[e] < 0.0) == inside &&
+                    (samples[f] < 0.0) == inside && (samples[g] < 0.0) == inside &&
+                    (samples[h] < 0.0) == inside { continue }
+                // Freudenthal split around a-h. Opposite faces have matching
+                // diagonals, so adjacent cubes agree without consulting a table.
+                out.tetra(samples, a, b, d, h)
+                out.tetra(samples, a, d, c, h)
+                out.tetra(samples, a, c, g, h)
+                out.tetra(samples, a, g, e, h)
+                out.tetra(samples, a, e, f, h)
+                out.tetra(samples, a, f, b, h)
+            }
+        }
+    }
+    out.mesh
+}

@@ -1,0 +1,19 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L316-L325
+        // case offset/disphenoid-grown
+        // case offset/tetrahedron-grown
+        "offset/disphenoid-grown" | "offset/tetrahedron-grown" => {
+            let a=if params.is_empty() {ChSkew {}} else {std.json.decode<ChSkew>(params) ?? fail .Invalid}
+            let x=a.half_length
+            let y=a.half_width
+            let z=a.half_height
+            let p:Vec<XYZ>=[.{x,y,z},.{x,y:-y,z:-z},.{x:-x,y,z:-z},.{x:-x,y:-y,z}]
+            ch_grow_hull(p,a.growth)?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

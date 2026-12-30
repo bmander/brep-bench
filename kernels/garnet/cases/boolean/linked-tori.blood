@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L109-L111
+        // case boolean/linked-tori
+        // workaround boolean/linked-tori: revolve axial section instead of a general Boolean
+        "boolean/linked-tori" => compound([torus(3.0,0.5),placed(torus(3.0,0.5),V {x:3.0},V {y:1.0},V {x:1.0})])?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

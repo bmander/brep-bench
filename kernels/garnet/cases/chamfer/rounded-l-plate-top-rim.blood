@@ -1,0 +1,25 @@
+// src/fullblend/fullblend_chain_bench.blood#L3-L6
+priv fn gd_line(x:f64,y:f64) -> garnet.revolution.Node {.{r:x,z:y}}
+priv fn gd_arc(x:f64,y:f64,u:f64,v:f64,orientation:i64) -> garnet.revolution.Node {
+    .{r:x,z:y,cr:u,cz:v,arc:orientation}
+}
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L128-L137
+        // workaround chamfer/rounded-l-plate-top-rim: the inside cone widens at the top
+        "chamfer/rounded-l-plate-top-rim" => {
+            let p=[gd_line(5.0,0.0),gd_arc(55.0,0.0,55.0,5.0,1),
+                   gd_line(60.0,5.0),gd_arc(60.0,15.0,55.0,15.0,1),
+                   gd_line(55.0,20.0),gd_arc(25.0,20.0,25.0,25.0,-1),
+                   gd_line(20.0,25.0),gd_arc(20.0,35.0,15.0,35.0,1),
+                   gd_line(15.0,40.0),gd_arc(5.0,40.0,5.0,35.0,1),
+                   gd_line(0.0,35.0),gd_arc(0.0,5.0,5.0,5.0,1)]
+            garnet.revolution.cap_step(axis,p,12.0,0.0,-2.0) ?? fail .Failed
+        }
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

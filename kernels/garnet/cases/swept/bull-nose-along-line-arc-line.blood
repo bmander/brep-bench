@@ -1,0 +1,10 @@
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L126-L127
+        // workaround swept/bull-nose-along-line-arc-line: parallel tracks of the cutter and circular sections on each tangent leg
+        "swept/bull-nose-along-line-arc-line" => quarter_track(V{x:-10.0,y:-10.0,z:-10.0},V{x:40.0,y:40.0},V{},30.0,30.0,10.0,2.0,1.5,0.5)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

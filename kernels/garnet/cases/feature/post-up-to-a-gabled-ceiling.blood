@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_limited.blood#L125-L126
+pub fn limited_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_limited.blood#L136-L136
+        "feature/post-up-to-a-gabled-ceiling" => gable_post(36.0,20.0,30.0,V{x:4.0,z:13.0},V{x:20.0,z:25.0},V{x:32.0,z:20.0},4.0,V{x:18.0,y:10.0},4.0)?,
+// src/revolution/bench/bench_limited.blood#L142-L144
+        _ => fail Error{reason:"unsupported bounded feature"}
+    }
+}

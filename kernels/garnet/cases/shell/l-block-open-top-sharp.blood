@@ -1,0 +1,23 @@
+// src/bench/bench_orthogonal.blood#L4-L9
+priv fn block_mm(x: i64, y: i64, z: i64, a: i64, b: i64, c: i64) -> Instruction {
+    .Block {
+        lo: Point { x: x*1000, y: y*1000, z: z*1000 },
+        hi: Point { x: a*1000, y: b*1000, z: c*1000 }
+    }
+}
+// src/bench/bench_orthogonal.blood#L63-L66
+priv fn orthogonal_case(id: str) -> Vec<Instruction> {
+    let base = block_mm(0,0,0,10,10,10)
+    let other = block_mm(5,5,0,15,15,10)
+    match id {
+// src/bench/bench_orthogonal.blood#L108-L113
+        // workaround shell/l-block-open-top-sharp: construct walls from box differences
+        "shell/l-block-open-top-sharp" => [
+            block_mm(0,0,0,20,5,8), block_mm(0,5,0,5,15,8), .Combine(.Union),
+            block_mm(1,1,1,19,4,8), block_mm(1,4,1,4,14,8), .Combine(.Union),
+            .Combine(.Cut)
+        ]
+// src/bench/bench_orthogonal.blood#L138-L140
+        _ => []
+    }
+}

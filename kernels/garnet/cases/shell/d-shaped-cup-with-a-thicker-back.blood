@@ -1,0 +1,15 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L226-L231
+        // case shell/d-shaped-cup-with-a-thicker-back
+        "shell/d-shaped-cup-with-a-thicker-back" => {
+            let out=ch_d_section(20.0,-12.0)?
+            let pocket=ch_d_section(20.0-3.0,-12.0+4.0)?
+            ch_tray_step(.{f,h:30.0,outer:move out,inner:move pocket,lo:5.0,hi:30.0})?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

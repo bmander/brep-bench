@@ -1,0 +1,110 @@
+// src/revolution/bench/bench_vault.blood#L5-L30
+priv fn vault_surface(mut w:Writer,a:f64,low:f64,control:f64,q:f64,across_x:bool) -> u64 {
+    let left:Vec<u64>=[]
+    let mid:Vec<u64>=[]
+    let right:Vec<u64>=[]
+    for i in 0..2 {
+        let t=sign_coord(i)*a
+        if across_x {
+            left.push(w.point(V{x:-a,y:t,z:low}))
+            mid.push(w.point(V{y:t,z:control}))
+            right.push(w.point(V{x:a,y:t,z:low}))
+        } else {
+            left.push(w.point(V{x:t,y:-a,z:low}))
+            mid.push(w.point(V{x:t,z:control}))
+            right.push(w.point(V{x:t,y:a,z:low}))
+        }
+    }
+    let ratio=number(q)
+    if across_x {
+        let p="(${refs(left)}),(${refs(mid)}),(${refs(right)})"
+        let weights="(1.,1.),($ratio,$ratio),(1.,1.)"
+        return net_surface(mut w,p,weights,bezier_basis(3),bezier_basis(2))
+    }
+    let p="(#${left[0]},#${mid[0]},#${right[0]}),(#${left[1]},#${mid[1]},#${right[1]})"
+    let weights="(1.,$ratio,1.),(1.,$ratio,1.)"
+    net_surface(mut w,p,weights,bezier_basis(2),bezier_basis(3))
+}
+// src/revolution/bench/bench_vault.blood#L32-L35
+priv fn arch_curve(mut w:Writer,p:V,q:V,r:V,weight:f64) -> u64 {
+    let pts:[u64;3]=[w.point(p),w.point(q),w.point(r)]
+    spline_edge(mut w,pts,"1.,${number(weight)},1.",bezier_basis(3))
+}
+// src/revolution/bench/bench_vault.blood#L39-L105
+priv fn vaulted_stock(a:f64,low:f64,control:f64,q:f64,paired:bool,limit:f64) -> str fails {Error} {
+    let crown=(low+q*control)/(1.0+q)
+    if !paired && crown>limit {fail Error{reason:"cutting plane crosses arch"}}
+    let w=raised(false)
+    let roof_y=vault_surface(mut w,a,low,control,q,false)
+    let roof_x=if paired {vault_surface(mut w,a,low,control,q,true)} else {0}
+    let apex=V{z:crown}
+    let hub=if paired {w.vertex(apex)} else {0}
+    let coords=corners([V{x:a,y:a}],false)
+    let high:Vec<u64>=[]
+    let floor:Vec<u64>=[]
+    let posts:Vec<u64>=[]
+    let ribs:Vec<u64>=[]
+    for i in 0..4 {
+        let p=coords[i]
+        let top=V{z:low,..p}
+        high.push(w.vertex(top))
+        floor.push(w.vertex(p))
+        posts.push(segment(mut w,p,top,floor[i],high[i])?)
+        if paired {
+            let mid=V{x:p.x/(1.0+q),y:p.y/(1.0+q),z:crown}
+            let arc=arch_curve(mut w,top,mid,apex,std.f64.sqrt((1.0+q)*0.5))
+            ribs.push(w.edge(high[i],hub,arc))
+        }
+    }
+    let foot:Vec<u64>=[]
+    let rim:Vec<u64>=[]
+    let faces:Vec<u64>=[]
+    for i in 0..4 {
+        let j=(i+1)%4
+        let p=coords[i]
+        let t=coords[j]
+        let floor_edge=segment(mut w,p,t,floor[i],floor[j])?
+        let a0=V{z:low,..p}
+        let b0=V{z:low,..t}
+        let border=if !paired && i%2==1 {
+            let curve=arch_curve(mut w,a0,V{x:p.x,z:control},b0,q)
+            w.edge(high[i],high[j],curve)
+        } else {segment(mut w,a0,b0,high[i],high[j])?}
+        foot.push(floor_edge)
+        rim.push(border)
+        let u=vminus(t,p)
+        let plane=plane_at(mut w,p,u,cross(u,V{z:1.0}))?
+        let ids:Vec<u64>=[]
+        w.use_edge(mut ids,floor_edge,true)
+        w.use_edge(mut ids,posts[j],true)
+        w.use_edge(mut ids,border,false)
+        w.use_edge(mut ids,posts[i],false)
+        faces.push(w.face(ids,plane,true))
+        if paired {
+            let roof=if i%2==0 {roof_y} else {roof_x}
+            let triangle:Vec<u64>=[]
+            w.use_edge(mut triangle,border,true)
+            w.use_edge(mut triangle,ribs[j],true)
+            w.use_edge(mut triangle,ribs[i],false)
+            faces.push(w.face(triangle,roof,true))
+        }
+    }
+    if !paired {
+        let trim=signed_ring(mut w,rim,true)
+        faces.push(w.face(trim,roof_y,true))
+    }
+    let plane=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    let bottom=signed_ring(mut w,foot,false)
+    faces.push(w.face(bottom,plane,true))
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_vault.blood#L209-L210
+pub fn vault_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_vault.blood#L213-L214
+        // workaround nurbs/vault-tangent-plane: compare analytic maximum height with the horizontal cutting plane
+        "nurbs/vault-tangent-plane" => vaulted_stock(12.0,10.0,26.0,0.6,false,16.0)?
+// src/revolution/bench/bench_vault.blood#L219-L221
+        _=>fail Error{reason:"unknown vault or cell partition"}
+    }
+}

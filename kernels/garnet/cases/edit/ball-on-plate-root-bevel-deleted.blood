@@ -1,0 +1,19 @@
+// src/extra/extra_turned.blood#L3-L6
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+// src/extra/extra_turned.blood#L13-L21
+        "edit/ball-on-plate-root-bevel-deleted" | "edit/ball-on-plate-root-round-deleted" => {
+            let a=de_xy(4.0,0.0)
+            let b=de_xy(3.0,1.0)
+            let c=de_xy(0.0,4.0)
+            let m=ed_loop([de_xy(0.0,-2.0),de_xy(8.0,-2.0),de_xy(8.0,0.0),a,b,c])
+            if id.contains("-round-") {m[3]=ed_arc(a,b,de_xy(4.0,1.0),-1.0)}
+            m[4]=ed_arc(b,c,de_xy(0.0,1.0),1.0)
+            ed_turn(move m,[3])?
+        }
+// src/extra/extra_turned.blood#L106-L108
+        _=>ed_drills(id,params)?
+    }
+}

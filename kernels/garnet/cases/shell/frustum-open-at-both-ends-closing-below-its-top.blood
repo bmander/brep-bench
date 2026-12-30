@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L392-L394
+        // case shell/frustum-open-at-both-ends-closing-below-its-top
+        // workaround shell/frustum-open-at-both-ends-closing-below-its-top: revolve offset section instead of general shell
+        "shell/frustum-open-at-both-ends-closing-below-its-top" => cup(6.0,3.0,4.0,2.7,true)?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_viviani.blood#L98-L101
+pub fn exceptional_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround tangent/half-tori-overlapping: merge the angular intervals on a common toroidal support
+        "tangent/half-tori-overlapping" => half_tori(10.0,3.0)?,
+// src/revolution/bench/bench_viviani.blood#L114-L116
+        _ => fail Error{reason:"unsupported tangent case"}
+    }
+}

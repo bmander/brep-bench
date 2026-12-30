@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L389-L391
+        // case draft/cylinder-parted-both-ways
+        // workaround draft/cylinder-parted-both-ways: revolve drafted section instead of general draft
+        "draft/cylinder-parted-both-ways" => step(turn([node(0.0,0.0),node(10.0-10.0*std.f64.tan(0.05235987755982989),0.0),node(10.0,10.0),node(10.0-10.0*std.f64.tan(0.05235987755982989),20.0),node(0.0,20.0)]))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

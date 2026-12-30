@@ -1,0 +1,106 @@
+// src/revolution/bench/bench_polar.blood#L3-L10
+priv fn ensure_minor(mut s:PatchShell,mut w:Writer,center:V,a:V,b:V) fails {Error} {
+    let p=shell_point(mut s,mut w,a)
+    let q=shell_point(mut s,mut w,b)
+    for i in 0..s.starts.len() {
+        if (s.starts[i]==p && s.ends[i]==q) || (s.starts[i]==q && s.ends[i]==p) {return}
+    }
+    register_minor(mut s,mut w,center,a,b)?
+}
+// src/revolution/bench/bench_polar.blood#L12-L12
+priv fn z_at(p:V,z:f64) -> V {V{x:p.x,y:p.y,z}}
+// src/revolution/bench/bench_polar.blood#L16-L28
+priv fn z_strip(mut s:PatchShell,mut w:Writer,c:V,a:V,b:V,z:f64,h:f64,outer:bool) fails {Error} {
+    let p=z_at(a,z)
+    let q=z_at(b,z)
+    let u=z_at(a,h)
+    let v=z_at(b,h)
+    let origin=z_at(c,z)
+    ensure_minor(mut s,mut w,origin,p,q)?
+    ensure_minor(mut s,mut w,z_at(c,h),u,v)?
+    let radial=vminus(p,origin)
+    let sum=addv(radial,vminus(q,origin))
+    let cyl=round_tube_face(mut w,origin,V{z:1.0},unit(radial)?,norm(radial))
+    patch_face(mut s,mut w,[p,q,v,u],if outer {sum} else {mul(sum,-1.0)},cyl,outer)?
+}
+// src/revolution/bench/bench_polar.blood#L30-L32
+priv fn z_flat(mut s:PatchShell,mut w:Writer,a:V,b:V,z:f64,h:f64,normal:V) fails {Error} {
+    flat_face(mut s,mut w,[z_at(a,z),z_at(b,z),z_at(b,h),z_at(a,h)],normal)?
+}
+// src/revolution/bench/bench_polar.blood#L37-L84
+pub fn polar_cells(radius:[f64],angle:[f64],z:[f64],solid:[bool]) -> str fails {Error} {
+    let nr=radius.len()
+    let nt=angle.len()
+    let nz=z.len()
+    if nr<2 || nt<3 || nz<2 || solid.len()!=nt*(nr-1)*(nz-1) || radius[0]<0.0 {
+        fail Error{reason:"invalid polar grid"}
+    }
+    let w=raised(false)
+    let s=PatchShell{}
+    let stride=(nr-1)*(nz-1)
+    for j in 0..nt {
+        let k=(j+1)%nt
+        let l=(j+nt-1)%nt
+        let a=V{x:std.f64.cos(angle[j]),y:std.f64.sin(angle[j])}
+        let b=V{x:std.f64.cos(angle[k]),y:std.f64.sin(angle[k])}
+        if cross(a,b).z<=0.0 {fail Error{reason:"invalid angular interval"}}
+        for i in 0..(nr-1) {
+            let p=mul(a,radius[i])
+            let q=mul(b,radius[i])
+            let u=mul(a,radius[i+1])
+            let v=mul(b,radius[i+1])
+            for m in 0..(nz-1) {
+                let offset=i*(nz-1)+m
+                let idx=j*stride+offset
+                if !solid[idx] {continue}
+                let floor=z[m]
+                let ceiling=z[m+1]
+                if !(radius[i+1]>radius[i] && ceiling>floor) {fail Error{reason:"invalid polar span"}}
+                if radius[i]>0.0 && (i==0 || !solid[idx-(nz-1)]) {z_strip(mut s,mut w,V{},p,q,floor,ceiling,false)?}
+                if i==nr-2 || !solid[idx+(nz-1)] {z_strip(mut s,mut w,V{},u,v,floor,ceiling,true)?}
+                if !solid[l*stride+offset] {z_flat(mut s,mut w,p,u,floor,ceiling,V{x:a.y,y:-a.x})?}
+                if !solid[k*stride+offset] {z_flat(mut s,mut w,q,v,floor,ceiling,V{x:-b.y,y:b.x})?}
+                for h in 0..2 {
+                    if (h==0 && m>0 && solid[idx-1]) || (h==1 && m<nz-2 && solid[idx+1]) {continue}
+                    let height=z[m+h]
+                    let x0=z_at(p,height)
+                    let y0=z_at(q,height)
+                    let x1=z_at(u,height)
+                    let y1=z_at(v,height)
+                    if radius[i]>0.0 {ensure_minor(mut s,mut w,V{z:height},x0,y0)?}
+                    ensure_minor(mut s,mut w,V{z:height},x1,y1)?
+                    flat_face(mut s,mut w,[x0,x1,y1,y0],V{z:if h==0 {-1.0} else {1.0}})?
+                }
+            }
+        }
+    }
+    seal_shell(move w,s)?
+}
+// src/revolution/bench/bench_polar.blood#L89-L104
+priv fn radial_valve(p:PortParams) -> str fails {Error} {
+    let width=1.0471975511965976
+    let phi=if p.open_port==1.0 {width-p.shift} else {width+p.shift}
+    let angles:Vec<f64>=[0.0]
+    if phi<width {angles.push(phi);angles.push(width)}
+    else {angles.push(width);angles.push(phi)}
+    angles.push(phi+width)
+    angles.push(3.141592653589793)
+    angles.push(4.71238898038469)
+    let cells:Vec<bool>=[]
+    for a in angles {
+        cells.push(true);cells.push(a>=width);cells.push(true)
+        cells.push(true);cells.push(a<phi || a>=phi+width);cells.push(true)
+    }
+    polar_cells([8.0,11.0,14.0],angles,[0.0,3.0,9.0,12.0],cells)?
+}
+// src/revolution/bench/bench_polar.blood#L106-L107
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_polar.blood#L140-L146
+        "boolean/rotary-valve-ports" => {
+            let p=if params.is_empty() {PortParams{}} else {std.json.decode<PortParams>(params) catch {_=>fail Error{reason:"invalid port parameters"}}}
+            radial_valve(p)?
+        }
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}

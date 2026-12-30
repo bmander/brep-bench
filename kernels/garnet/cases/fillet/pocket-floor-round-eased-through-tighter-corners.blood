@@ -1,0 +1,15 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L91-L96
+        // workaround fillet/pocket-floor-round-eased-through-tighter-corners: explicit section law along each straight span
+        "fillet/pocket-floor-round-eased-through-tighter-corners" => {
+            let corners=[pr_xy(-25.0,-25.0),pr_xy(25.0,-25.0),pr_xy(25.0,25.0),pr_xy(-25.0,25.0)]
+            let profile=pr_body(f,10.0,corners,[4.0,4.0,4.0,4.0])?
+            garnet.revolution.eased_floor(40.0,40.0,16.0,profile.path,6.0,4.0,6.0) ?? fail .Failed
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

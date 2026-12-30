@@ -1,0 +1,21 @@
+// src/dispatch/dispatch_manifold.blood#L62-L66
+priv fn ch_grow_loop(p:[XYZ],h:f64,d:f64) -> str fails {RectError} {
+    let path:Vec<garnet.revolution.Node>=[]
+    for q in p {path.push(garnet.revolution.node(q.x,q.y))}
+    ch_expand_step(.{f:rb_origin_frame(),outer:move path,h},d)?
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L133-L138
+        // case offset/u-shaped-plate-grown
+        "offset/u-shaped-plate-grown" => {
+            let p=[pr_xy(0.0,0.0),pr_xy(9.0,0.0),pr_xy(9.0,9.0),pr_xy(6.0,9.0),pr_xy(6.0,3.0),
+                   pr_xy(3.0,3.0),pr_xy(3.0,9.0),pr_xy(0.0,9.0)]
+            ch_grow_loop(p,2.0,1.0)?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

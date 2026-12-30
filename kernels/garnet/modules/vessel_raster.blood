@@ -1,0 +1,198 @@
+namespace garnet.vessel
+
+// Half-open vertical scan conversion. Each column receives signed
+// crossing events. Prefix sums then give the winding of every sample.
+priv struct Raster {priv o:V,priv h:f64,priv nx:u64,priv ny:u64,priv nz:u64,priv values:Vec<f64>}
+priv fn new_raster(lo:V,hi:V,h:f64) -> Raster fails {SurveyError} {
+    if !(h>0.0 && len(sub(hi,lo))<2000.0*h) {fail SurveyError{reason:"Unsupported grid"}}
+    let nx=9+((hi.x-lo.x)/h).to_u64()
+    let ny=9+((hi.y-lo.y)/h).to_u64()
+    let nz=9+((hi.z-lo.z)/h).to_u64()
+    if nx*ny*nz>28000000 {fail SurveyError{reason:"Excessive field size"}}
+    let o=sub(lo,scale(V{x:4.137,y:4.227,z:4.383},h))
+    .{o,h,nx,ny,nz,values:Vec.filled(nx*ny*nz,0.0)}
+}
+priv fn idx(t:f64,n:u64) -> u64 {std.num.max(0.0,std.num.min(n.to_f64(),std.f64.ceil(t))).to_u64()}
+priv fn rasterize(mut grid:Raster,p:V,q:V,r:V) {
+    let a=scale(sub(p,grid.o),1.0/grid.h)
+    let b=scale(sub(q,p),1.0/grid.h)
+    let c=scale(sub(r,p),1.0/grid.h)
+    let n=cross(b,c)
+    if std.f64.abs(n.z)<1e-14 {return}
+    let x0=idx(a.x+std.num.min(0.0,std.num.min(b.x,c.x)),grid.nx)
+    let x1=idx(a.x+std.num.max(0.0,std.num.max(b.x,c.x)),grid.nx)
+    let y0=idx(a.y+std.num.min(0.0,std.num.min(b.y,c.y)),grid.ny)
+    let y1=idx(a.y+std.num.max(0.0,std.num.max(b.y,c.y)),grid.ny)
+    let delta=if n.z<0.0 {1.0} else {-1.0}
+    for y in y0..y1 {
+        let v=y.to_f64()-a.y
+        for x in x0..x1 {
+            let u=x.to_f64()-a.x
+            let t=(u*c.y-v*c.x)/n.z
+            let w=(v*b.x-u*b.y)/n.z
+            if t<0.0 || w<0.0 || t+w>=1.0 {continue}
+            let z=idx(a.z+t*b.z+w*c.z,grid.nz)
+            if z<grid.nz {grid.values[x+grid.nx*(y+grid.ny*z)]+=delta}
+        }
+    }
+}
+priv fn near_uv(s:Sheet,p:V) -> V {
+    if s.kind<5 {
+        let d=sub(p,s.o)
+        let h=dot(d,s.z)
+        let a=std.f64.atan2(dot(d,cross(s.z,s.x)),dot(d,s.x))
+        let r=len(planar(d,s.z))
+        let b=if s.kind==2 {std.f64.atan2(h,r)} else if s.kind==3 {std.f64.atan2(h,r-s.a)} else {h}
+        return V{x:a,y:b}
+    }
+    let best=1e80f64
+    let k=0u64
+    for i in 0..s.control.len() {
+        let d=sub(p,point(s.control[i]))
+        let v=if s.kind==5 {planar(d,s.z)} else {d}
+        let dist=dot(v,v)
+        if dist<best {best=dist;k=i}
+    }
+    let u=if s.kind==5 {s.u.nodes[k]} else {s.u.nodes[k/s.v.n]}
+    let v=if s.kind==5 {dot(sub(p,s.control[k].p),s.z)} else {s.v.nodes[k%s.v.n]}
+    let result=V{x:u,y:v}
+    best=1e80
+    for i in 0..10 {
+        let r=sub(p,support_point(s,u,v))
+        let d=dot(r,r)
+        if d>=best {break}
+        best=d
+        result=V{x:u,y:v}
+        if d<1e-9 {break}
+        let h=0.00001
+        let a=scale(sub(support_point(s,u+h,v),support_point(s,u-h,v)),0.5/h)
+        let b=if s.kind==5 {s.z} else {scale(sub(support_point(s,u,v+h),support_point(s,u,v-h)),0.5/h)}
+        let n=cross(a,b)
+        let det=dot(n,n)
+        if !(det>1e-24) {break}
+        u=clamp(u+dot(cross(r,b),n)/det)
+        v+=dot(cross(a,r),n)/det
+        if s.kind!=5 {v=clamp(v)}
+    }
+    result
+}
+
+priv fn uv_point(s:Sheet,uv:V,px:f64,py:f64) -> V {
+    if s.kind>=5 {
+        let u=if px>0.0 {uv.x-std.f64.floor(uv.x)} else {uv.x}
+        let v=if py>0.0 {uv.y-std.f64.floor(uv.y)} else {uv.y}
+        return support_point(s,u,v)
+    }
+    let n=add(scale(s.x,std.f64.cos(uv.x)),scale(cross(s.z,s.x),std.f64.sin(uv.x)))
+    let r=s.a
+    let z=uv.y
+    if s.kind==3 {
+        r+=s.b*std.f64.cos(uv.y)
+        z=s.b*std.f64.sin(uv.y)
+    } else if s.kind==2 {
+        r*=std.f64.cos(uv.y)
+        z=s.a*std.f64.sin(uv.y)
+    } else if s.kind==4 {r+=z*std.f64.tan(s.b)}
+    add(s.o,add(scale(n,r),scale(s.z,z)))
+}
+
+priv fn lift(a:f64,b:f64,period:f64) -> f64 {
+    if period>0.0 {a+period*std.f64.floor(0.5+(b-a)/period)} else {a}
+}
+
+// Fill a UV fan, with common rail samples on its boundary. The winding
+// sum permits overlaps from concave loops and cancellation at holes.
+priv fn fan(mut g:Raster,s:Sheet,r:Ring) {
+    let count=r.samples.len()
+    if s.kind==0 {
+        for i in 2..count {rasterize(mut g,r.samples[0],r.samples[i-1],r.samples[i])}
+        return
+    }
+    let tau=2.0*std.f64.PI
+    let px=if s.kind<5 {tau} else {0.0}
+    let py=if s.kind==3 {tau} else {0.0}
+    if s.kind==6 {
+        if len(sub(support_point(s,0.0,0.5),support_point(s,1.0,0.5)))<1e-7 {px=1.0}
+        if len(sub(support_point(s,0.5,0.0),support_point(s,0.5,1.0)))<1e-7 {py=1.0}
+    }
+    let uv:Vec<V>=[]
+    let mid=V{}
+    let size=0.0f64
+    for p in r.samples {
+        let a=near_uv(s,p)
+        if !uv.is_empty() {
+            let b=uv[uv.len()-1]
+            a.x=lift(a.x,b.x,px)
+            a.y=lift(a.y,b.y,py)
+        }
+        mid=add(mid,a)
+        uv.push(a)
+        size=std.num.max(size,len(sub(p,r.samples[0])))
+    }
+    mid=scale(mid,1.0/count.to_f64())
+    let steps=if s.kind==1 || s.kind==3 {20u64} else {3+std.num.min(17.0,size).to_u64()}
+    let prev=Vec.filled<V>(count,uv_point(s,mid,px,py))
+    for step in 1..=steps {
+        let layer:Vec<V>=[]
+        let t=step.to_f64()/steps.to_f64()
+        for i in 0..count {
+            let p=if step==steps {r.samples[i]} else {uv_point(s,add(mid,scale(sub(uv[i],mid),t)),px,py)}
+            layer.push(p)
+        }
+        for i in 0..count {
+            let j=(i+1)%count
+            rasterize(mut g,prev[i],layer[i],layer[j])
+            if step!=1 {rasterize(mut g,prev[i],layer[j],prev[j])}
+        }
+        prev=move layer
+    }
+}
+
+priv fn lower(a:V,b:V) -> V {.{x:std.num.min(a.x,b.x),y:std.num.min(a.y,b.y),z:std.num.min(a.z,b.z)}}
+priv fn upper(a:V,b:V) -> V {.{x:std.num.max(a.x,b.x),y:std.num.max(a.y,b.y),z:std.num.max(a.z,b.z)}}
+
+priv fn distance_pass(mut v:Vec<f64>,stride:u64) {
+    for i in stride..v.len() {
+        let d=v[i-stride]
+        let p=v[i]
+        if d*p<0.0 {v[i]=if p<0.0 {-0.5} else {0.5}}
+        else if p>0.0 {v[i]=std.num.min(p,d+1.0)}
+        else {v[i]=std.num.max(p,d-1.0)}
+    }
+    for j in stride..v.len() {
+        let i=v.len()-j-1
+        let d=v[i+stride]
+        let p=v[i]
+        if d*p<0.0 {v[i]=if p<0.0 {-0.5} else {0.5}}
+        else if p>0.0 {v[i]=std.num.min(p,d+1.0)}
+        else {v[i]=std.num.max(p,d-1.0)}
+    }
+}
+
+priv fn voxelize(net:Network,hull:Hull,h:f64) -> Raster fails {SurveyError} {
+    let lo=hull.vertices[0]
+    let hi=lo
+    for ring in hull.rings {
+        for p in ring.samples {lo=lower(lo,p);hi=upper(hi,p)}
+    }
+    let g=new_raster(lo,hi,h)?
+    for patch in hull.patches {
+        for id in patch.bounds {fan(mut g,net.sheets[patch.sheet],hull.rings[id])}
+    }
+    let plane=g.nx*g.ny
+    for i in 0..plane {
+        let w=0.0f64
+        for z in 0..g.nz {
+            let j=i+plane*z
+            w+=g.values[j]
+            g.values[j]=if w>0.0 {-6.0} else {6.0}
+        }
+        // A grazing ray can hit a seam twice. Drop any column with
+        // nonzero exterior winding to avoid making open-ended material.
+        if w!=0.0 {for z in 0..g.nz {g.values[i+plane*z]=6.0}}
+    }
+    distance_pass(mut g.values,1)
+    distance_pass(mut g.values,g.nx)
+    distance_pass(mut g.values,plane)
+    move g
+}

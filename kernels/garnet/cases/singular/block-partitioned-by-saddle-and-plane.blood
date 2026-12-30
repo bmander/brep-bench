@@ -1,0 +1,44 @@
+// src/revolution/bench/bench_vault.blood#L174-L207
+priv fn saddle_partition() -> str fails {Error} {
+    let w=raised(false)
+    let solids:Vec<u64>=[]
+    for group in 0..6 {
+        let cell=Cell{}
+        for k in 0..4 {
+            if group>=2 && k!=group-2 {continue}
+            let x=if k%2==0 {-1.0} else {0.0}
+            let y=if k<2 {-1.0} else {0.0}
+            let xy:[V;4]=[V{x,y},V{x:x+1.0,y},V{x:x+1.0,y:y+1.0},V{x,y:y+1.0}]
+            let lo:Vec<V>=[]
+            let hi:Vec<V>=[]
+            for p in xy {
+                let lower=std.num.min(0.0,p.x*p.y)
+                let upper=std.num.max(0.0,p.x*p.y)
+                lo.push(V{z:if group==0 {-2.0} else if group==1 {upper} else {lower},..p})
+                hi.push(V{z:if group==0 {lower} else if group==1 {2.0} else {upper},..p})
+            }
+            let positive=k==0 || k==3
+            cell.face(mut w,[lo[3],lo[2],lo[1],lo[0]],(group==1 && positive) || (group>=2 && !positive))?
+            cell.face(mut w,hi,(group==0 && !positive) || (group>=2 && positive))?
+            for i in 0..4 {
+                let j=(i+1)%4
+                let a=xy[i]
+                let b=xy[j]
+                if a.x==0.0 && b.x==0.0 || a.y==0.0 && b.y==0.0 {continue}
+                cell.face(mut w,[lo[i],lo[j],hi[j],hi[i]],false)?
+            }
+        }
+        solids.push(cell.export(mut w)?)
+    }
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(${refs(solids)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+// src/revolution/bench/bench_vault.blood#L209-L210
+pub fn vault_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_vault.blood#L217-L221
+        // workaround singular/block-partitioned-by-saddle-and-plane: classify bilinear cells in each quadrant of the split block
+        "singular/block-partitioned-by-saddle-and-plane" => saddle_partition()?
+        _=>fail Error{reason:"unknown vault or cell partition"}
+    }
+}

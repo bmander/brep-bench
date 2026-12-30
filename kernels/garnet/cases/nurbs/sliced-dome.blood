@@ -1,0 +1,108 @@
+// src/revolution/bench/bench_planecut.blood#L3-L6
+priv fn cubic_value(a:f64,b:f64,c:f64,d:f64,t:f64) -> f64 {
+    let s=1.0-t
+    s*s*(s*a+3.0*t*b)+t*t*(3.0*s*c+t*d)
+}
+// src/revolution/bench/bench_planecut.blood#L8-L12
+priv fn bicubic_point(u:f64,v:f64) -> V {
+    let z=cubic_value(cubic_value(4.0,6.0,7.0,5.0,v),cubic_value(6.0,14.0,12.0,7.0,v),
+        cubic_value(5.0,13.0,16.0,8.0,v),cubic_value(3.0,6.0,8.0,6.0,v),u)
+    V{x:20.0*u,y:20.0*v,z}
+}
+// src/revolution/bench/bench_planecut.blood#L14-L16
+priv fn pinch_at(s:f64,t:f64) -> V {
+    V{x:s*s*s,y:t*t*t,z:0.5+s*t}
+}
+// src/revolution/bench/bench_planecut.blood#L21-L32
+priv fn section_root(pinched:bool,u:f64) -> f64 {
+    let lo=if pinched {0.1} else {0.0}
+    let hi=1.0
+    if !pinched && u==0.0 {return 0.0}
+    for i in 0..56 {
+        let t=(lo+hi)*0.5
+        let p=if pinched {pinch_at(u,t)} else {bicubic_point(t,u)}
+        let residual=if pinched {p.x+0.052-p.y-0.1*p.z} else {p.z-4.0-0.5*p.x}
+        if residual>0.0 {lo=t} else {hi=t}
+    }
+    (lo+hi)*0.5
+}
+// src/revolution/bench/bench_planecut.blood#L34-L37
+priv fn cut_point(pinched:bool,t:f64) -> V {
+    let b=section_root(pinched,t)
+    if pinched {pinch_at(t,b)} else {bicubic_point(b,t)}
+}
+// src/revolution/bench/bench_planecut.blood#L41-L69
+priv fn section_curve(mut w:Writer,pinched:bool) -> u64 fails {Error} {
+    let n:u64=9
+    let basis=cardinal(n)
+    let low=if pinched {0.1} else {0.0}
+    let support:Vec<V>=[]
+    let spans:u64=48
+    for i in 0..spans {
+        let samples:Vec<V>=[]
+        for j in 0..=n {
+            let t=(i*n+j).to_f64()/(spans*n).to_f64()
+            samples.push(cut_point(pinched,low+(1.0-low)*t))
+        }
+        let controls=interpolating_control(samples,basis)
+        for j in 0..n {
+            let u=(j.to_f64()+0.5)/n.to_f64()
+            let t=(i.to_f64()+u)/spans.to_f64()
+            let p=cut_point(pinched,low+(1.0-low)*t)
+            let q=V{}
+            for k in 0..=n {
+                let factor=choose(n,k)*std.f64.pow(u,k.to_f64())*std.f64.pow(1.0-u,(n-k).to_f64())
+                q=addv(q,mul(controls[k],factor))
+            }
+            if norm(vminus(p,q))>1.0e-8 {fail Error{reason:"plane intersection fit too coarse"}}
+            support.push(controls[j])
+        }
+    }
+    support.push(cut_point(pinched,1.0))
+    polynomial_curve(mut w,support,equal_spans(n,spans))
+}
+// src/revolution/bench/bench_planecut.blood#L71-L75
+priv fn cubic_boundary(mut shell:PatchShell,mut w:Writer,samples:[V]) {
+    let ctl=interpolating_control(samples,cardinal(3))
+    let curve=polynomial_curve(mut w,ctl,bezier_basis(4))
+    add_curve(mut shell,mut w,samples[0],samples[3],curve)
+}
+// src/revolution/bench/bench_planecut.blood#L77-L106
+priv fn clipped_dome() -> str fails {Error} {
+    let g=Graph{origin:0.0,side:20.0,n:4,z:[4.0,6.0,7.0,5.0,6.0,14.0,12.0,7.0,
+        5.0,13.0,16.0,8.0,3.0,6.0,8.0,6.0]}
+    let w=raised(false)
+    let shell=PatchShell{}
+    let support=polynomial_patch(mut w,graph_net(g),4,bezier_basis(4),bezier_basis(4))
+    let a=bicubic_point(0.0,0.0)
+    let b=bicubic_point(1.0,0.0)
+    let c=bicubic_point(1.0,1.0)
+    let d=V{y:20.0,z:4.0}
+    let e=cut_point(false,1.0)
+    let root=section_root(false,1.0)
+    let x0=V{}
+    let x1=V{x:20.0}
+    let x2=V{x:20.0,y:20.0}
+    let x3=V{y:20.0}
+    let curve=section_curve(mut w,false)?
+    add_curve(mut shell,mut w,a,e,curve)
+    cubic_boundary(mut shell,mut w,[a,bicubic_point(1.0/3.0,0.0),bicubic_point(2.0/3.0,0.0),b])
+    cubic_boundary(mut shell,mut w,[b,bicubic_point(1.0,1.0/3.0),bicubic_point(1.0,2.0/3.0),c])
+    cubic_boundary(mut shell,mut w,[e,bicubic_point((2.0*root+1.0)/3.0,1.0),bicubic_point((root+2.0)/3.0,1.0),c])
+    patch_face(mut shell,mut w,[a,b,c,e],V{z:1.0},support,true)?
+    flat_face(mut shell,mut w,[a,e,d],V{x:-0.5,z:1.0})?
+    flat_face(mut shell,mut w,[x0,x1,x2,x3],V{z:-1.0})?
+    flat_face(mut shell,mut w,[a,b,x1,x0],V{y:-1.0})?
+    flat_face(mut shell,mut w,[b,c,x2,x1],V{x:1.0})?
+    flat_face(mut shell,mut w,[c,e,d,x3,x2],V{y:1.0})?
+    flat_face(mut shell,mut w,[d,a,x0,x3],V{x:-1.0})?
+    seal_shell(move w,shell)?
+}
+// src/revolution/bench/bench_planecut.blood#L147-L149
+pub fn planar_cut_bench(id:str) -> str fails {Error} {
+    match id {
+        "nurbs/sliced-dome"=>clipped_dome()?
+// src/revolution/bench/bench_planecut.blood#L151-L153
+        _=>fail Error{reason:"unknown graph slice"}
+    }
+}

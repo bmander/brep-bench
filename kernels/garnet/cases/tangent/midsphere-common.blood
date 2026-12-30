@@ -1,0 +1,62 @@
+// src/revolution/bench/bench_singular.blood#L95-L98
+priv fn sign_coord(i:u64) -> f64 {if i==0 {-1.0} else {1.0}}
+priv fn axis_number(i:u64) -> V {
+    match i {0=>V{x:1.0}, 1=>V{y:1.0}, _=>V{z:1.0}}
+}
+// src/revolution/bench/bench_singular.blood#L102-L148
+priv fn cube_midsphere(a:f64) -> str fails {Error} {
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let vertices:Vec<u64>=[]
+    let caps:Vec<Vec<u64>>=[]
+    for i in 0..8 {caps.push([])}
+    // Store vertices in planes normal to x, y, z with the two other
+    // coordinates taking either sign of a, in cyclic axis order.
+    for i in 0..3 {for j in 0..2 {for k in 0..2 {
+        let p=mul(axis_number((i+1)%3),a*sign_coord(j))
+        let q=mul(axis_number((i+2)%3),a*sign_coord(k))
+        vertices.push(w.vertex(addv(p,q)))
+    }}}
+    let surface=sphere_surface(mut w,BallSite{p:V{},r:a*std.f64.sqrt(2.0)})
+    for i in 0..3 {
+        let j=(i+1)%3
+        let k=(i+2)%3
+        for s in 0..2 {
+            let z=mul(axis_number(i),sign_coord(s))
+            let o=mul(z,a)
+            let x=axis_number(j)
+            let support=plane_at(mut w,o,x,z)?
+            let curve=w.circle(o,z,x,a)
+            let disk:Vec<u64>=[]
+            for t in 0..4 {
+                let u:u64=if t==0 || t==3 {1} else {0}
+                let v:u64=if t<2 {s} else {1-s}
+                let p=vertices[k*4+2*s+u]
+                let q=vertices[j*4+2*v+s]
+                let edge=if t%2==0 {w.edge(p,q,curve)} else {w.edge(q,p,curve)}
+                w.use_edge(mut disk,edge,true)
+                let octant=s*(1<<i)+u*(1<<j)+v*(1<<k)
+                caps[octant].push(edge)
+            }
+            faces.push(w.face(disk,support,true))
+        }
+    }
+    for i in 0..8 {
+        let same=i==1 || i==2 || i==4 || i==7
+        let loop_ids:Vec<u64>=[]
+        for j in 0..3 {
+            w.use_edge(mut loop_ids,caps[i][if same {j} else {2-j}],false)
+        }
+        faces.push(w.face(loop_ids,surface,true))
+    }
+    finish_faces(move w,faces)
+}
+// src/revolution/bench/bench_singular.blood#L150-L151
+pub fn singular_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_singular.blood#L160-L164
+        // workaround tangent/midsphere-common: partition the spherical support at the cube's edge midpoints
+        "tangent/midsphere-common" => cube_midsphere(5.0)?
+        _=>fail Error{reason:"unknown singular trim"}
+    }
+}

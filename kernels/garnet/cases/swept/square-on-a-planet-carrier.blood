@@ -1,0 +1,17 @@
+// src/revolution/bench/bench_polar.blood#L106-L108
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+        "swept/square-on-a-planet-carrier" => planet_square(5.0,1.0,2.0)?,
+// src/revolution/bench/bench_polar.blood#L144-L146
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}
+// src/revolution/bench/bench_slide.blood#L3-L4
+pub fn slide_case(id:str,params:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_slide.blood#L12-L12
+        "swept/square-on-a-planet-carrier" => ge_model(false)?
+// src/revolution/bench/bench_slide.blood#L48-L50
+        _ => fail Error{reason:"unsupported slide"}
+    }
+}

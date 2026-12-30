@@ -1,0 +1,14 @@
+// src/revolution/bench/bench_elbow.blood#L176-L184
+pub fn elbow_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+        // workaround sweep/mitered-elbow: extrude the two-dimensional strip with its bisector miter
+        "sweep/mitered-elbow" => {
+            let a=5.0*std.f64.sqrt(3.0)
+            let frame=AxisMap{o:V{z:-5.0},x:V{x:1.0},y:V{y:1.0},z:V{z:1.0}}
+            polygon_step(frame,[node(0.0,-5.0),node(40.0+a,-5.0),node(20.0+0.5*a,4.0*a+2.5),
+                node(20.0-0.5*a,4.0*a-2.5),node(40.0-a,5.0),node(0.0,5.0)],10.0)?
+        }
+// src/revolution/bench/bench_elbow.blood#L192-L194
+        _=>fail Error{reason:"unknown elbow"}
+    }
+}

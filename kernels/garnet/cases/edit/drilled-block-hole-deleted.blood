@@ -1,0 +1,31 @@
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L96-L117
+        "boolean/block-drilled-through-aslant" | "edit/drilled-block-hole-deleted" | "edit/drilled-block-holes-deleted" | "edit/hole-deleted" => {
+            let one=id=="boolean/block-drilled-through-aslant"
+            let many=id=="edit/drilled-block-holes-deleted"
+            let s=if !params.is_empty() {std.json.decode<EdBore>(params) ?? fail .Invalid}
+                  else if one {EdBore{length:10.0,x:5.0}} else {EdBore{}}
+            if s.count<1.0 || s.count>1000.0 || s.count!=std.f64.floor(s.count) || s.deleted>s.count || s.deleted<1.0 || s.deleted!=std.f64.floor(s.deleted) {fail .Invalid}
+            let a=s.tilt*std.f64.PI/180.0
+            let b=s.turn*std.f64.PI/180.0
+            let stock=garnet.revolution.Plate{length:s.length,width:s.width,height:s.height}
+            let tools:Vec<garnet.revolution.ThroughDrill>=[]
+            let remove:Vec<u64>=[]
+            for j in 0..s.count.to_u64() {
+                let x=if many {s.length*0.5+(j.to_f64()-0.5*(s.count-1.0))*s.pitch} else {s.x}
+                let y=if many {s.width*0.5} else {s.y}
+                tools.push(.{center:.{x,y,z:s.height*0.5},radius:s.radius,
+                    axis:.{x:std.f64.sin(a)*std.f64.cos(b),y:std.f64.sin(a)*std.f64.sin(b),z:std.f64.cos(a)}})
+                if !one && j.to_f64()<s.deleted {remove.push(j)}
+            }
+            let start=garnet.revolution.drilled(stock,tools,[]) catch {_=>fail .Unsupported}
+            if one {return start}
+            garnet.revolution.drilled(stock,tools,remove) catch {_=>fail .Failed}
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}

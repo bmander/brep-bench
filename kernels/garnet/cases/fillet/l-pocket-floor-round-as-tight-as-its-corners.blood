@@ -1,0 +1,25 @@
+// src/fullblend/fullblend_chain_bench.blood#L3-L6
+priv fn gd_line(x:f64,y:f64) -> garnet.revolution.Node {.{r:x,z:y}}
+priv fn gd_arc(x:f64,y:f64,u:f64,v:f64,orientation:i64) -> garnet.revolution.Node {
+    .{r:x,z:y,cr:u,cz:v,arc:orientation}
+}
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L84-L93
+        // workaround fillet/l-pocket-floor-round-as-tight-as-its-corners: one reverse bend among the spheres
+        "fillet/l-pocket-floor-round-as-tight-as-its-corners" => {
+            let p=[gd_line(-11.0,-12.0),gd_arc(11.0,-12.0,11.0,-11.0,1),
+                   gd_line(12.0,-11.0),gd_arc(12.0,-1.0,11.0,-1.0,1),
+                   gd_line(11.0,0.0),gd_arc(3.0,0.0,3.0,3.0,-1),
+                   gd_line(0.0,3.0),gd_arc(0.0,11.0,-1.0,11.0,1),
+                   gd_line(-1.0,12.0),gd_arc(-11.0,12.0,-11.0,11.0,1),
+                   gd_line(-12.0,11.0),gd_arc(-12.0,-11.0,-11.0,-11.0,1)]
+            garnet.revolution.drafted_step(20.0,20.0,8.0,p,3.0,8.0,0.0,1.0,true,false,false) ?? fail .Failed
+        }
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

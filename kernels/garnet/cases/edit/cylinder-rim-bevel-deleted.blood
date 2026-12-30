@@ -1,0 +1,97 @@
+// src/extra/extra_bench.blood#L5-L7
+priv fn ed_world() -> Placement {
+    .{origin:rx_zero(),x:de_xy(1.0,0.0),y:de_xy(0.0,1.0),z:XYZ{x:0.0,y:0.0,z:1.0}}
+}
+// src/extra/extra_bench.blood#L9-L11
+priv fn ed_line(a:XYZ,b:XYZ) -> SwEdge {
+    .{line:[[a.x,a.y],[b.x,b.y]]}
+}
+// src/extra/extra_bench.blood#L13-L17
+priv fn ed_arc(a:XYZ,b:XYZ,c:XYZ,direction:f64) -> SwEdge {
+    let u=rx_sub(a,c)
+    let v=rx_sub(b,c)
+    .{arc:.Some(.{center:[c.x,c.y],radius:rx_len(u),start:std.f64.atan2(u.y,u.x),sweep:de_angle(u,v,direction)})}
+}
+// src/extra/extra_bench.blood#L25-L33
+priv fn ed_input(f:Placement,h:f64,move loops:Vec<Vec<SwEdge>>) -> SweptBody fails {RectError} {
+    let p=sw_profile(loops,0.0,0.0)?
+    let t=2.0*std.f64.PI
+    let volume=if h==0.0 {t*p.mx} else {h*p.area}
+    let area=if h==0.0 {t*p.helix} else {2.0*p.area+h*p.perimeter}
+    if !(volume>0.0 && area>0.0) {fail .Invalid}
+    .{frame:f,mode:if h==0.0 {"revolve"} else {"extrude"},height:h,angle:t,rise:0.0,scale:1.0,
+        section:move p,profile:move loops,volume,area}
+}
+// src/extra/extra_bench.blood#L35-L45
+priv fn ed_output(s:WireSolid) -> str fails {RectError} {
+    if s is .Swept(q) {
+        if q.mode=="revolve" {return std.json.decode<str>(de_revolve_step(q)?) ?? fail .Failed}
+        return de_prismatic_step(q)?
+    }
+    if s is .Bores(q) {return de_bore_step(q)?}
+    if s is .Rect(q) {return q.step()?}
+    if s is .Blend(q) {return std.json.decode<str>(blend_query(q,"write_step",[],0.0)?) ?? fail .Failed}
+    if s is .Round(q) {return round_step(q)?}
+    fail .Unsupported
+}
+// src/extra/extra_bench.blood#L47-L57
+priv fn ed_finish(f:Placement,h:f64,move ring:Vec<SwEdge>,remove:[u64],distance:f64) -> str fails {RectError} {
+    let picks:Vec<XYZ>=[]
+    for i in remove {
+        if i>=ring.len() {fail .Invalid}
+        let pt=sw_jet(ring[i],0,0.5)?.p
+        let q=if h==0.0 {XYZ{x:pt.x,y:0.0,z:pt.y}} else {XYZ{z:h*0.5,..pt}}
+        picks.push(rx_world(f,q))
+    }
+    let stock=ed_input(f,h,[move ring])?
+    ed_output(de_profile(stock,picks,distance==0.0,distance,.None)?)?
+}
+// src/extra/extra_bench.blood#L65-L97
+priv fn ed_trim(f:Placement,h:f64,points:[XYZ],sizes:[f64],selected:[u64]) -> str fails {RectError} {
+    let n=points.len()
+    if sizes.len()!=n {fail .Invalid}
+    let start:Vec<XYZ>=[]
+    let finish:Vec<XYZ>=[]
+    let centers:Vec<XYZ>=[]
+    let sign:Vec<f64>=[]
+    for i in 0..n {
+        let p=points[i]
+        let a=rb_unit(rx_sub(p,points[(i+n-1)%n]))?
+        let b=rb_unit(rx_sub(points[(i+1)%n],p))?
+        let d=rx_cross(a,b).z
+        let r=sizes[i]
+        let shift=if r>0.0 {r*std.f64.abs(d)/(1.0+rx_dot(a,b))} else {-r}
+        let u=rx_sub(p,rx_scale(a,shift))
+        let v=rx_add(p,rx_scale(b,shift))
+        start.push(u)
+        finish.push(v)
+        sign.push(d)
+        centers.push(rx_add(u,rx_scale(de_xy(-a.y,a.x),if d>0.0 {r} else {-r})))
+    }
+    let edges:Vec<SwEdge>=[]
+    let remove:Vec<u64>=[]
+    for i in 0..n {
+        if sizes[i]!=0.0 {
+            for index in selected {if index==i {remove.push(edges.len())}}
+            if sizes[i]>0.0 {edges.push(ed_arc(start[i],finish[i],centers[i],sign[i]))}
+            else {edges.push(ed_line(start[i],finish[i]))}
+        }
+        edges.push(ed_line(finish[i],start[(i+1)%n]))
+    }
+    ed_finish(f,h,move edges,remove,0.0)?
+}
+// src/extra/extra_bench.blood#L99-L104
+priv fn ed_recipe(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    let xz=Placement{origin:de_xy(0.0,10.0),x:f.x,y:f.z,z:rx_scale(f.y,-1.0)}
+    let yz=Placement{origin:rx_zero(),x:f.y,y:f.z,z:f.x}
+    let zero=rx_zero()
+    match id {
+// src/extra/extra_bench.blood#L109-L111
+        "edit/cylinder-rim-bevel-deleted" | "edit/cylinder-rim-round-deleted" | "edit/cylinder-both-rims-rounds-deleted" =>
+            ed_trim(f,0.0,[zero,de_xy(6.0,0.0),de_xy(6.0,10.0),de_xy(0.0,10.0)],
+                [0.0,if id.contains("both") {2.0} else {0.0},if id.contains("bevel") {-2.0} else {2.0},0.0],[1,2])?
+// src/extra/extra_bench.blood#L165-L167
+        _=>ed_more(id,params)?
+    }
+}

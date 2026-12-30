@@ -1,0 +1,22 @@
+// src/extra/extra_drills.blood#L10-L12
+priv fn ed_circle(x:f64,y:f64,r:f64,positive:bool) -> Vec<SwEdge> {
+    [SwEdge{arc:.Some(.{center:[x,y],radius:r,start:0.0,sweep:if positive {2.0*std.f64.PI} else {-2.0*std.f64.PI}})}]
+}
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L133-L141
+        "edit/hub-keyway-deleted" => {
+            let a=de_xy(-1.0,-std.f64.sqrt(15.0))
+            let b=de_xy(1.0,a.y)
+            let c=de_xy(1.0,-5.0)
+            let d=de_xy(-1.0,-5.0)
+            let hole:Vec<SwEdge>=[ed_arc(a,b,rx_zero(),-1.0),ed_line(b,c),ed_line(c,d),ed_line(d,a)]
+            let s=ed_input(f,20.0,[ed_circle(0.0,0.0,10.0,true),move hole])?
+            ed_output(de_profile(s,[XYZ{x:1.0,y:-4.5,z:10.0},XYZ{x:-1.0,y:-4.5,z:10.0},XYZ{x:0.0,y:-5.0,z:10.0}],true,0.0,.None)?)?
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}

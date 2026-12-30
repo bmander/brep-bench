@@ -1,0 +1,15 @@
+// src/extra/extra_turned.blood#L3-L12
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+        "edit/ball-flat-deleted" => {
+            let a=de_xy(0.0,-5.0)
+            let b=de_xy(4.0,3.0)
+            let c=de_xy(0.0,3.0)
+            ed_turn([ed_arc(a,b,zero,1.0),ed_line(b,c),ed_line(c,a)],[1])?
+        }
+// src/extra/extra_turned.blood#L106-L108
+        _=>ed_drills(id,params)?
+    }
+}

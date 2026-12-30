@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L287-L289
+        // case offset/cone-grown
+        // workaround offset/cone-grown: revolve normal offsets instead of a general offset
+        "offset/cone-grown" => step(turn([node(0.0,-1.0),arc(3.0,-1.0,3.0,0.0,1),node(3.8,0.6),arc(0.8,4.6,0.0,4.0,1),node(0.0,5.0)]))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

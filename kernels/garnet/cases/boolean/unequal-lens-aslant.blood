@@ -1,0 +1,11 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L119-L120
+        // case boolean/unequal-lens-aslant
+        "boolean/unequal-lens-aslant" => step(balls(V {},5.511,V {x:4.231,y:3.467,z:2.653},3.317,.Common)?)?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

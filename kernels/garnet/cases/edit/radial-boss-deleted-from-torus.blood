@@ -1,0 +1,16 @@
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L33-L39
+        "edit/radial-boss-deleted-from-torus" => {
+            let ring=round_make("torus",f,15.0,4.0)?
+            let g=Placement{origin:de_xy(15.0,0.0),x:f.y,y:f.z,z:f.x}
+            let post=patch(.Round(round_make("cylinder",g,2.0,9.0)?))?
+            let joined=de_attachment(ring,post,true)?
+            ed_output(de_suppress(joined,[de_xy(22.0,2.0),de_xy(24.0,0.0)])?)?
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}

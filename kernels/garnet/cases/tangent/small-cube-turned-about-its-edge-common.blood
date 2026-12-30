@@ -1,0 +1,23 @@
+// src/dispatch/dispatch_polyhedra.blood#L7-L9
+priv fn pc_box(lo:XYZ,hi:XYZ) -> PolySolid fails {RectError} {
+    poly_from_rect(bench_brick(lo,hi)?)?
+}
+// src/dispatch/dispatch_polyhedra.blood#L38-L43
+priv fn pc_turn(s:PolySolid,degrees:f64) -> PolySolid fails {RectError} {
+    let a=radians_bench(degrees)
+    let x=bench_xyz(std.f64.cos(a),std.f64.sin(a),0.0)
+    let y=bench_xyz(-x.y,x.x,0.0)
+    s.transformed(.{x,y,z:bench_xyz(0.0,0.0,1.0),origin:rx_zero()})?
+}
+// src/dispatch/dispatch_polyhedra.blood#L67-L68
+priv fn pc_case(id:str) -> PolySolid fails {RectError} {
+    match id {
+// src/dispatch/dispatch_polyhedra.blood#L73-L76
+        "tangent/small-cube-turned-about-its-edge-common" => {
+            let s=pc_box(rx_zero(),bench_xyz(0.001,0.001,0.001))?
+            pp_boolean(s,pc_turn(s,1.2)?,"intersection")?
+        }
+// src/dispatch/dispatch_polyhedra.blood#L135-L137
+        _ => fail .Unsupported
+    }
+}

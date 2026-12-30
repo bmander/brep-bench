@@ -1,0 +1,38 @@
+// src/bench/bench_profiles.blood#L26-L28
+priv fn pg_front(at:f64) -> Placement {
+    .{origin:bench_xyz(0.0,at,0.0),x:lg_axis(0),y:lg_axis(2),z:rx_scale(lg_axis(1),-1.0)}
+}
+// src/bench/bench_profiles.blood#L30-L53
+priv fn pg_tray() -> str fails {RectError} {
+    let s=pg_new(pg_front(16.0))
+    let outside=pg_rectangle(36.0,24.0)
+    let pocket=pg_rectangle(33.0,21.0)
+    pg_wall(mut s,outside,0.0,16.0,true)?
+    pg_wall(mut s,pocket,3.0,16.0,false)?
+    pg_cap(mut s,outside,0.0,false,[])?
+    pg_cover(mut s,outside,pocket,16.0,true)?
+    let holes:Vec<u64>=[]
+    let signs:Vec<f64>=[-1.0,1.0]
+    for i in signs {
+        for j in signs {
+            let post=pg_disk(26.0*i,14.0*j,5.0)
+            let bore=pg_disk(26.0*i,14.0*j,2.0)
+            pg_wall(mut s,post,3.0,11.0,true)?
+            pg_wall(mut s,bore,3.0,11.0,false)?
+            pg_cover(mut s,post,bore,11.0,true)?
+            pg_cap(mut s,bore,3.0,true,[])?
+            holes.push(pg_rim(mut s,post,3.0,false,false)?)
+        }
+    }
+    pg_cap(mut s,pocket,3.0,true,holes)?
+    pg_finish(mut s)?
+}
+// src/bench/bench_profiles.blood#L151-L152
+priv fn pg_parts(id:str) -> str fails {RectError} {
+    match id {
+// src/bench/bench_profiles.blood#L154-L154
+        "parts/pocketed-tray"=>pg_tray()?
+// src/bench/bench_profiles.blood#L180-L182
+        _=>fail .Unsupported
+    }
+}

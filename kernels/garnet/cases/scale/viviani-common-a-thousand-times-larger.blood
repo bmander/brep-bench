@@ -1,0 +1,98 @@
+// src/revolution/bench/bench_viviani.blood#L3-L8
+priv fn register_minor(mut s:PatchShell,mut w:Writer,o:V,a:V,b:V) fails {Error} {
+    let p=vminus(a,o)
+    let q=vminus(b,o)
+    let c=w.circle(o,unit(cross(p,q))?,unit(p)?,norm(p))
+    add_curve(mut s,mut w,a,b,c)
+}
+// src/revolution/bench/bench_viviani.blood#L13-L33
+priv fn viviani_arc(mut s:PatchShell,mut w:Writer,r:f64,sy:f64,sz:f64,t:f64,u:f64,a:V,b:V) {
+    let q=std.f64.cos((u-t)*0.5)
+    let den:[f64;3]=[1.0,q,1.0]
+    let cs:[f64;3]=[std.f64.cos(t),std.f64.cos((u+t)*0.5),std.f64.cos(u)]
+    let sn:[f64;3]=[std.f64.sin(t),std.f64.sin((u+t)*0.5),std.f64.sin(u)]
+    let weight=bernstein_product(den,den)
+    let x=bernstein_product(cs,cs)
+    let y=bernstein_product(cs,sn)
+    let z=bernstein_product(sn,den)
+    let ids:Vec<u64>=[]
+    let wt=""
+    for i in 0..5 {
+        let k=r/weight[i]
+        let p=if i==0 {a} else if i==4 {b} else {V{x:k*x[i],y:sy*k*y[i],z:sz*k*z[i]}}
+        ids.push(w.point(p))
+        if i>0 {wt.push(",")}
+        wt.push(number(weight[i]))
+    }
+    let curve=spline_edge(mut w,ids,wt,bezier_basis(5))
+    add_curve(mut s,mut w,a,b,curve)
+}
+// src/revolution/bench/bench_viviani.blood#L35-L38
+priv fn round_tube_face(mut w:Writer,p:V,z:V,x:V,r:f64) -> u64 {
+    let ax=w.frame(p,z,x)
+    w.record("CYLINDRICAL_SURFACE('',#$ax,${number(r)})")
+}
+// src/revolution/bench/bench_viviani.blood#L43-L96
+pub fn viviani(r:f64,h:f64,mode:str) -> str fails {Error} {
+    if !(r>0.0 && h>r) {fail Error{reason:"cylinder must span the sphere"}}
+    let w=raised(false)
+    let s=PatchShell{}
+    let united=mode=="union"
+    let common=mode=="common"
+    let o=V{}
+    let c=V{x:r*0.5}
+    let g=V{x:r}
+    let x=V{x:-r}
+    let sphere=sphere_surface(mut w,BallSite{p:o,r})
+    let tube=round_tube_face(mut w,c,V{z:1.0},V{x:1.0},r*0.5)
+    let dt=0.7853981633974483
+    for sz in [-1.0f64,1.0] {
+        let p=V{z:r*sz}
+        register_minor(mut s,mut w,o,p,if common {g} else {x})?
+        let cap:Vec<V>=[]
+        let a=V{x:r,z:h*sz}
+        let b=V{z:h*sz}
+        for sy in [-1.0f64,1.0] {
+            let m=V{x:r*0.5,y:sy*r*0.5,z:sz*r*std.f64.sqrt(0.5)}
+            let q=V{x:m.x,y:m.y}
+            let y=V{y:sy*r}
+            viviani_arc(mut s,mut w,r,sy,sz,0.0,dt,g,m)
+            viviani_arc(mut s,mut w,r,sy,sz,dt,2.0*dt,m,p)
+            if common {
+                patch_face(mut s,mut w,[g,m,p],V{x:1.0,z:sz},sphere,true)?
+            } else {
+                if sz<0.0 {
+                    register_minor(mut s,mut w,o,x,y)?
+                    register_minor(mut s,mut w,o,y,g)?
+                }
+                patch_face(mut s,mut w,[g,m,p,x,y],V{x:-1.0,y:sy,z:sz},sphere,true)?
+            }
+            if united {
+                let t=V{x:m.x,y:m.y,z:h*sz}
+                let center=V{x:m.x,z:h*sz}
+                register_minor(mut s,mut w,center,a,t)?
+                register_minor(mut s,mut w,center,t,b)?
+                cap.push(if sy<0.0 {a} else {b})
+                cap.push(t)
+                patch_face(mut s,mut w,[g,m,p,b,t,a],V{y:sy},tube,true)?
+            } else {
+                if sz<0.0 {
+                    register_minor(mut s,mut w,c,g,q)?
+                    register_minor(mut s,mut w,c,q,o)?
+                }
+                patch_face(mut s,mut w,[g,m,p,o,q],V{y:if common {sy} else {-sy}},tube,common)?
+            }
+        }
+        if united {flat_face(mut s,mut w,cap,V{z:sz})?}
+    }
+    seal_shell(move w,s)?
+}
+// src/revolution/bench/bench_viviani.blood#L98-L99
+pub fn exceptional_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_viviani.blood#L111-L111
+        "scale/viviani-common-a-thousand-times-larger" => viviani(10000.0,12000.0,"common")?,
+// src/revolution/bench/bench_viviani.blood#L114-L116
+        _ => fail Error{reason:"unsupported tangent case"}
+    }
+}

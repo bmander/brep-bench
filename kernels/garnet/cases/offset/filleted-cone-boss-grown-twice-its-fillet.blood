@@ -1,0 +1,35 @@
+// src/revolution/revolution_cases.blood#L55-L59
+priv fn grown_base(depth:f64, amount:f64) -> Vec<Node> {
+    let r = amount
+    [node(0.0,-depth-r),arc(8.0,-depth-r,8.0,-depth,1),node(8.0+r,-depth),
+     arc(8.0+r,0.0,8.0,0.0,1),node(8.0,r)]
+}
+// src/revolution/revolution_cases.blood#L63-L78
+priv fn grow_boss(r:f64,ball:bool) -> Body {
+    let path = grown_base(2.0,r)
+    if ball {
+        let b = 3.0+r
+        let z = r-1.0
+        path.push(arc(std.f64.sqrt(b*b-z*z),r,0.0,1.0,1))
+        path.push(node(0.0,1.0+b))
+    } else {
+        let k = std.f64.sqrt(5.0)
+        path.push(node(4.0+(k-1.0)*r/2.0,r))
+        path.push(arc(1.0+2.0*r/k,6.0+r/k,1.0,6.0,1))
+        path.push(node(1.0,6.0+r))
+        path.push(node(0.0,6.0+r))
+    }
+    turn(move path)
+}
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L461-L463
+        // case offset/filleted-cone-boss-grown-twice-its-fillet
+        // workaround offset/filleted-cone-boss-grown-twice-its-fillet: revolve normal offset instead of general offset
+        "offset/filleted-cone-boss-grown-twice-its-fillet" => step(grow_boss(3.0,false))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

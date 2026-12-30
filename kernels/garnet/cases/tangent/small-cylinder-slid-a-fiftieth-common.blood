@@ -1,0 +1,22 @@
+// src/bench/bench_placed.blood#L3-L3
+priv fn bench_xyz(x: f64, y: f64, z: f64) -> XYZ { XYZ { x, y, z } }
+// src/bench/bench_placed.blood#L5-L10
+priv fn bench_frame() -> Placement {
+    Placement {
+        origin: bench_xyz(0.0,0.0,0.0),
+        x: bench_xyz(1.0,0.0,0.0), y: bench_xyz(0.0,1.0,0.0), z: bench_xyz(0.0,0.0,1.0)
+    }
+}
+// src/bench/bench_placed.blood#L93-L95
+priv fn small_bars(id:str) -> str fails {RectError} {
+    let op=match id {
+        "tangent/small-cylinder-slid-a-fiftieth-common" => "intersection"
+// src/bench/bench_placed.blood#L98-L105
+        _=>fail .Unsupported
+    }
+    let ref=bench_frame()
+    let side=Placement{origin:bench_xyz(0.000015,0.0,0.0),..ref}
+    let a=WireSolid.Round(round_make("cylinder",ref,0.00075,0.0015)?)
+    let b=WireSolid.Round(round_make("cylinder",side,0.00075,0.0015)?)
+    pair_step(crossed(a,b,op)?)?
+}

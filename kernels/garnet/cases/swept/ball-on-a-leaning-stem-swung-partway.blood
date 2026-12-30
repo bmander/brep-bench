@@ -1,0 +1,8 @@
+// src/revolution/bench/bench_slide.blood#L3-L5
+pub fn slide_case(id:str,params:str) -> str fails {Error} {
+    match id {
+        "swept/ball-on-a-leaning-stem-swung-partway" => bs_cut()?
+// src/revolution/bench/bench_slide.blood#L48-L50
+        _ => fail Error{reason:"unsupported slide"}
+    }
+}

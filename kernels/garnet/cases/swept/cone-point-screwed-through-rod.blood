@@ -1,0 +1,9 @@
+// src/revolution/bench/bench_thread.blood#L3-L4
+priv fn thread_tool(id:str) -> ThreadTool fails {Error} {
+    match id {
+// src/revolution/bench/bench_thread.blood#L9-L9
+        "swept/cone-point-screwed-through-rod" => ThreadTool{kind:"cone",half:0.0,slope:std.f64.tan(std.f64.PI/6.0)}
+// src/revolution/bench/bench_thread.blood#L19-L21
+        _ => fail Error{reason:"unsupported screw"}
+    }
+}

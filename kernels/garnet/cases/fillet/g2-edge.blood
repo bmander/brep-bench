@@ -1,0 +1,18 @@
+// src/fullblend/fullblend_rail_recipes.blood#L19-L24
+priv fn rail_recipe(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    let square=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,10.0),pr_xy(0.0,10.0)]
+    match id {
+// src/fullblend/fullblend_rail_recipes.blood#L31-L36
+        // workaround fillet/g2-edge: quartic Bezier with triple collinear controls on each support
+        "fillet/g2-edge" => {
+            let controls=[pr_xy(10.0,17.0),pr_xy(10.0,18.5),pr_xy(10.0,20.0),pr_xy(8.5,20.0),pr_xy(7.0,20.0)]
+            let remaining=[pr_xy(0.0,20.0),pr_xy(0.0,0.0),pr_xy(10.0,0.0)]
+            rail_closed(zx,controls,[1.0,1.0,1.0,1.0,1.0],remaining,10.0,0.0,0.0)?
+        }
+// src/fullblend/fullblend_rail_recipes.blood#L76-L78
+        _ => sk_bench(id)?
+    }
+}

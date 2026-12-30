@@ -1,0 +1,41 @@
+// src/fullblend/fullblend_sketch_step.blood#L5-L24
+priv fn sk_transfer(s:CurvePrism) -> str fails {RectError} {
+    let path:Vec<garnet.revolution.Rail>=[]
+    for edge in s.path {
+        if edge.sense==0.0 {
+            rail_rise(mut path,[edge.a,edge.b],[1.0,1.0],s.h,0.0,0.0)
+            continue
+        }
+        let turn=sk_sweep(edge)
+        let n=std.f64.ceil(turn/std.f64.HALF_PI).to_u64()
+        let weight=std.f64.cos(0.5*turn/n.to_f64())
+        for j in 0..n {
+            let a=sk_point(edge,j.to_f64()/n.to_f64())
+            let b=sk_point(edge,(j+1).to_f64()/n.to_f64())
+            let mid=sk_point(edge,(j.to_f64()+0.5)/n.to_f64())
+            let c=rx_add(edge.c,rx_scale(rx_sub(mid,edge.c),1.0/weight))
+            rail_rise(mut path,[a,c,b],[1.0,weight,1.0],s.h,0.0,0.0)
+        }
+    }
+    garnet.revolution.rail_step(blend_frame(s.f),path,s.h,0.0,0.0) ?? fail .Failed
+}
+// src/fullblend/fullblend_sketch_step.blood#L26-L32
+priv fn sk_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let profile=Placement {origin:rx_scale(f.y,10.0),x:f.x,y:f.z,z:rx_scale(f.y,-1.0)}
+    let cuts:Vec<SkEdge>=[]
+    let marks:Vec<XYZ>=[]
+    let values:Vec<f64>=[]
+    match id {
+// src/fullblend/fullblend_sketch_step.blood#L56-L66
+        // workaround fillet/nurbs-cylinder-rim: degree-elevated linear generator joined to a circular span
+        "fillet/nurbs-cylinder-rim" => {
+            let sec:Vec<garnet.revolution.Oval>=[.{a:5.0,b:5.0,z:0.0},.{a:5.0,b:5.0,z:4.5},
+                .{a:5.0,b:5.0,z:9.0},.{a:5.0,b:5.0,z:10.0,weight:std.f64.sqrt(0.5)},.{a:4.0,b:4.0,z:10.0}]
+            return garnet.revolution.oval_loft(sec) ?? fail .Failed
+        }
+        _ => fail .Unsupported
+    }
+    let .Extended(.Sketch(body))=sk_cut(profile,10.0,cuts,marks,values,id.starts_with("fillet/"))? else {fail .Failed}
+    sk_transfer(body)?
+}

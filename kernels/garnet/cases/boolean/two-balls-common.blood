@@ -1,0 +1,16 @@
+// src/revolution/revolution_cases.blood#L15-L18
+priv fn two_balls(params:str) -> Body fails { Error } {
+    let a = std.json.decode<LensSettings>(params) catch { _ => fail Error {reason:"invalid lens inputs"} }
+    balls(V {},a.radius,V {x:a.x,y:a.y,z:a.z},a.other,.Common)?
+}
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L121-L122
+        // case boolean/two-balls-common
+        "boolean/two-balls-common" => step(two_balls(params)?)?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

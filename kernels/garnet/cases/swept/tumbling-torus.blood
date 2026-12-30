@@ -1,0 +1,165 @@
+// src/bench/bench.blood#L36-L38
+    if id.starts_with("swept/tumbling-torus") {
+        if (try rm_case(id)) is .Ok(mesh) {return iso_publish(mesh,args[2])?}
+    }
+// src/revolution/tumble/tumble.blood#L12-L53
+priv fn tm_trace(q:TmMotion,seed:V,sign:f64,width:f64,base:f64,
+    n:u64,m:u64,across:u64) -> TmFold fails {Error} {
+    let cusp=tm_newton(q,seed,0.0,false)?
+    let x=cusp
+    let gap=0.0
+    while x.x+gap<q.stop {
+        gap+=0.004
+        if gap>0.5 {fail Error{reason:"unclosed trimming curve"}}
+        x=tm_newton(q,x,gap,false)?
+    }
+    let joint=tm_newton(q,x,gap,true)?
+    let full=q.stop-joint.x
+    let early:Vec<V>=[]
+    let late:Vec<V>=[]
+    let end:Vec<V>=[]
+    let trim:Vec<V>=[]
+    let prev=cusp
+    for i in 0..=n*10 {
+        let d=full*i.to_f64()/(10*n).to_f64()
+        let v=if i==n*10 {joint} else {tm_newton(q,prev,d,false)?}
+        prev=v
+        let p=tm_position(q,v.y,v.x,std.f64.PI)
+        let other=tm_parameters(q,p,v.x+d)
+        if std.f64.abs(other.z-std.f64.PI)>1.0e-7 {fail Error{reason:"contact on different branch"}}
+        early.push(V{x:v.y,y:v.x})
+        late.push(V{x:other.x,y:v.x+d})
+    }
+    let u=joint.y
+    for i in 0..=m*10 {
+        let s=i.to_f64()/(10*m).to_f64()
+        let d=full*(1.0-s*(0.05+0.95*s))
+        u=tm_caproot(q,d,u)?
+        let p=tm_position(q,u,q.stop-d,std.f64.PI)
+        let b=tm_parameters(q,p,q.stop)
+        if b.z>std.f64.PI+1.0e-8 {fail Error{reason:"backfacing cap root"}}
+        end.push(V{x:u,y:q.stop-d})
+        trim.push(b)
+    }
+    let center=cusp.y
+    TmFold{sign,center,lo:center-width,hi:center+width,base,main:n,cap:m,across,
+        early:move early,late:move late,end:move end,trim:move trim}
+}
+// src/revolution/tumble/tumble.blood#L55-L55
+priv fn tm_index(v:f64,n:u64) -> u64 {(v*(n*10).to_f64()+0.5).to_u64()}
+// src/revolution/tumble/tumble.blood#L57-L59
+priv fn tm_blend(q:TmMotion,a:V,b:V,u:f64,eta:f64) -> V {
+    tm_position(q,sp_blend(a.x,b.x,u),sp_blend(a.y,b.y,u),eta)
+}
+// src/revolution/tumble/tumble.blood#L64-L90
+priv fn tm_inner(mut s:PatchShell,mut w:Writer,q:TmMotion,f:TmFold) fails {Error} {
+    let pi=std.f64.PI
+    let stop=q.stop
+    let l=if f.sign>0.0 {f.lo} else {f.hi}
+    let r=if f.sign>0.0 {f.hi} else {f.lo}
+    let corner=V{x:r,y:f.base}
+    for j in 0..2 {
+        let fixed=if j==0 {l} else {r}
+        let out=(j==0)==(f.sign<0.0)
+        sp_patch(mut s,mut w,f.across,5,out) { u,v =>
+            let a=V{x:fixed,y:sp_blend(-stop,f.base,v)}
+            let b=V{x:f.center,y:sp_blend(-stop,f.early[0].y,v)}
+            tm_blend(q,a,b,u,pi)
+        }?
+    }
+    sp_patch(mut s,mut w,f.across,f.main,f.sign<0.0) { u,v =>
+        let a=V{x:l,y:sp_blend(f.base,stop,v)}
+        tm_blend(q,a,f.late[tm_index(v,f.main)],u,pi)
+    }?
+    sp_patch(mut s,mut w,f.across,f.main,f.sign>0.0) { u,v =>
+        tm_blend(q,corner,f.early[tm_index(v,f.main)],u,pi)
+    }?
+    sp_patch(mut s,mut w,f.across,f.cap,f.sign>0.0) { u,v =>
+        let a=V{x:r,y:sp_blend(f.base,stop,v)}
+        tm_blend(q,a,f.end[tm_index(v,f.cap)],u,pi)
+    }?
+}
+// src/revolution/tumble/tumble.blood#L92-L123
+priv fn tm_outer(mut s:PatchShell,mut w:Writer,q:TmMotion,f:TmFold) fails {Error} {
+    let pi=std.f64.PI
+    let stop=q.stop
+    let l=if f.sign>0.0 {f.lo} else {f.hi}
+    let r=if f.sign>0.0 {f.hi} else {f.lo}
+    let a=f.trim[0].x
+    let b=f.trim[f.trim.len()-1].x
+    for j in 0..2 {
+        let x=if j==0 {l} else {r}
+        let y=if j==0 {a} else {b}
+        let forward=(j==0)==(f.sign>0.0)
+        sp_patch(mut s,mut w,f.across,7,forward) { u,v =>
+            let p=sp_blend(x,f.center,u)
+            let h=sp_blend(x,y,u)
+            tm_position(q,sp_blend(p,h,v),sp_blend(-stop,stop,v),0.0)
+        }?
+        sp_patch(mut s,mut w,f.across,3,forward) { u,v =>
+            tm_position(q,sp_blend(x,f.center,u),-stop,pi*(v-1.0))
+        }?
+        sp_patch(mut s,mut w,f.across,3,forward) { u,v =>
+            tm_position(q,sp_blend(x,y,u),stop,v*pi)
+        }?
+    }
+    sp_patch(mut s,mut w,f.cap,7,f.sign>0.0) { u,v =>
+        let p=f.trim[tm_index(u,f.cap)]
+        tm_position(q,sp_blend(f.center,p.x,v),sp_blend(-stop,stop,v),0.0)
+    }?
+    sp_patch(mut s,mut w,f.cap,3,f.sign>0.0) { u,v =>
+        let p=f.trim[tm_index(u,f.cap)]
+        tm_position(q,p.x,stop,v*p.z)
+    }?
+}
+// src/revolution/tumble/tumble.blood#L125-L143
+priv fn tm_regular(mut s:PatchShell,mut w:Writer,q:TmMotion,lo:f64,hi:f64,a:f64,b:f64,n:u64) fails {Error} {
+    let pi=std.f64.PI
+    let stop=q.stop
+    sp_patch(mut s,mut w,n,7,true) { u,v =>
+        tm_position(q,sp_blend(lo,hi,u),sp_blend(-stop,stop,v),0.0)
+    }?
+    for i in 0..2 {
+        sp_patch(mut s,mut w,n,5,false) { u,v =>
+            let h=sp_blend(a,b,u)
+            let t=if i==0 {sp_blend(-stop,h,v)} else {sp_blend(h,stop,v)}
+            tm_position(q,sp_blend(lo,hi,u),t,pi)
+        }?
+        sp_patch(mut s,mut w,n,3,true) { u,v =>
+            let t=if i==0 {-stop} else {stop}
+            let eta=if i==0 {pi*(v-1.0)} else {pi*v}
+            tm_position(q,sp_blend(lo,hi,u),t,eta)
+        }?
+    }
+}
+// src/revolution/tumble/tumble.blood#L145-L174
+pub fn tumble_case(id:str) -> str fails {Error} {
+    if id=="swept/tumbling-cube" {return tc_cube()?}
+    if id=="swept/tumbling-torus-crossed-forward" {return tx_crossed()?}
+    if id=="swept/tumbling-torus-near-orthogonal" {return nr_torus(false)?}
+    if id=="swept/tumbling-torus-near-orthogonal-thick" {return nr_torus(true)?}
+    if id=="swept/tumbling-torus" {return tw_wide()?}
+    let thin=id=="swept/tumbling-torus-thin"
+    if !thin && id!="swept/tumbling-torus-half-turn" {fail Error{reason:"unavailable tumble"}}
+    let w=raised(false)
+    let s=PatchShell{}
+    let pi=std.f64.PI
+    if !thin {
+        let q=tm_motion(0.375,20.0,30.0,0.7071,0.16,90.0)
+        let f=tm_trace(q,V{x:1.48,y:0.07},1.0,0.45,1.05,3,5,3)?
+        tm_inner(mut s,mut w,q,f)?
+        tm_outer(mut s,mut w,q,f)?
+        tm_regular(mut s,mut w,q,f.hi,f.lo+2.0*pi,f.base,f.base,16)?
+    } else {
+        let q=tm_motion(0.25,0.0,45.0,std.f64.sqrt(0.5),0.015,75.0)
+        let f=tm_trace(q,V{x:0.84,y:-0.12},1.0,0.70,0.30,6,7,7)?
+        let g=tm_trace(q,V{x:1.14,y:2.84},-1.0,0.4,0.7,4,5,4)?
+        tm_inner(mut s,mut w,q,f)?
+        tm_inner(mut s,mut w,q,g)?
+        tm_outer(mut s,mut w,q,f)?
+        tm_outer(mut s,mut w,q,g)?
+        tm_regular(mut s,mut w,q,f.hi,g.lo,f.base,g.base,6)?
+        tm_regular(mut s,mut w,q,g.hi,f.lo+2.0*pi,g.base,f.base,8)?
+    }
+    seal_shell(move w,s)?
+}

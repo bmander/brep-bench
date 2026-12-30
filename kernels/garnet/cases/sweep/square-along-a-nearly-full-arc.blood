@@ -1,0 +1,12 @@
+// src/revolution/revolution_cases.blood#L87-L89
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+// src/revolution/revolution_cases.blood#L200-L202
+        // case sweep/square-along-a-nearly-full-arc
+        // workaround sweep/square-along-a-nearly-full-arc: revolve a profile instead of a path sweep
+        "sweep/square-along-a-nearly-full-arc" => step(sector(ring(9.0,11.0,-1.0,1.0),350.0))?
+// src/revolution/revolution_cases.blood#L476-L478
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}

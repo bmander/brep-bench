@@ -1,0 +1,51 @@
+// src/fullblend/fullblend_sketch_step.blood#L5-L24
+priv fn sk_transfer(s:CurvePrism) -> str fails {RectError} {
+    let path:Vec<garnet.revolution.Rail>=[]
+    for edge in s.path {
+        if edge.sense==0.0 {
+            rail_rise(mut path,[edge.a,edge.b],[1.0,1.0],s.h,0.0,0.0)
+            continue
+        }
+        let turn=sk_sweep(edge)
+        let n=std.f64.ceil(turn/std.f64.HALF_PI).to_u64()
+        let weight=std.f64.cos(0.5*turn/n.to_f64())
+        for j in 0..n {
+            let a=sk_point(edge,j.to_f64()/n.to_f64())
+            let b=sk_point(edge,(j+1).to_f64()/n.to_f64())
+            let mid=sk_point(edge,(j.to_f64()+0.5)/n.to_f64())
+            let c=rx_add(edge.c,rx_scale(rx_sub(mid,edge.c),1.0/weight))
+            rail_rise(mut path,[a,c,b],[1.0,weight,1.0],s.h,0.0,0.0)
+        }
+    }
+    garnet.revolution.rail_step(blend_frame(s.f),path,s.h,0.0,0.0) ?? fail .Failed
+}
+// src/fullblend/fullblend_sketch_step.blood#L26-L48
+priv fn sk_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let profile=Placement {origin:rx_scale(f.y,10.0),x:f.x,y:f.z,z:rx_scale(f.y,-1.0)}
+    let cuts:Vec<SkEdge>=[]
+    let marks:Vec<XYZ>=[]
+    let values:Vec<f64>=[]
+    match id {
+        // workaround fillet/half-round-groove-knife-edges: tangent offset against a concave half circle
+        // workaround chamfer/half-round-groove-knife-edges: chordal setback against the same support
+        "fillet/half-round-groove-knife-edges" | "chamfer/half-round-groove-knife-edges" => {
+            let a=pr_xy(0.0,0.0)
+            let b=pr_xy(10.0,0.0)
+            let c=pr_xy(10.0,30.0)
+            let d=pr_xy(0.0,30.0)
+            cuts.push(sk_line(a,b))
+            cuts.push(sk_line(b,c))
+            cuts.push(.{a:c,b:d,c:pr_xy(5.0,30.0),sense:-1.0})
+            cuts.push(sk_line(d,a))
+            marks.push(.{x:0.0,y:5.0,z:30.0})
+            marks.push(.{x:10.0,y:5.0,z:30.0})
+            values.push(3.0)
+            values.push(3.0)
+        }
+// src/fullblend/fullblend_sketch_step.blood#L62-L66
+        _ => fail .Unsupported
+    }
+    let .Extended(.Sketch(body))=sk_cut(profile,10.0,cuts,marks,values,id.starts_with("fillet/"))? else {fail .Failed}
+    sk_transfer(body)?
+}

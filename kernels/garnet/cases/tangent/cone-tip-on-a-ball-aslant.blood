@@ -1,0 +1,16 @@
+// src/revolution/bench/bench_spherical.blood#L50-L52
+pub fn sphere_bench(id:str) -> str fails {Error} {
+    let z=V{z:1.0}
+    let body = match id {
+// src/revolution/bench/bench_spherical.blood#L79-L84
+        // workaround tangent/cone-tip-on-a-ball-aslant: tangent at the apex, so keep both disjoint interiors
+        "tangent/cone-tip-on-a-ball-aslant" => {
+            let cone=Body{axis:V{x:1.0,y:-0.3,z:6.0},..frustum(0.0,5.0,8.0)}
+            let ball=Body{origin:V{z:-2.0},..sphere(2.0)}
+            return compound([move cone,move ball])?
+        }
+// src/revolution/bench/bench_spherical.blood#L98-L101
+        _ => fail Error{reason:"unknown sphere case"}
+    }
+    step(body)?
+}

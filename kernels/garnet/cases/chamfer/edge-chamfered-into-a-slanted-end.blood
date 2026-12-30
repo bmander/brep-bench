@@ -1,0 +1,51 @@
+// src/bench/bench_convex.blood#L15-L16
+priv fn radians_bench(a: f64) -> f64 { a*0.017453292519943295 }
+priv fn slope_bench(a: f64) -> f64 { std.f64.sin(radians_bench(a))/std.f64.cos(radians_bench(a)) }
+// src/bench/bench_convex.blood#L48-L51
+priv fn solid_block(x:f64,y:f64,z:f64) -> ConvexBody fails { RectError } {
+    let box = rect_box(bench_frame(),bench_xyz(x,y,z))?
+    convex_hull(box.points())?
+}
+// src/bench/bench_convex.blood#L53-L57
+priv fn axis_vector(i:u64, d:f64) -> XYZ {
+    if i == 0 { return bench_xyz(d,0.0,0.0) }
+    if i == 1 { return bench_xyz(0.0,d,0.0) }
+    bench_xyz(0.0,0.0,d)
+}
+// src/bench/bench_convex.blood#L97-L99
+priv fn hull_case(id:str, params:str) -> ConvexBody fails { RectError } {
+    let points:Vec<XYZ> = []
+    match id {
+// src/bench/bench_convex.blood#L160-L163
+        "chamfer/edge-chamfered-into-a-slanted-end" => {
+            let part = solid_block(40.0,20.0,12.0)?.clip(bench_xyz(1.0,slope_bench(20.0),slope_bench(15.0)),40.0)?
+            part.chamfer(axis_vector(1,-1.0),axis_vector(2,1.0),3.0)?
+        }
+// src/bench/bench_convex.blood#L168-L170
+        _ => fail .Unsupported
+    }
+}
+// src/fullblend/fullblend_rail_recipes.blood#L19-L24
+priv fn rail_recipe(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    let square=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,10.0),pr_xy(0.0,10.0)]
+    match id {
+// src/fullblend/fullblend_rail_recipes.blood#L44-L55
+        // workaround fillet/edge-rounded-into-a-slanted-end: affine height preserves the rational arc
+        // workaround chamfer/edge-chamfered-into-a-slanted-end: planar bevel trimmed by the same slope
+        "fillet/edge-rounded-into-a-slanted-end" | "chamfer/edge-chamfered-into-a-slanted-end" => {
+            let a=pr_xy(3.0,12.0)
+            let b=pr_xy(0.0,9.0)
+            let remaining=[pr_xy(0.0,0.0),pr_xy(20.0,0.0),pr_xy(20.0,12.0)]
+            let sx= -slope_bench(20.0)
+            let sy= -slope_bench(15.0)
+            if id.starts_with("fillet/") {
+                rail_closed(yz,[a,pr_xy(0.0,12.0),b],[1.0,std.f64.sqrt(0.5),1.0],remaining,40.0,sx,sy)?
+            } else {rail_closed(yz,[a,b],[1.0,1.0],remaining,40.0,sx,sy)?}
+        }
+// src/fullblend/fullblend_rail_recipes.blood#L76-L78
+        _ => sk_bench(id)?
+    }
+}

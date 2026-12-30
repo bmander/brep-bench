@@ -1,0 +1,20 @@
+// src/bench/blend_bench.blood#L16-L30
+priv fn blend_recipe(id:str,_params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    match id {
+        // workaround fillet/octahedron-all-edges: the vertex fans have valence four
+        "fillet/octahedron-all-edges" => {
+            let vertices:Vec<XYZ>=[]
+            for k in 0..3 {
+                vertices.push(rx_scale(vc_axis(k),10.0))
+                vertices.push(rx_scale(vc_axis(k),-10.0))
+            }
+            let solid=pc_from_hull(convex_hull(vertices)?)
+            ball_roll_step(convex_inset(solid,2.0)?,2.0)?
+        }
+// src/bench/blend_bench.blood#L101-L103
+        _ => rail_recipe(id) ?? (gd_bench(id)?)
+    }
+}

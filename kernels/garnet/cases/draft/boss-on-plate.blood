@@ -1,0 +1,20 @@
+// src/dispatch/dispatch_manifold.blood#L3-L6
+priv fn ch_placed_wall(f:Placement,s:garnet.revolution.StraightWall,t:Option<garnet.revolution.StraightWall>)
+    -> str fails {RectError} {
+    garnet.revolution.wall_solid(rs_vec(f.origin),rs_vec(f.z),rs_vec(f.x),s,t) ?? fail .Failed
+}
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L192-L197
+        // workaround draft/boss-on-plate: loft a tapered circular boss from the top face
+        "draft/boss-on-plate" => {
+            let base=ch_straight(ch_rectangle(-20.0,-20.0,20.0,20.0),0.0,5.0)
+            let boss=garnet.revolution.StraightWall {low:ch_circle(0.0,0.0,8.0),high:ch_circle(0.0,0.0,8.0-12.0*slope_bench(4.0)),z0:5.0,z1:17.0}
+            ch_placed_wall(f,base,.Some(move boss))?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

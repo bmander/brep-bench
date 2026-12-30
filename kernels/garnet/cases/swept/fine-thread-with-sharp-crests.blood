@@ -1,0 +1,10 @@
+// src/revolution/bench/bench_thread.blood#L3-L4
+priv fn thread_tool(id:str) -> ThreadTool fails {Error} {
+    match id {
+// src/revolution/bench/bench_thread.blood#L7-L8
+        "swept/fine-thread-with-sharp-crests" => ThreadTool{kind:"square",root:4.5,
+            half:0.45,lead:1.0}
+// src/revolution/bench/bench_thread.blood#L19-L21
+        _ => fail Error{reason:"unsupported screw"}
+    }
+}

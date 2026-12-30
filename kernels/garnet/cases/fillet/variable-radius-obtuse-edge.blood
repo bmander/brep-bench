@@ -1,0 +1,21 @@
+// src/fullblend/fullblend_rail_recipes.blood#L19-L24
+priv fn rail_recipe(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    let square=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,10.0),pr_xy(0.0,10.0)]
+    match id {
+// src/fullblend/fullblend_rail_recipes.blood#L60-L68
+        // workaround fillet/variable-radius-obtuse-edge: use the hexagon tangent distance
+        "fillet/variable-radius-obtuse-edge" => {
+            let p:Vec<XYZ>=[]
+            for k in 0..6 {
+                let angle=std.f64.PI*k.to_f64()/3.0
+                p.push(pr_xy(6.0*std.f64.cos(angle),6.0*std.f64.sin(angle)))
+            }
+            rail_variable(f,p,0,10.0,1.0,4.0)?
+        }
+// src/fullblend/fullblend_rail_recipes.blood#L76-L78
+        _ => sk_bench(id)?
+    }
+}

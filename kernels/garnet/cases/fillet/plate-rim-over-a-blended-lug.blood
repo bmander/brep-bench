@@ -1,0 +1,27 @@
+// src/fullblend/fullblend_chain_bench.blood#L3-L6
+priv fn gd_line(x:f64,y:f64) -> garnet.revolution.Node {.{r:x,z:y}}
+priv fn gd_arc(x:f64,y:f64,u:f64,v:f64,orientation:i64) -> garnet.revolution.Node {
+    .{r:x,z:y,cr:u,cz:v,arc:orientation}
+}
+// src/fullblend/fullblend_chain_bench.blood#L9-L12
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+// src/fullblend/fullblend_chain_bench.blood#L153-L164
+        // workaround fillet/plate-rim-over-a-blended-lug: use the external tangent points in a 8/15/17 triangle
+        "fillet/plate-rim-over-a-blended-lug" => {
+            let x=135.0/17.0
+            let y=25.0+72.0/17.0
+            let p=[gd_line(-30.0,-25.0),gd_arc(30.0,-25.0,30.0,-15.0,1),
+                   gd_line(40.0,-15.0),gd_arc(40.0,15.0,30.0,15.0,1),
+                   gd_line(30.0,25.0),gd_arc(15.0,25.0,15.0,33.0,-1),
+                   gd_arc(x,y,0.0,25.0,1),gd_arc(-x,y,-15.0,33.0,-1),
+                   gd_line(-15.0,25.0),gd_arc(-30.0,25.0,-30.0,15.0,1),
+                   gd_line(-40.0,15.0),gd_arc(-40.0,-15.0,-30.0,-15.0,1)]
+            garnet.revolution.cap_step(axis,p,13.0,2.0,0.0) ?? fail .Failed
+        }
+// src/fullblend/fullblend_chain_bench.blood#L181-L183
+        _ => fail .Unsupported
+    }
+}

@@ -1,0 +1,25 @@
+// src/bench/bench_convex.blood#L15-L15
+priv fn radians_bench(a: f64) -> f64 { a*0.017453292519943295 }
+// src/bench/bench_convex.blood#L40-L46
+priv fn sliding_box(s:SlideNumbers) -> ConvexBody fails { RectError } {
+    let stock = rect_box(bench_frame(),bench_xyz(s.length,s.width,s.height))?
+    let a = radians_bench(s.lean)
+    let b = radians_bench(s.turn)
+    let r = s.distance*std.f64.sin(a)
+    convex_slide(stock.points(),bench_xyz(r*std.f64.cos(b),r*std.f64.sin(b),s.distance*std.f64.cos(a)))?
+}
+// src/bench/bench_convex.blood#L97-L99
+priv fn hull_case(id:str, params:str) -> ConvexBody fails { RectError } {
+    let points:Vec<XYZ> = []
+    match id {
+// src/bench/bench_convex.blood#L137-L142
+        "swept/box-slid-any-way" => {
+            let s = if params.is_empty() { SlideNumbers {} } else {
+                std.json.decode<SlideNumbers>(params) ?? fail .Invalid
+            }
+            sliding_box(s)?
+        }
+// src/bench/bench_convex.blood#L168-L170
+        _ => fail .Unsupported
+    }
+}

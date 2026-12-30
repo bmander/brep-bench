@@ -1,0 +1,15 @@
+// src/dispatch/dispatch_manifold.blood#L82-L84
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+// src/dispatch/dispatch_manifold.blood#L258-L263
+        // case shell/tray-with-a-rounded-floor
+        "shell/tray-with-a-rounded-floor" => {
+            let a=if params.is_empty() {ChFloorTray {}} else {std.json.decode<ChFloorTray>(params) ?? fail .Invalid}
+            let p=ch_nodes(ch_rectangle(0.0,0.0,a.length,a.width))?
+            ch_roll_tray(f,p,a.height,a.round,a.round,a.thickness)?
+        }
+// src/dispatch/dispatch_manifold.blood#L402-L404
+        _ => fail .Unsupported
+    }
+}

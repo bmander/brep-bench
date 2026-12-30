@@ -1,0 +1,46 @@
+// src/bench/bench_profiles.blood#L55-L62
+priv fn pg_rot(p:XYZ,k:u64) -> XYZ {
+    match k%4 {
+        0=>p
+        1=>ly_xy(-p.y,p.x)
+        2=>ly_xy(-p.x,-p.y)
+        _=>ly_xy(p.y,-p.x)
+    }
+}
+// src/bench/bench_profiles.blood#L130-L149
+priv fn pg_star(offset:f64) -> Vec<PgNode> {
+    let tip=ly_xy(33.1,0.0)
+    let d=15.9/std.f64.sqrt(2.0)
+    let fillet=ly_xy(d,d)
+    let delta=rx_sub(fillet,tip)
+    let sq=rx_dot(delta,delta)
+    let normal=rx_add(rx_scale(delta,7.0/sq),rx_scale(ly_xy(delta.y,-delta.x),std.f64.sqrt(sq-49.0)/sq))
+    let a=rx_add(tip,rx_scale(normal,4.0-offset))
+    let b=rx_sub(fillet,rx_scale(normal,3.0+offset))
+    let nodes:Vec<PgNode>=[]
+    for i in 0..4 {
+        nodes.push(.{p:pg_rot(ly_xy(a.x,-a.y),i),c:pg_rot(tip,i),arc:1})
+        let pa=pg_rot(a,i)
+        nodes.push(pg_line(pa.x,pa.y))
+        nodes.push(.{p:pg_rot(b,i),c:pg_rot(fillet,i),arc:-1})
+        let pb=pg_rot(ly_xy(b.y,b.x),i)
+        nodes.push(pg_line(pb.x,pb.y))
+    }
+    nodes
+}
+// src/bench/bench_profiles.blood#L151-L152
+priv fn pg_parts(id:str) -> str fails {RectError} {
+    match id {
+// src/bench/bench_profiles.blood#L171-L182
+        "parts/star-handle"=>{
+            let s=pg_new(.{origin:rx_zero(),x:lg_axis(0),y:rx_scale(lg_axis(2),-1.0),z:lg_axis(1)})
+            let a=pg_star(0.0)
+            let b=pg_star(12.0*slope_bench(2.0))
+            pg_cap(mut s,a,0.0,false,[])?
+            pg_strip(mut s,a,b,0.0,12.0,true,a.len())?
+            pg_cap(mut s,b,12.0,true,[])?
+            pg_finish(mut s)?
+        }
+        _=>fail .Unsupported
+    }
+}

@@ -1,0 +1,70 @@
+// src/revolution/bench/bench_periodic.blood#L98-L158
+pub fn square_circle_loft(a:f64,r:f64,h:f64) -> str fails {Error} {
+    if !(a>0.0 && r>0.0 && h>0.0) {fail Error{reason:"invalid loft dimensions"}}
+    let w=raised(false)
+    let f=Skins{}
+    let ring:[V;4]=[V{x:1.0},V{y:1.0},V{x:-1.0},V{y:-1.0}]
+    let tips:Vec<V>=[]
+    let feet:Vec<V>=[]
+    let p:Vec<u64>=[]
+    let q:Vec<u64>=[]
+    for i in 0..4 {
+        let d=addv(ring[i],ring[(i+1)%4])
+        tips.push(addv(mul(ring[i],r),V{z:h}))
+        feet.push(mul(d,a))
+        p.push(w.vertex(feet[i]))
+        q.push(w.vertex(tips[i]))
+    }
+    let low:Vec<u64>=[]
+    let high:Vec<u64>=[]
+    let before:Vec<u64>=[]
+    let after:Vec<u64>=[]
+    let circle=w.circle(V{z:h},V{z:1.0},V{x:1.0},r)
+    for i in 0..4 {
+        let j=(i+1)%4
+        low.push(segment(mut w,feet[i],feet[j],p[i],p[j])?)
+        high.push(w.edge(q[i],q[j],circle))
+        before.push(segment(mut w,feet[i],tips[i],p[i],q[i])?)
+        after.push(segment(mut w,feet[i],tips[j],p[i],q[j])?)
+    }
+    let base:Vec<u64>=[]
+    let top:Vec<u64>=[]
+    for i in 0..4 {
+        let j=(i+1)%4
+        let tangent=addv(mul(addv(ring[i],ring[j]),r),V{z:h})
+        let s=w.point(feet[i])
+        let t=w.point(tips[i])
+        let mid=w.point(tangent)
+        let e=w.point(tips[j])
+        let net="(#$s,#$t),(#$s,#$mid),(#$s,#$e)"
+        let diagonal=number(std.f64.sqrt(0.5))
+        let weights="(1.,1.),($diagonal,$diagonal),(1.,1.)"
+        let curved=net_surface(mut w,net,weights,bezier_basis(3),bezier_basis(2))
+        let curved_loop:Vec<u64>=[]
+        w.use_edge(mut curved_loop,after[i],true)
+        w.use_edge(mut curved_loop,high[i],false)
+        w.use_edge(mut curved_loop,before[i],false)
+        f.walls.push(w.face(curved_loop,curved,true))
+        let u=addv(feet[j],mul(feet[i],-1.0))
+        let v=addv(tips[j],mul(feet[i],-1.0))
+        let plane=plane_at(mut w,feet[i],u,cross(u,v))?
+        let triangle:Vec<u64>=[]
+        w.use_edge(mut triangle,low[i],true)
+        w.use_edge(mut triangle,before[j],true)
+        w.use_edge(mut triangle,after[i],false)
+        f.walls.push(w.face(triangle,plane,true))
+        w.use_edge(mut base,low[3-i],false)
+        w.use_edge(mut top,high[i],true)
+    }
+    f.bottom.push(bound_loop(mut w,base,true))
+    f.top.push(bound_loop(mut w,top,true))
+    polygon_finish(move w,move f,0.0,h)?
+}
+// src/revolution/bench/bench_periodic.blood#L160-L161
+pub fn closed_net_bench(id:str) -> str fails {Error} {
+    match id {
+// src/revolution/bench/bench_periodic.blood#L166-L169
+        "loft/square-to-round-three-times-larger" => square_circle_loft(60.0,45.0,90.0)?
+        _ => fail Error{reason:"unknown cyclic loft"}
+    }
+}

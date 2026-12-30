@@ -1,0 +1,176 @@
+namespace garnet.vessel
+
+@derive(Copy)
+priv struct Ends {priv a:u64,priv b:u64}
+priv struct Ring {priv edges:Vec<u64>,priv samples:Vec<V>,priv normal:V}
+priv struct Patch {priv sheet:u64,priv positive:bool,priv bounds:Vec<u64>}
+priv struct Hull {priv vertices:Vec<V>,priv ends:Vec<Ends>,priv rings:Vec<Ring>,priv patches:Vec<Patch>}
+
+priv fn vertex(mut cloud:Vec<V>,p:V) -> u64 {
+    for i in 0..cloud.len() {
+        let d=sub(cloud[i],p)
+        if dot(d,d)<1e-16 {return i}
+    }
+    cloud.push(p)
+    cloud.len()-1
+}
+
+priv fn start(ends:[Ends],e:u64) -> u64 {
+    if e%2==0 {ends[e/2].a} else {ends[e/2].b}
+}
+priv fn other(e:u64) -> u64 {if e%2==0 {e+1} else {e-1}}
+priv fn key(a:Association) -> u64 {2*a.sheet+if a.positive {0u64} else {1u64}}
+
+priv fn angle(r:Rail,p:V) -> f64 {
+    let d=sub(p,r.o)
+    std.f64.atan2(dot(cross(r.z,r.x),d)/r.h,dot(r.x,d)/r.r)
+}
+
+priv fn samples(mut points:Vec<V>,r:Rail,forward:bool) {
+    points.push(if forward {r.a} else {r.b})
+    if r.kind==0 {return}
+    let count=24u64
+    if r.curve is .Some(c) {
+        for i in 1..count {
+            let u=i.to_f64()/count.to_f64()
+            points.push(eval_curve(c,if forward {u} else {1.0-u}))
+        }
+    } else {
+        let a=angle(r,r.a)
+        let b=angle(r,r.b)
+        if b<=a {b+=6.283185307179586}
+        let y=cross(r.z,r.x)
+        for i in 1..count {
+            let u=i.to_f64()/count.to_f64()
+            let t=if forward {a+(b-a)*u} else {b+(a-b)*u}
+            points.push(add(r.o,add(scale(r.x,r.r*std.f64.cos(t)),scale(y,r.h*std.f64.sin(t)))))
+        }
+    }
+}
+
+priv fn walk(net:Network,mut hull:Hull,items:[u64],sheet:u64) -> Vec<u64> fails {SurveyError} {
+    let next:Vec<u64>=[]
+    for i in 0..items.len() {
+        let e=items[i]
+        let v=start(hull.ends,other(e))
+        let j=items.len()
+        for k in 0..items.len() {
+            let f=items[k]
+            if start(hull.ends,f)!=v || f==other(e) {continue}
+            if j!=items.len() {
+                let r=net.rails[f/2]
+                let q=net.rails[items[j]/2]
+                let seam=key(r.direct)==key(r.reverse)
+                if seam==(key(q.direct)==key(q.reverse)) {
+                    fail SurveyError{reason:"Ambiguous vertex $v on sheet $sheet near $e"}
+                }
+                if !seam {continue}
+            }
+            j=k
+        }
+        if j==items.len() {fail SurveyError{reason:"Open boundary on sheet $sheet at edge $e and vertex $v"}}
+        next.push(j)
+    }
+    let used=Vec.filled<bool>(items.len(),false)
+    let indices:Vec<u64>=[]
+    for seed in 0..items.len() {
+        if used[seed] {continue}
+        let edges:Vec<u64>=[]
+        let points:Vec<V>=[]
+        let i=seed
+        while !used[i] {
+            used[i]=true
+            let e=items[i]
+            edges.push(e)
+            samples(mut points,net.rails[e/2],e%2==0)
+            i=next[i]
+        }
+        if i!=seed {fail SurveyError{reason:"Overlapping boundaries on sheet $sheet"}}
+        let normal=V{}
+        for k in 1..points.len() {
+            normal=add(normal,cross(sub(points[k-1],points[0]),sub(points[k],points[0])))
+        }
+        indices.push(hull.rings.len())
+        hull.rings.push(.{edges:move edges,samples:move points,normal})
+    }
+    move indices
+}
+
+priv fn stitch(net:Network) -> Hull fails {SurveyError} {
+    let hull=Hull{vertices:[],ends:[],rings:[],patches:[]}
+    let bins:Vec<Vec<u64>>=[]
+    for i in 0..net.sheets.len()*2 {bins.push([])}
+    for i in 0..net.rails.len() {
+        let rail=net.rails[i]
+        let a=vertex(mut hull.vertices,rail.a)
+        let b=vertex(mut hull.vertices,rail.b)
+        hull.ends.push(.{a,b})
+        bins[key(rail.direct)].push(2*i)
+        bins[key(rail.reverse)].push(2*i+1)
+    }
+    for k in 0..bins.len() {
+        if bins[k].is_empty() {continue}
+        let rings=walk(net,mut hull,bins[k],k/2)?
+        regions(mut hull,rings,net.sheets[k/2],k)?
+    }
+    move hull
+}
+
+priv fn contains(r:Ring,p:V) -> bool {
+    let n=unit(r.normal)
+    let ref=if std.f64.abs(n.x)<0.9 {V{x:1.0}} else {V{y:1.0}}
+    let x=unit(cross(n,ref))
+    let y=cross(n,x)
+    let q=sub(r.samples[r.samples.len()-1],p)
+    let u=dot(q,x)
+    let v=dot(q,y)
+    let inside=false
+    for a in r.samples {
+        let w=sub(a,p)
+        let i=dot(w,x)
+        let j=dot(w,y)
+        if (j>0.0)!=(v>0.0) && (u-v*(i-u)/(j-v))>0.0 {inside=!inside}
+        u=i
+        v=j
+    }
+    inside
+}
+
+priv fn regions(mut hull:Hull,ids:[u64],s:Sheet,bucket:u64) fails {SurveyError} {
+    let sheet=bucket/2
+    let positive=bucket%2==0
+    let start=hull.patches.len()
+    for i in ids {
+        let ring=hull.rings[i]
+        let outside=true
+        if s.kind==0 {
+            outside=dot(ring.normal,s.z)>0.0
+        } else if s.kind==6 {
+            for j in ids {
+                let outer=hull.rings[j]
+                if len(outer.normal)>len(ring.normal) && dot(outer.normal,ring.normal)<0.0 && contains(outer,ring.samples[0]) {
+                    outside=false
+                    break
+                }
+            }
+        }
+        if outside {hull.patches.push(.{sheet,positive,bounds:[i]})}
+    }
+    let end=hull.patches.len()
+    for i in ids {
+        let at=end
+        let best=1e40f64
+        for k in start..end {
+            let j=hull.patches[k].bounds[0]
+            if j==i {at=k;break}
+            let candidate=hull.rings[j]
+            let area=len(candidate.normal)
+            if area<best && area>len(hull.rings[i].normal) && contains(candidate,hull.rings[i].samples[0]) {
+                at=k
+                best=area
+            }
+        }
+        if at==end {fail SurveyError{reason:"Uncontained hole $i on sheet $sheet"}}
+        if hull.patches[at].bounds[0]!=i {hull.patches[at].bounds.push(i)}
+    }
+}

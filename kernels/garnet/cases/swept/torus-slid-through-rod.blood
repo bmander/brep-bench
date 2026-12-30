@@ -1,0 +1,77 @@
+// src/bench/bench_sweeps.blood#L4-L10
+priv fn pg_prism(path:[PgNode],end:[PgNode],lo:f64,hi:f64) -> str fails {RectError} {
+    let s=pg_new(bench_frame())
+    pg_strip(mut s,path,end,lo,hi,true,path.len())?
+    pg_cap(mut s,path,lo,false,[])?
+    pg_cap(mut s,end,hi,true,[])?
+    pg_finish(mut s)?
+}
+// src/bench/bench_sweeps.blood#L45-L97
+priv fn pg_disk_cut(disks:[PgCircle]) -> Vec<PgNode> fails {RectError} {
+    let arcs:Vec<PgSpan>=[]
+    for i in 0..disks.len() {
+        let c=disks[i]
+        let angles:Vec<f64>=[0.0,std.f64.HALF_PI,std.f64.PI,3.0*std.f64.HALF_PI,2.0*std.f64.PI]
+        for j in 0..disks.len() {
+            if i==j {continue}
+            let b=disks[j]
+            let v=rx_sub(b.o,c.o)
+            let d=rx_len(v)
+            if d>=c.r+b.r || d<=std.f64.abs(c.r-b.r) {continue}
+            let x=(c.r*c.r-b.r*b.r+d*d)/(2.0*d)
+            let y=std.f64.sqrt(c.r*c.r-x*x)
+            let a=rx_scale(v,x/d)
+            let h=rx_scale(ly_xy(-v.y,v.x),y/d)
+            ly_event(mut angles,rx_add(a,h))
+            ly_event(mut angles,rx_sub(a,h))
+        }
+        let ts=ly_levels(mut angles,1.0e-12)
+        for k in 1..ts.len() {
+            let p=rx_add(c.o,rx_scale(ly_direction((ts[k-1]+ts[k])*0.5),c.r))
+            let keep=true
+            for j in 0..disks.len() {
+                if i==j {continue}
+                let b=disks[j]
+                if (rx_len(rx_sub(p,b.o))<b.r)!=(j==0) {keep=false}
+            }
+            if !keep {continue}
+            let a=rx_add(c.o,rx_scale(ly_direction(ts[k-1]),c.r))
+            let b=rx_add(c.o,rx_scale(ly_direction(ts[k]),c.r))
+            if i==0 {arcs.push(.{a:PgNode {p:a,c:c.o,arc:1},b})}
+            else {arcs.push(.{a:PgNode {p:b,c:c.o,arc:-1},b:a})}
+        }
+    }
+    if arcs.is_empty() {fail .Unsupported}
+    let path:Vec<PgNode>=[]
+    let p=arcs[0].a.p
+    while path.len()<arcs.len() {
+        let found=false
+        for a in arcs {
+            if rx_len(rx_sub(a.a.p,p))<1e-11 {
+                found=true
+                path.push(a.a)
+                p=a.b
+                break
+            }
+        }
+        if !found {fail .Failed}
+        if rx_len(rx_sub(p,path[0].p))<1e-11 {break}
+    }
+    if path.len()!=arcs.len() || rx_len(rx_sub(p,path[0].p))>1e-11 {fail .Unsupported}
+    path
+}
+// src/bench/bench_sweeps.blood#L99-L100
+priv fn pg_sweeps(id:str) -> str fails {RectError} {
+    match id {
+// src/bench/bench_sweeps.blood#L129-L139
+        // workaround swept/torus-slid-through-rod: extrude the circular difference left by the nearest bead in projection
+        // workaround swept/two-beads-slid-through-rod: extrude the circular difference left by both projected beads
+        "swept/torus-slid-through-rod" | "swept/two-beads-slid-through-rod" => {
+            let d:Vec<PgCircle>=[PgCircle {o:rx_zero(),r:5.0},PgCircle {o:ly_xy(5.5,0.0),r:2.0}]
+            if id.starts_with("swept/two-") {d.push(PgCircle {o:ly_xy(5.5,1.5),r:1.5})}
+            let p=pg_disk_cut(d)?
+            pg_prism(p,p,0.0,20.0)?
+        }
+        _ => fail .Unsupported
+    }
+}

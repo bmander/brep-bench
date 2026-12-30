@@ -1,0 +1,24 @@
+// src/bench/bench_motion.blood#L3-L19
+priv fn rm_case(id:str) -> garnet.field.Mesh fails {RectError} {
+    let rad=std.f64.PI/180.0
+    let base=RingMotion{axis:.{x:1.0,y:0.0,z:0.0},origin:.{x:0.0,y:0.5,z:0.5},
+        center:.{x:3.0,y:0.0,z:2.0},shaft:.{x:2.0,y:0.0,z:0.0},
+        major:1.0,tube:0.5,speed:0.25,roll: -1.0,limit:75.0*rad}
+    let full=id=="swept/tumbling-torus-full-turn"
+    let l=if full {30.0*rad} else {45.0*rad}
+    let c=std.f64.cos(l)
+    let s=std.f64.sin(l)
+    let b=std.f64.sin(20.0*rad)
+    let m=RingMotion{axis:.{x:std.f64.cos(20.0*rad),y:b*c,z:b*s},
+        origin:.{x:0.0,y:0.7071*c,z:0.7071*s},tube:if full {0.16} else {0.22},
+        speed:if full {0.375} else {0.7},limit:if full {std.f64.PI} else {100.0*rad},..base}
+    if full {return ring_envelope(m,.None,.Union,0.042)?}
+    let other=RingMotion{roll:1.0,..m}
+    let pitch=0.044f64
+    match id {
+// src/bench/bench_motion.blood#L21-L21
+        "swept/tumbling-torus-crossed-union" => ring_envelope(m,.Some(other),.Union,pitch)?
+// src/bench/bench_motion.blood#L24-L26
+        _ => fail .Unsupported
+    }
+}

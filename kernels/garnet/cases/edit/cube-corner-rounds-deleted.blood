@@ -1,0 +1,17 @@
+// src/extra/extra_drills.blood#L14-L16
+priv fn ed_drills(id:str,params:str) -> str fails {RectError} {
+    let f=ed_world()
+    match id {
+// src/extra/extra_drills.blood#L40-L47
+        "edit/cube-corner-rounds-deleted" => {
+            let s=from_bricks(f,[Brick{lo:rx_zero(),hi:fb_ones(10.0)}])?
+            let edges=[XYZ{x:5.0,y:10.0,z:10.0},XYZ{x:10.0,y:5.0,z:10.0},XYZ{x:10.0,y:10.0,z:5.0}]
+            let rounded=edge_blend(.Rect(move s),"fillet",edges,2.0)?
+            let a=8.0+std.f64.sqrt(2.0)
+            let picks=[XYZ{x:5.0,y:a,z:a},XYZ{x:a,y:5.0,z:a},XYZ{x:a,y:a,z:5.0},fb_ones(8.0+2.0/std.f64.sqrt(3.0))]
+            ed_output(direct_faces(.Blend(move rounded),"delete_faces",picks,0.0)?)?
+        }
+// src/extra/extra_drills.blood#L159-L161
+        _=>fail .Unsupported
+    }
+}
