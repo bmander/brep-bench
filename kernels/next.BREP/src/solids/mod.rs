@@ -23,6 +23,7 @@ pub mod meissner;
 pub mod nurbs;
 pub mod offset;
 pub mod outline;
+pub mod revolved_wall;
 pub mod shell;
 pub mod singular;
 pub mod sweep;

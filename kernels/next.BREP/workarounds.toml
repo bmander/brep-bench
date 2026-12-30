@@ -4,6 +4,7 @@
 "fillet/polynomial-round-with-zero-end-curvature" = "no fillet with a section of the user's own"
 "fillet/spherical-octant-variable-round" = "no rolling-ball fillet whose ball grows"
 "offset/box-grown-by-oblate-spheroid" = "no sum with a spheroid"
+"sew/two-halves-with-a-gap" = "no sew of two whole solids across a gap"
 "shell/d-shaped-cup-with-a-thicker-back" = "no shell with a thickness for each wall"
 "swept/ball-turned-while-slid" = "no sweep of a solid along a motion that is not a screw"
 "swept/ring-slid-flat-past-its-hole" = "no slide of a ring past its hole"
