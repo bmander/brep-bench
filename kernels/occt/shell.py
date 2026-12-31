@@ -10,7 +10,7 @@ extended until they meet and every edge stays sharp.
 
 MakeThickSolid wants at least one opening: given none it returns the moved faces' solid alone, not
 the hollow. A closed hollow is made by `hollow`, the solid's shell and its offset's, reversed, as the
-two shells of one solid.
+shells of one solid: two, or more where the cavity falls into several voids.
 """
 from OCP.BRep import BRep_Builder
 from OCP.BRepOffset import BRepOffset_Skin
@@ -48,7 +48,7 @@ def shell(solid, openings, thickness, outward=False, join=GeomAbs_Arc):
 
 def hollow(solid, thickness, join=GeomAbs_Arc):
     """`solid` hollowed to a wall `thickness` thick with no opening: one solid whose shells are the
-    solid's own and, reversed to face the void, the shell of the solid shrunk by `thickness`."""
+    solid's own and, reversed to face the void, each shell of the solid shrunk by `thickness`."""
     maker = BRepOffsetAPI_MakeOffsetShape()
     maker.PerformByJoin(solid, -thickness, TOLERANCE, BRepOffset_Skin, True, False, join)
     if not maker.IsDone():
@@ -56,7 +56,11 @@ def hollow(solid, thickness, join=GeomAbs_Arc):
     builder, result = BRep_Builder(), TopoDS_Solid()
     builder.MakeSolid(result)
     builder.Add(result, only_shell(solid))
-    builder.Add(result, only_shell(maker.Shape()).Reversed())
+    voids = TopExp_Explorer(maker.Shape(), TopAbs_SHELL)
+    assert voids.More(), "no shell"
+    while voids.More():
+        builder.Add(result, voids.Current().Reversed())
+        voids.Next()
     return result
 
 
