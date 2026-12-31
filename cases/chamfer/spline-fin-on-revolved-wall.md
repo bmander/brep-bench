@@ -35,3 +35,6 @@ and the planes z = 1 and z = 3 cut it off.
 
 No ball rolls here, but the chamfer runs along the same root edges as the rounded twin's,
 `fillet/spline-fin-on-revolved-wall`.
+
+To check the actual root geometry at z = 2, run
+`python3 harness/check_spline_fin.py chamfer path/to/result.step` with the optional OCCT Python bindings.
