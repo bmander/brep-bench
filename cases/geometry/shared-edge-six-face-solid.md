@@ -4,7 +4,7 @@ tags = ["assembly", "shared-edge", "spline", "sew"]
 
 [volume]
 value = 77.4
-exact = "cad-kernel and OCCT, each built from this description alone, agree to 1e-14; the mean of their values"
+exact = "height 3 times the mean of the end section areas, 24 and 27.6, since the width at fixed x is linear in z"
 
 [area]
 value = 111.99320423094012

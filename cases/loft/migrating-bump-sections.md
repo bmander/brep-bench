@@ -1,7 +1,14 @@
 +++
 title = "A loft through sections whose bump migrates"
 tags = ["loft", "spline", "sections", "curvature"]
-settled = false
+
+[volume]
+value = 57.15
+exact = "the section area A is quadratic in z, so its integral is 2(A(0) + 4 A(2) + A(4))/3"
+
+[area]
+value = 93.340619817098
+exact = "40 for the bottom and two straight sides, plus the two end section areas and quadrature of the top surface Jacobian over each knot span"
 +++
 
 A loft from z = 0 to z = 4 through three sections, each a loop in its plane: the bottom the
