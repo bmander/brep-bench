@@ -7,8 +7,8 @@ value = 53.90601808649749
 exact = "no closed form: cad-kernel and OCCT, each built from this description alone, agree to 3e-14; the mean of their values"
 
 [area]
-value = 103.98186818780953
-exact = "no closed form: cad-kernel and OCCT agree to 8e-15; the mean of their values"
+value = 103.98186829830623
+exact = "volume plus twice the loop perimeter: two parabolic side lengths in closed form and four cubic Bézier lengths by quadrature (#437)"
 +++
 
 A loop in the plane: two spline sides, the lower through (0, 0), (3, -0.4), (6, -0.4) and (9, 0),
