@@ -140,9 +140,14 @@ def grade(case, reply, mesh):
     crashed."""
     status = reply.get("status")
     if status == "refused":
-        return "refused", reply.get("reason", "")
+        reason = reply.get("reason", "")
+        expected = case.get("refusal")
+        return ("pass" if expected and isinstance(reason, str) and expected in reason
+                else "refused"), reason
     if status != "ok":
         return "crashed", f"status {status!r}"
+    if case.get("refusal"):
+        return "wrong", "built a solid where the case requires a refusal"
     why = []
     exp = case["expect"]
     if exp is None:
@@ -627,6 +632,10 @@ def first_run(command, case, timeout, keep, kept_step, writes_step, work):
         ran = execute(argv(command, case["id"], out_stl, out_step), timeout,
                       numbers=case.get("numbers"))
         reply = said(ran) if ran.code == 0 else None
+        if case.get("refusal") and reply:
+            if reply.get("status") == "ok" or any(p and os.path.exists(p) for p in (out_stl, out_step)):
+                return First("wrong", "wrote or reported a solid where the case requires a refusal",
+                             reply, None, ran, None, None)
         if not (out_step and os.path.exists(out_step) and reply
                 and reply.get("status") == "ok"):
             # no STEP: the kernel has no writer, or its writer declined the solid (`step_error`),
@@ -904,7 +913,7 @@ def run_cases(k, chosen, timeout, one_core, jobs, cache):
                                  first_run(k["command"], ic, timeout, scratch + ".stl",
                                            scratch + STEP_SUFFIX, writes_step, work)))
             one = UNPINNED
-            if one_core is not None and (got.outcome in BUILT or got.pending):
+            if one_core is not None and not c.get("refusal") and (got.outcome in BUILT or got.pending):
                 one = one_core_seconds(k["command"], c, timeout, one_core, writes_step)
             first.append((c, keep, got, one))
             if got.pending:

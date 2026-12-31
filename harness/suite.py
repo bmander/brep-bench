@@ -18,6 +18,13 @@ def read_case(path):
     _, header, body = text.split("+++", 2)
     meta = tomllib.loads(header)
     cid = os.path.relpath(path, os.path.join(ROOT, "cases"))[:-len(".md")].replace(os.sep, "/")
+    refusal = meta.get("refusal")
+    if refusal is not None and (
+        not isinstance(refusal, str) or not refusal.strip() or not meta.get("requires")
+        or any(k in meta for k in ("settled", "params", "volume", "area", "centroid", "inertia"))
+    ):
+        raise ValueError(f"{path}: a refusal challenge needs a diagnostic and a prerequisite, "
+                         "and has no solid measures")
     return {
         "id": cid,
         "title": meta.get("title", cid),
@@ -30,7 +37,8 @@ def read_case(path):
                                   else meta[k]["value"]),
                         "exact": meta[k]["exact"], "tex": meta[k].get("tex")}
                     for k in ("volume", "area", "centroid", "inertia") if k in meta}
-                   if meta.get("settled", True) else None),
+                   if refusal is None and meta.get("settled", True) else None),
+        "refusal": refusal,
         # how near a result's measures must be to pass, where the case says (else run.py's EXACT)
         "tolerance": meta.get("tolerance"),
         # a challenge's: the case a kernel must pass before it is run on this one (SPEC.md, "A

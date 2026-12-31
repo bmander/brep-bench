@@ -67,6 +67,12 @@ inertia negated, as `harness/mass/` gives it), each a `value` and an `exact`; th
 like the volume and the area. And it may give its own `tolerance`, in place of the 1e-6 below,
 where its answer cannot be known closer (a reference shape's file, stated to an uncertainty).
 
+A challenge may give `refusal` instead of solid measures. Its `requires` case demonstrates
+that the same kernel can build the positive control. The challenge passes only when the runner
+reports `refused` with the specified phrase in its diagnostic, after trying the operation. A
+different refusal keeps its ordinary grade. A returned solid is a wrong answer. The parameterized
+case machinery remains for cases with solid measures.
+
 The description is Markdown, which the case's page renders (`harness/markdown.py`): paragraphs,
 **bold** and *emphasis*, `code`, lists, tables, links, and math in LaTeX, `$P_{ij}$` in a line and
 `$$S(u, v) = \sum_i \sum_j B_i(u) B_j(v) P_{ij}$$` standing alone, which KaTeX typesets as it does
@@ -516,7 +522,7 @@ Each case and kernel get one outcome. The outcomes, best first:
 | outcome | when |
 |---|---|
 | **pass** | where it wrote STEP: the file holds a closed solid, right side out, and its volume and area, as the harness measures them, are within 1e-6 of the expected values (relative), and so are its centroid and inertia where the case gives them. Where it did not: `volume` and `area` are within 1e-6 of the expected values (1e-3 for a kernel measured from its mesh), its centroid and inertia (the runner's own where it gives them, else its triangles', to 1e-3) where the case gives them, **and** the triangles are closed (every edge used exactly twice, once each way) with a volume within 2e-2 of the expected volume. A case's own `tolerance` replaces 1e-6. The centroid is near by its distance over the radius of gyration, √(tr I / 2V); the inertia by its largest difference over its largest term |
-| **refused** | the runner answered `refused` |
+| **refused** | the runner answered `refused` outside its expected-refusal challenge or with a different diagnostic |
 | **wrong** | it answered `ok`, but some condition of a pass fails; the reason is recorded |
 | **crashed** | it exited non-zero, or printed no JSON |
 | **timeout** | it ran past the time limit (60 s by default) |
