@@ -36,9 +36,10 @@ def sew_halves(gap):
     shells = TopExp_Explorer(sewing.SewedShape(), TopAbs_SHELL)
     if sewing.NbFreeEdges() or not shells.More():
         raise Refused(f"the halves are {gap} apart and did not sew: "
-                      f"{sewing.NbFreeEdges()} free edges")
+                      f"{sewing.NbFreeEdges()} free edges", declined="open")
     shell = TopoDS.Shell(shells.Current())
     shells.Next()
     if shells.More() or not BRep_Tool.IsClosed_s(shell):
-        raise Refused(f"the halves are {gap} apart and did not sew into one closed shell")
+        raise Refused(f"the halves are {gap} apart and did not sew into one closed shell",
+                      declined="open")
     return BRepBuilderAPI_MakeSolid(shell).Solid()

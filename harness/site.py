@@ -38,7 +38,7 @@ import likeness  # noqa: E402
 import markdown  # noqa: E402
 import modules  # noqa: E402
 from run import FROM_MESH, STEP_KEPT, STEP_SUFFIX, STL_KEPT, keep_file  # noqa: E402
-from suite import ROOT, cases as read_cases, kernels as read_kernels  # noqa: E402
+from suite import DECLINED, ROOT, cases as read_cases, kernels as read_kernels  # noqa: E402
 SITE = os.path.join(ROOT, "site")
 REPO = "https://github.com/bmander/brep-bench"
 HOME = "https://brepbench.org"
@@ -454,8 +454,10 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
                    "over the volume either holds (1 for the same solid), and its lines of "
                    "code.</p>")
     if c.get("refusal"):
-        out.append(f"<p><strong>Expected refusal.</strong> A pass reports a refusal whose "
-                   f"diagnostic contains <code>{e(c['refusal'])}</code>.</p>")
+        out.append("<p><strong>An expected refusal.</strong> There is no solid to build here: a "
+                   "kernel passes where it tries the operation and declines, its runner saying "
+                   f"that {e(DECLINED[c['refusal']])} (<code>{e(c['refusal'])}</code>). A solid "
+                   "is a wrong answer.</p>")
     elif exp is None and ref is None:
         out.append("<p><strong>Unsettled.</strong> This solid has no closed form, and no two kernels "
                    "yet agree on it to 1e-8, so it has no answer to grade against. Below is what each "
@@ -1010,10 +1012,16 @@ STEP_VERDICTS = {
 BUILT = ("pass", "built", "wrong")
 
 
+def built_solid(row):
+    """Whether a result is of a solid its kernel built: not a pass that is an expected refusal
+    (SPEC.md, "A challenge"), which has none."""
+    return bool(row) and row["outcome"] in BUILT and not row.get("expected_refusal")
+
+
 def step_verdict(row, writes):
     """A result's STEP verdict (a key of STEP_VERDICTS), given its kernel's `step` in
     kernels.json; None where it built no solid, or its kernel writes no STEP."""
-    if writes is not True or not row or row["outcome"] not in BUILT:
+    if writes is not True or not built_solid(row):
         return None
     made = row.get("step")
     return step.verdict(made) if made else "unrun"
@@ -1048,7 +1056,7 @@ def step_facts(row, writes, faces):
     kernel cannot write STEP or has not been set up to); `faces` its runner's own count, set
     beside the file's. None where it built no solid."""
     e = html.escape
-    if not row or row["outcome"] not in BUILT:
+    if not built_solid(row):
         return []
     if writes is not True:
         return [("STEP", f"<span class='badge missing'>{'cannot' if writes else 'not set up'}"
@@ -1161,7 +1169,7 @@ def unshown(en):
     in a sentence; None where its STEP file is shown, or it built nothing to show, or nothing
     recorded says why."""
     row = en["row"]
-    if en["step"] or not row or row["outcome"] not in BUILT:
+    if en["step"] or not built_solid(row):
         return None
     step_gone, stl_gone = dropped(row.get("step")), dropped(row.get("mesh"))
     missing = no_step(row, en["writes"])

@@ -2,7 +2,9 @@
 use cad_kernel::build::block;
 use cad_kernel::sew::{parts, sewn};
 use cad_kernel::topo::{Brep, FaceId};
+use cad_kernel::Kind;
 
+use crate::declined;
 use crate::params::param;
 
 pub fn build() -> Result<Brep, String> {
@@ -24,9 +26,15 @@ pub(super) fn sew_halves(gap: f64) -> Result<Brep, String> {
         half.sub(&faces)
     };
     let body = sewn(&[open(&left, left_end), open(&right, right_end)], TOL)
-        .map_err(|e| format!("the halves are {gap} apart and did not sew: {e}"))?;
+        .map_err(|e| {
+            if e.kind == Kind::Open {
+                declined::open();
+            }
+            format!("the halves are {gap} apart and did not sew: {e}")
+        })?;
     let count = parts(&body).len();
     if count != 1 {
+        declined::open();
         return Err(format!("the halves are {gap} apart and did not sew: {count} shells"));
     }
     Ok(body)

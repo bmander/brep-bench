@@ -162,6 +162,8 @@ def main():
     except Refused as why:
         answered = time.perf_counter()
         reply = {"status": "refused", "reason": str(why)}
+        if why.declined:
+            reply["declined"] = why.declined
     reply["seconds"] = (answered or time.perf_counter()) - since
     print(json.dumps(reply))
     pause()

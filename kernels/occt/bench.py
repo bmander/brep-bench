@@ -17,7 +17,12 @@ FACE_TOLERANCE = 1e-7
 
 
 class Refused(Exception):
-    """OCCT cannot build this case, or one of its operations declined; the message says which."""
+    """OCCT cannot build this case, or one of its operations declined; the message says which.
+    `declined` is what the operation found, in the word SPEC.md has for it ("A runner"), or None."""
+
+    def __init__(self, message, declined=None):
+        super().__init__(message)
+        self.declined = declined
 
 
 def face_through(solid, point):

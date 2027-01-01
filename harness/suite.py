@@ -8,6 +8,10 @@ import params as parameters
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# what a runner's refusal may say its operation found (`declined`, SPEC.md "A runner"), which a
+# challenge may expect (`refusal`), and what each means
+DECLINED = {"open": "the faces it was given do not close into one shell"}
+
 
 def read_case(path):
     """A case file: its TOML header (between `+++` lines) and the description after it."""
@@ -20,11 +24,11 @@ def read_case(path):
     cid = os.path.relpath(path, os.path.join(ROOT, "cases"))[:-len(".md")].replace(os.sep, "/")
     refusal = meta.get("refusal")
     if refusal is not None and (
-        not isinstance(refusal, str) or not refusal.strip() or not meta.get("requires")
+        refusal not in list(DECLINED) or not meta.get("requires")
         or any(k in meta for k in ("settled", "params", "volume", "area", "centroid", "inertia"))
     ):
-        raise ValueError(f"{path}: a refusal challenge needs a diagnostic and a prerequisite, "
-                         "and has no solid measures")
+        raise ValueError(f"{path}: a challenge that expects a refusal says which (one of "
+                         f"{', '.join(DECLINED)}) and the case it requires, and gives no measures")
     return {
         "id": cid,
         "title": meta.get("title", cid),
@@ -38,6 +42,7 @@ def read_case(path):
                         "exact": meta[k]["exact"], "tex": meta[k].get("tex")}
                     for k in ("volume", "area", "centroid", "inertia") if k in meta}
                    if refusal is None and meta.get("settled", True) else None),
+        # what the operation must decline over, for a challenge that expects a refusal (DECLINED)
         "refusal": refusal,
         # how near a result's measures must be to pass, where the case says (else run.py's EXACT)
         "tolerance": meta.get("tolerance"),
