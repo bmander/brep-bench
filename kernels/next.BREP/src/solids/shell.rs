@@ -56,6 +56,18 @@ pub fn drilled_block(x: f64) -> Result<BrepSolid, Refusal> {
     less(&block, &drill)
 }
 
+/// The cube from (−5, −5, −5) to (5, 5, 5), bored through along x and y, and optionally z.
+pub fn axially_bored_cube(bore_z: bool) -> Result<BrepSolid, Refusal> {
+    let mut body = make_box_brep(p(-5.0, -5.0, -5.0), 10.0, 10.0, 10.0)?;
+    let axes = [p(1.0, 0.0, 0.0), p(0.0, 1.0, 0.0), p(0.0, 0.0, 1.0)];
+    let bore_count = if bore_z { 3 } else { 2 };
+    for &axis in &axes[..bore_count] {
+        let bore = make_cylinder_brep(axis.scale(-6.0), axis, 2.0, 12.0)?;
+        body = less(&body, &bore)?;
+    }
+    Ok(body)
+}
+
 /// The part of the ball of radius 5 centred on the origin below the plane z = `h`.
 pub fn ball_below(h: f64) -> Result<BrepSolid, Refusal> {
     let ball = make_sphere_brep(p(0.0, 0.0, 0.0), 5.0, p(0.0, 0.0, 1.0))?;
