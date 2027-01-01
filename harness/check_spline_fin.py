@@ -1,4 +1,4 @@
-"""Check both spline-fin root features in the STEP boundary at the equator."""
+"""Check both spline-fin roots in STEP: fillets at the equator, chamfers along the run."""
 import argparse
 import gzip
 import math
@@ -18,6 +18,8 @@ from OCP.gp import gp_Pnt
 WALL_RADIUS = 3.4
 FEATURE_SIZE = 0.05
 CHECK_TOL = 1e-6
+# The outer stations approach the trims while both endpoints remain inside them.
+CHAMFER_HEIGHTS = (1.012, 1.2, 1.65, 2.0, 2.35, 2.8, 2.988)
 
 
 def fin(x):
@@ -47,22 +49,61 @@ def fin_offset(x):
     return (x - FEATURE_SIZE*fin_rate(x)/length, fin(x) + FEATURE_SIZE/length)
 
 
-def reference(feature):
-    if feature == 'fillet':
-        x = bisect(lambda x: math.hypot(*fin_offset(x)) - WALL_RADIUS - FEATURE_SIZE, 3, 4)
-        center = fin_offset(x)
-        angle_fin = math.atan2(fin(x)-center[1], x-center[0])
-        angle_wall = math.atan2(-center[1], -center[0])
-        turn = math.remainder(angle_wall-angle_fin, math.tau)
-        return [(center[0]+FEATURE_SIZE*math.cos(angle_fin+turn*t),
-                 center[1]+FEATURE_SIZE*math.sin(angle_fin+turn*t)) for t in (0.2, 0.5, 0.8)]
-    root_x = bisect(lambda x: math.hypot(x, fin(x)) - WALL_RADIUS, 3, 4)
-    root_y = fin(root_x)
-    fin_x = bisect(lambda x: math.hypot(x-root_x, fin(x)-root_y) - FEATURE_SIZE, root_x, 4)
-    theta = math.atan2(root_y, root_x) + 2*math.asin(FEATURE_SIZE/(2*WALL_RADIUS))
-    wall = (WALL_RADIUS*math.cos(theta), WALL_RADIUS*math.sin(theta))
-    return [(wall[0] + t*(fin_x-wall[0]), wall[1] + t*(fin(fin_x)-wall[1]))
+def fillet_reference():
+    x = bisect(lambda x: math.hypot(*fin_offset(x)) - WALL_RADIUS - FEATURE_SIZE, 3, 4)
+    center = fin_offset(x)
+    angle_fin = math.atan2(fin(x)-center[1], x-center[0])
+    angle_wall = math.atan2(-center[1], -center[0])
+    turn = math.remainder(angle_wall-angle_fin, math.tau)
+    return [(center[0]+FEATURE_SIZE*math.cos(angle_fin+turn*t),
+             center[1]+FEATURE_SIZE*math.sin(angle_fin+turn*t), 2.0)
             for t in (0.2, 0.5, 0.8)]
+
+
+def wall_radius(z):
+    return WALL_RADIUS - 0.05*abs(z-2)**3
+
+
+def chamfer_reference(z0):
+    """Endpoints and interior points of the ruling on the positive-y root."""
+    radius = wall_radius(z0)
+    root_x = bisect(lambda x: math.hypot(x, fin(x)) - radius, 3, 4)
+    root_y = fin(root_x)
+    root = (root_x, root_y, z0)
+    # Differentiate x² + fin(x)² = radius(z)² for the root tangent (dx, dy, 1).
+    slope = fin_rate(root_x)
+    dr = -0.15*(z0-2)*abs(z0-2)
+    dx = radius*dr/(root_x + root_y*slope)
+    dy = slope*dx
+    azimuth = math.atan2(root_y, root_x)
+
+    def section_height(x, y):
+        return z0 - dx*(x-root_x) - dy*(y-root_y)
+
+    def fin_point(x):
+        y = fin(x)
+        return x, y, section_height(x, y)
+
+    def wall_point(turn):
+        c, s = math.cos(azimuth+turn), math.sin(azimuth+turn)
+
+        def section_error(z):
+            r = wall_radius(z)
+            return z - section_height(r*c, r*s)
+
+        z = bisect(section_error, z0-FEATURE_SIZE, z0+FEATURE_SIZE)
+        r = wall_radius(z)
+        return r*c, r*s, z
+
+    def chord_error(point):
+        return math.dist(point, root) - FEATURE_SIZE
+
+    fin_x = bisect(lambda x: chord_error(fin_point(x)), root_x, root_x+FEATURE_SIZE)
+    wall_turn = bisect(lambda turn: chord_error(wall_point(turn)), 0, 2*FEATURE_SIZE/radius)
+    a, b = wall_point(wall_turn), fin_point(fin_x)
+    if not all(1 < point[2] < 3 for point in (a, b)):
+        raise ValueError(f"reference ruling at root z={z0:g} extends past a trim")
+    return [tuple(x + t*(y-x) for x, y in zip(a, b)) for t in (0, 0.2, 0.5, 0.8, 1)]
 
 
 def boundary(path):
@@ -88,11 +129,11 @@ def boundary(path):
 
 
 def measure(shape, points):
-    for x, y in points:
-        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(x, y, 2)).Vertex()
+    for point in points:
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
         distance = BRepExtrema_DistShapeShape(vertex, shape)
         if not distance.IsDone():
-            raise ValueError(f"no distance to the STEP boundary at {(x, y, 2)}")
+            raise ValueError(f"no distance to the STEP boundary at {point}")
         yield distance.Value()
 
 
@@ -102,8 +143,16 @@ def main():
     parser.add_argument('step', type=Path)
     args = parser.parse_args()
     shape = boundary(args.step)
-    positive = reference(args.feature)
-    residuals = [max(measure(shape, [(x, sign*y) for x, y in positive])) for sign in (-1, 1)]
+    if args.feature == 'chamfer':
+        sections = [(z, chamfer_reference(z)) for z in CHAMFER_HEIGHTS]
+    else:
+        sections = [(2.0, fillet_reference())]
+    residuals = [0.0, 0.0]
+    for z, points in sections:
+        errors = [max(measure(shape, ((x, sign*y, h) for x, y, h in points))) for sign in (-1, 1)]
+        if args.feature == 'chamfer':
+            print(f'root z={z:g}: max errors {errors[0]:.8g}, {errors[1]:.8g}')
+        residuals = [max(old, new) for old, new in zip(residuals, errors)]
     print(f'{args.step.name}: max errors {residuals[0]:.8g}, {residuals[1]:.8g}; '
           f'tolerance {CHECK_TOL:g}')
     raise SystemExit(int(max(residuals) > CHECK_TOL))

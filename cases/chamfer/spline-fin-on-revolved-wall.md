@@ -36,5 +36,9 @@ and the planes z = 1 and z = 3 cut it off.
 No ball rolls here, but the chamfer runs along the same root edges as the rounded twin's,
 `fillet/spline-fin-on-revolved-wall`.
 
-To check the actual root geometry at z = 2, run
-`python3 harness/check_spline_fin.py chamfer path/to/result.step` with the optional OCCT Python bindings.
+To check the root geometry in the exported STEP, run
+`python3 harness/check_spline_fin.py chamfer path/to/result.step` with the optional OCCT Python
+bindings. The checker samples the two leg endpoints and three points between them in seven
+normal sections on each root, from near the bottom trim through the equator to near the top trim.
+It reports the maximum distance to the exported boundary for each root in each section and
+fails if any sample exceeds `1e-6`.
