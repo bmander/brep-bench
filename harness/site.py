@@ -275,9 +275,11 @@ def board(registry, results, cases, drawings):
                     step_why.append(-1)
                     continue
                 codes.append(CODES[row["outcome"]])
-                # a missing case has no run, whatever an older row says of its time
+                # The board compares construction costs. Refusal challenges keep their timings
+                # on the case page, alongside the diagnostic.
                 for key, field in RUN_COSTS.items():
-                    spent[key].append(None if row["outcome"] == "missing" else row.get(field))
+                    spent[key].append(None if row["outcome"] == "missing" or cases[cid].get("refusal")
+                                      else row.get(field))
                 why.append(intern("reasons", row.get("why")))
                 worked.append(intern("workarounds", r["workarounds"].get(cid)))
                 neat.append(intern("elegance", r["elegance"].get(cid)))
@@ -324,7 +326,8 @@ def board(registry, results, cases, drawings):
         "kernels": kernels,
         "tags": tags,
         "cases": [[cid, cases[cid]["title"], [tag_ix[t] for t in cases[cid]["tags"]],
-                   int(cases[cid]["expect"] is not None), int(cid in drawings)] for cid in ids],
+                   int(cases[cid]["expect"] is not None or bool(cases[cid].get("refusal"))),
+                   int(cid in drawings)] for cid in ids],
         "results": out,
         "holdouts": [[cid, cases[cid]["family"].secret_count] for cid in ids
                      if cases[cid].get("family")],
@@ -435,9 +438,10 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
                  if (r["rows"].get(need) or {}).get("outcome") == "pass"]
         who = (f"Open now to {', '.join(e(k) for k in open_)}." if open_
                else "No kernel passes it yet.")
+        relation = ("the positive control for this refusal" if c.get("refusal")
+                    else "which builds the solid it starts from as it did there")
         out.append("<p><strong>A challenge.</strong> This case is open only to a kernel that passes "
-                   f"<a href='{up}cases/{e(need)}.html'>{e(need)}</a>, which builds the solid it "
-                   f"starts from as it did there; for the rest it is locked. {who}</p>")
+                   f"<a href='{up}cases/{e(need)}.html'>{e(need)}</a>, {relation}. {who}</p>")
     # a reference shape (SPEC.md): each result's likeness to it, shown beside its lines
     ref_path, mesh_path = likeness.reference(c), likeness.reference_mesh(c)
     ref = likeness.triangles(mesh_path) if mesh_path else None
@@ -449,7 +453,10 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
                    "came, its <em>likeness</em>, the volume it holds in common with the reference "
                    "over the volume either holds (1 for the same solid), and its lines of "
                    "code.</p>")
-    if exp is None and ref is None:
+    if c.get("refusal"):
+        out.append(f"<p><strong>Expected refusal.</strong> A pass reports a refusal whose "
+                   f"diagnostic contains <code>{e(c['refusal'])}</code>.</p>")
+    elif exp is None and ref is None:
         out.append("<p><strong>Unsettled.</strong> This solid has no closed form, and no two kernels "
                    "yet agree on it to 1e-8, so it has no answer to grade against. Below is what each "
                    "kernel builds: <em>built</em> means a watertight, consistently oriented solid, "
