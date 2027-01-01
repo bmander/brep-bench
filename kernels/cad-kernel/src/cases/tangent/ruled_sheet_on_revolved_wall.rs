@@ -52,6 +52,7 @@ pub fn build() -> Result<Brep, String> {
     };
     let fin = prism(&fin_profile, 0.0, 2.0)?;
     let root = block([2.5, -1.0, 0.0], [5.0, 0.0, 4.0])?;
-    let rooted = combined(&fin, &root, Op::Union, 1e-7)?;
-    Ok(combined(&annulus, &rooted, Op::Union, 1e-7)?)
+    // Use the bodies' model tolerance for the tangent union and its trim curves.
+    let rooted = combined(&fin, &root, Op::Union, 0.0)?;
+    Ok(combined(&annulus, &rooted, Op::Union, 0.0)?)
 }

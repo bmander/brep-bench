@@ -32,3 +32,6 @@ Each round ends flush with the fin's flat top and bottom, in the planes z = 1 an
 slopes there, so the ball's section at the end of a root edge leans out of those planes: the ball
 rolls on past the edge's end, touching the wall and the spline side continued upright, and the
 planes z = 1 and z = 3 cut the round off.
+
+To check the actual root geometry at z = 2, run
+`python3 harness/check_spline_fin.py fillet path/to/result.step` with the optional OCCT Python bindings.

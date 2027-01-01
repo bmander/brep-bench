@@ -17,7 +17,7 @@ fn spline(pts: Vec<V>, t: &[f64]) -> Result<ProfileEdge, String> {
     Ok(ProfileEdge::Spline(Arc::new(curve)))
 }
 
-pub fn build() -> Result<Brep, String> {
+fn unrounded() -> Result<Brep, String> {
     let annulus_profile = Profile {
         origin: [0.0, 0.0, 0.0],
         normal: [0.0, -1.0, 0.0],
@@ -51,16 +51,46 @@ pub fn build() -> Result<Brep, String> {
         names: vec![],
     };
     let fin = prism(&fin_profile, 1.0, 3.0)?;
-    let body = combined(&annulus, &fin, Op::Union, 1e-7)?;
-    // the root edges: where the fin's spline sides cross the revolved wall, near x = 3.35,
-    // y = ±0.45, z = 2. Round each at 0.05; a revolution face has no offset read yet in
-    // cad-kernel 0.44.0, so this refuses, naming the wall.
-    let mut edges = Vec::new();
-    for (i, e) in body.edges().iter().enumerate() {
-        let p = e.point(0.5 * (e.t[0] + e.t[1]), body.vertices());
-        if (p[0] - 3.35).abs() < 0.3 && p[1].abs() > 0.3 && (p[2] - 2.0).abs() < 1.1 {
-            edges.push(i);
+    Ok(combined(&annulus, &fin, Op::Union, 1e-7)?)
+}
+
+/// Each root joins the revolved wall to one extruded spline side. Order the
+/// pieces from the lower trim to the upper one and check their shared vertices.
+fn root_edges(body: &Brep) -> Result<[Vec<usize>; 2], String> {
+    let mut sides = [Vec::new(), Vec::new()];
+    for (index, uses) in body.uses().iter().enumerate() {
+        let [a, b] = uses.as_slice() else {
+            continue;
+        };
+        let kind = |u: &cad_kernel::topo::EdgeUse| body.face(u.face).surface.kind();
+        if !matches!([kind(a), kind(b)], ["revolution", "extrusion"] | ["extrusion", "revolution"]) {
+            continue;
         }
+        let edge = &body.edges()[index];
+        let middle = edge.point((edge.t[0] + edge.t[1]) / 2.0, body.vertices());
+        let mut ends = edge.v;
+        let z = |vertex: cad_kernel::topo::VertexId| body.vertices()[vertex.index()].point()[2];
+        ends.sort_by(|a, b| z(*a).total_cmp(&z(*b)));
+        sides[usize::from(middle[1] > 0.0)].push((index, ends, ends.map(z)));
     }
+    let mut roots = [Vec::new(), Vec::new()];
+    for (side, mut chain) in sides.into_iter().enumerate() {
+        chain.sort_by(|a, b| a.2[0].total_cmp(&b.2[0]));
+        let from = chain.first().map(|piece| piece.2[0]);
+        let to = chain.last().map(|piece| piece.2[1]);
+        if !from.is_some_and(|z| (z - 1.0).abs() <= 1e-7)
+            || !to.is_some_and(|z| (z - 3.0).abs() <= 1e-7)
+            || chain.windows(2).any(|pair| pair[0].1[1] != pair[1].1[0])
+        {
+            return Err(format!("spline-fin root {side} does not run continuously from z=1 to z=3"));
+        }
+        roots[side] = chain.into_iter().map(|piece| piece.0).collect();
+    }
+    Ok(roots)
+}
+
+pub fn build() -> Result<Brep, String> {
+    let body = unrounded()?;
+    let edges: Vec<_> = root_edges(&body)?.into_iter().flatten().collect();
     Ok(cad_kernel::rounded(&body, &edges, 0.05, 1e-7)?)
 }
