@@ -23,6 +23,7 @@ mod gears;
 mod cnc;
 mod patches;
 mod params;
+mod declined;
 mod l_outline;
 mod meissner;
 
@@ -68,7 +69,8 @@ fn stl(b: &Brep, path: &str, volume: f64, area: f64) -> Result<(), String> {
 }
 
 fn refused(why: String) -> String {
-    format!("{{\"status\":\"refused\",\"reason\":{}}}", Json::Str(why).dump(None))
+    let found = declined::found().map(|f| format!(",\"declined\":\"{f}\"")).unwrap_or_default();
+    format!("{{\"status\":\"refused\",\"reason\":{}{found}}}", Json::Str(why).dump(None))
 }
 
 /// The solid written as STEP into `out_step`, if asked for: where the writer declines, the

@@ -135,14 +135,24 @@ def tolerance(case):
     return case.get("tolerance") or EXACT
 
 
+# why a solid is a wrong answer to a challenge that expects a refusal
+BUILT_ANYWAY = "built a solid where the case requires a refusal"
+
+
 def grade(case, reply, mesh):
     """The outcome of one run: pass (built for an unsettled case), refused, wrong (with why) or
     crashed."""
     status = reply.get("status")
     if status == "refused":
-        return "refused", reply.get("reason", "")
+        # a challenge that expects a refusal passes on what the runner says the operation found
+        # (`declined`), never on the words of its reason
+        expected = case.get("refusal")
+        return ("pass" if expected and reply.get("declined") == expected else "refused",
+                reply.get("reason", ""))
     if status != "ok":
         return "crashed", f"status {status!r}"
+    if case.get("refusal"):
+        return "wrong", BUILT_ANYWAY
     why = []
     exp = case["expect"]
     if exp is None:
@@ -536,6 +546,8 @@ def grade_step(case, measured):
     """The outcome of a run whose solid was written as STEP and measured by the harness
     (`measured`, harness/mass/'s answer; SPEC.md, "Grading"): pass (built for an unsettled
     case) or wrong."""
+    if case.get("refusal"):
+        return "wrong", BUILT_ANYWAY
     if measured["volume"] < 0:
         return "wrong", ("its STEP's solid is inside out: its faces face into it (its volume "
                          f"{measured['volume']:.10g})")
@@ -627,6 +639,10 @@ def first_run(command, case, timeout, keep, kept_step, writes_step, work):
         ran = execute(argv(command, case["id"], out_stl, out_step), timeout,
                       numbers=case.get("numbers"))
         reply = said(ran) if ran.code == 0 else None
+        if (case.get("refusal") and reply and reply.get("status") == "refused"
+                and any(p and os.path.exists(p) for p in (out_stl, out_step))):
+            why = "said it refused, and wrote a solid"
+            return First("wrong", why, reply, None, ran, {"error": why} if out_step else None, None)
         if not (out_step and os.path.exists(out_step) and reply
                 and reply.get("status") == "ok"):
             # no STEP: the kernel has no writer, or its writer declined the solid (`step_error`),
@@ -904,7 +920,8 @@ def run_cases(k, chosen, timeout, one_core, jobs, cache):
                                  first_run(k["command"], ic, timeout, scratch + ".stl",
                                            scratch + STEP_SUFFIX, writes_step, work)))
             one = UNPINNED
-            if one_core is not None and (got.outcome in BUILT or got.pending):
+            if (one_core is not None and not c.get("refusal")
+                    and (got.outcome in BUILT or got.pending)):
                 one = one_core_seconds(k["command"], c, timeout, one_core, writes_step)
             first.append((c, keep, got, one))
             if got.pending:
@@ -1001,6 +1018,9 @@ def row_of(c, outcome, why, reply, mesh, ran, made, one):
     }
     if made is not None:
         row["step"] = made
+    if c.get("refusal") and outcome == "pass":
+        # a pass with no solid behind it: the site asks it for no STEP and no measures
+        row["expected_refusal"] = True
     if one is not UNPINNED:
         row["one_core_seconds"], row["one_core_own_seconds"] = one or (None, None)
     return row

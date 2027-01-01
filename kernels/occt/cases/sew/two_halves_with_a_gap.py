@@ -1,44 +1,45 @@
-"""Two halves of a block, sewn across a gap. The halves x <= 5 - gap/2 and x >= 5 + gap/2 of the
-10-cube, to be sewn into one solid at a sewing tolerance of 1e-6: the block, or a refusal naming
-the gap."""
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
+"""Two open halves of a 10-cube, sewn at a tolerance of 1e-6."""
+from OCP.BRep import BRep_Tool
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
-from OCP.TopAbs import TopAbs_SOLID
+from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL
 from OCP.TopExp import TopExp_Explorer
-from OCP.collections import List_TopoDS_Shape
+from OCP.TopoDS import TopoDS
+from OCP.gp import gp_Pnt
 
-from bench import Refused
+from bench import Refused, face_through
 from params import param
 
 SEWING_TOLERANCE = 1e-6
 
 
 def build():
-    gap = param("gap", 5e-7)
-    left = BRepPrimAPI_MakeBox(5 - gap / 2, 10, 10).Shape()
-    right = BRepPrimAPI_MakeBox(5 - gap / 2, 10, 10).Shape()
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-    from OCP.gp import gp_Trsf, gp_Vec
-    trsf = gp_Trsf()
-    trsf.SetTranslation(gp_Vec(5 + gap / 2, 0, 0))
-    right = BRepBuilderAPI_Transform(right, trsf).Shape()
-    arguments, tools = List_TopoDS_Shape(), List_TopoDS_Shape()
-    arguments.Append(left)
-    tools.Append(right)
-    fuse = BRepAlgoAPI_Fuse()
-    fuse.SetArguments(arguments)
-    fuse.SetTools(tools)
-    fuse.SetFuzzyValue(SEWING_TOLERANCE)
-    fuse.Build()
-    if not fuse.IsDone():
-        raise Refused(f"the halves are {gap} apart and did not sew")
-    shape = fuse.Shape()
-    solids = 0
-    explorer = TopExp_Explorer(shape, TopAbs_SOLID)
-    while explorer.More():
-        solids += 1
-        explorer.Next()
-    if solids != 1:
+    return sew_halves(param("gap", 5e-7))
+
+
+def sew_halves(gap):
+    left_end = 5 - gap / 2
+    right_end = 5 + gap / 2
+    halves = [BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), gp_Pnt(left_end, 10, 10)).Shape(),
+              BRepPrimAPI_MakeBox(gp_Pnt(right_end, 0, 0), gp_Pnt(10, 10, 10)).Shape()]
+    sewing = BRepBuilderAPI_Sewing(SEWING_TOLERANCE)
+    for half, x in zip(halves, (left_end, right_end)):
+        interface = face_through(half, (x, 5, 5))
+        faces = TopExp_Explorer(half, TopAbs_FACE)
+        while faces.More():
+            face = faces.Current()
+            if not face.IsSame(interface):
+                sewing.Add(face)
+            faces.Next()
+
+    sewing.Perform()
+    shells = TopExp_Explorer(sewing.SewedShape(), TopAbs_SHELL)
+    if sewing.NbFreeEdges() or not shells.More():
         raise Refused(f"the halves are {gap} apart and did not sew: "
-                      f"{solids} solids, not one")
-    return shape
+                      f"{sewing.NbFreeEdges()} free edges", declined="open")
+    shell = TopoDS.Shell(shells.Current())
+    shells.Next()
+    if shells.More() or not BRep_Tool.IsClosed_s(shell):
+        raise Refused(f"the halves are {gap} apart and did not sew into one closed shell",
+                      declined="open")
+    return BRepBuilderAPI_MakeSolid(shell).Solid()

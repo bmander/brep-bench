@@ -1,4 +1,4 @@
-# brep-bench specification, version 1.23
+# brep-bench specification, version 1.24
 
 brep-bench works like Rosetta Code. Each **case** describes a solid in plain words and gives its
 volume and area as closed forms. Each **kernel** has its own **implementation** of each case,
@@ -230,6 +230,16 @@ missing, whatever files it has, with the case it waits on, and shown so. A run o
 case runs the challenge again (`harness/changed.py`). Where the required case's answer is known
 only to a tolerance, the challenge's is known no closer, and its `tolerance` says so.
 
+A challenge may **expect a refusal**: `refusal = "open"` in its header, in place of measures, where
+the operation the case asks for has no right answer but to decline, such as sewing faces farther
+apart than the sewing tolerance (`sew/two-halves-with-a-gap-too-wide`). The case it requires is its
+control: the same operation where it should succeed, so that a kernel that never does it cannot pass
+by declining. It passes where the runner answers `refused` and its reply's `declined` is what the
+header names ([a runner](#a-runner)); the words of the reason are not graded. Any other refusal is
+graded `refused` as ever, and a solid is a wrong answer. An implementation must try the operation
+and report what it did: one that refuses without trying it works around the grading. Such a case is
+not parameterized, and its times are left off the board, which compares what solids cost to build.
+
 ### A parameterized case
 
 A case may be stated over numbers: a block's sides, a bore's diameter and depth, how far it is
@@ -383,6 +393,11 @@ or, when the implementation refuses or a kernel operation declines:
 
 The reply's fields:
 
+- **`declined`**, in a refusal, optional: what the operation the kernel tried found, in one of the
+  words below, where the kernel's own answer says so. Only a challenge that expects a refusal is
+  graded on it ([a challenge](#a-challenge)).
+  - `open`: the faces it was given do not close into one shell. The kernel refused over an open
+    boundary, or gave back open faces or several shells, which the implementation then refuses.
 - **`volume` and `area`** are the kernel's own measures of its exact solid, not of the triangles.
 - **`centroid` and `inertia`**, optional: the kernel's own centre of gravity of its exact solid and
   inertia tensor about it, of unit density, graded where a case gives them (else the harness takes
@@ -515,9 +530,9 @@ Each case and kernel get one outcome. The outcomes, best first:
 
 | outcome | when |
 |---|---|
-| **pass** | where it wrote STEP: the file holds a closed solid, right side out, and its volume and area, as the harness measures them, are within 1e-6 of the expected values (relative), and so are its centroid and inertia where the case gives them. Where it did not: `volume` and `area` are within 1e-6 of the expected values (1e-3 for a kernel measured from its mesh), its centroid and inertia (the runner's own where it gives them, else its triangles', to 1e-3) where the case gives them, **and** the triangles are closed (every edge used exactly twice, once each way) with a volume within 2e-2 of the expected volume. A case's own `tolerance` replaces 1e-6. The centroid is near by its distance over the radius of gyration, √(tr I / 2V); the inertia by its largest difference over its largest term |
-| **refused** | the runner answered `refused` |
-| **wrong** | it answered `ok`, but some condition of a pass fails; the reason is recorded |
+| **pass** | where it wrote STEP: the file holds a closed solid, right side out, and its volume and area, as the harness measures them, are within 1e-6 of the expected values (relative), and so are its centroid and inertia where the case gives them. Where it did not: `volume` and `area` are within 1e-6 of the expected values (1e-3 for a kernel measured from its mesh), its centroid and inertia (the runner's own where it gives them, else its triangles', to 1e-3) where the case gives them, **and** the triangles are closed (every edge used exactly twice, once each way) with a volume within 2e-2 of the expected volume. A case's own `tolerance` replaces 1e-6. Where a challenge expects a refusal instead: the runner answered `refused`, and its `declined` is the one expected. The centroid is near by its distance over the radius of gyration, √(tr I / 2V); the inertia by its largest difference over its largest term |
+| **refused** | the runner answered `refused`, but where a challenge expects that refusal |
+| **wrong** | it answered `ok`, but some condition of a pass fails, or the case expects a refusal; the reason is recorded |
 | **crashed** | it exited non-zero, or printed no JSON |
 | **timeout** | it ran past the time limit (60 s by default) |
 | **missing** | the kernel has no implementation of the case; not ranked |
@@ -543,7 +558,7 @@ reading the file is not counted. None of it is graded:
   runner from a process of its own that holds next to nothing, since a process's peak starts at
   that of the process that started it; no run reads under what that process holds;
 - with `run.py --one-core`, its **time on one core**: a case the kernel built (passed, built or
-  answered wrong) is run a second time pinned to a single core, and only that run's time is
+  answered wrong, but not where a refusal is expected) is run a second time pinned to a single core, and only that run's time is
   kept. Its time on one core over its time on all of them is what the machine's other cores
   bought it.
 
@@ -584,6 +599,9 @@ One entry per kernel:
 
 ## Versions
 
+- **1.24:** a challenge may expect a refusal (`refusal` in its header, "A challenge"): it passes
+  where the kernel tries the operation and declines, as the reply's new field `declined` says ("A
+  runner"), and a solid is a wrong answer. No other case's grade changes.
 - **1.23:** a description may end with a derivation of its closed forms, between `<details>` and
   `</details>`, which the case's page and GitHub keep folded until it is opened ("A derivation").
   It is optional, not graded, and no part of the definition. No grade changes.
