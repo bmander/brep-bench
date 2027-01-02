@@ -1,5 +1,5 @@
 {
-    let [a, hollow, r, lean] = dimensions("void-vent", [20., 13., 5., 30.])?;
+    let [a, hollow, r, lean] = [20., 13., 5., 30.];
     use mechacad_kernel::Boolean;
     let cube = _input.block_between([-a; 3], [a; 3])?;
     let cube = crate::solid_in::combine(&cube, &_input.sphere(hollow)?, Boolean::Cut)?;

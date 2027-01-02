@@ -1,5 +1,5 @@
 {
-    let [w, d, t, a, b, e] = dimensions("cross-bore", [14., 8., 4., 1.25, 1.4, 0.5])?;
+    let [w, d, t, a, b, e] = [14., 8., 4., 1.25, 1.4, 0.5];
     use mechacad_kernel::Boolean;
     let mut plate = _input.block_between([0.; 3], [w, d, t])?;
     let tool = _input.cylinder_between(a, -1., t + 1.)?;

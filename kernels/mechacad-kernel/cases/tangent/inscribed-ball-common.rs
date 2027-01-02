@@ -1,5 +1,5 @@
 {
-    let [r] = dimensions("ball", [5.])?;
+    let [r] = [5.];
     use mechacad_kernel::{Boolean, ops};
     let stock = _input.block(2. * r, 2. * r, 2. * r)?;
     let ball = ops::sphere(r)?;

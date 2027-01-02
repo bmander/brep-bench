@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [r, q, d] = dimensions("pierced-offset", [5., 3., 1.])?;
+    let [r, q, d] = [5., 3., 1.];
     let q = mechacad_kernel::ops::BallSection {
         frame: _input,
         center: 0.,

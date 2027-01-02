@@ -1,5 +1,5 @@
 {
-    let [r, q, d, t] = dimensions("bore-bevel", [5., 2., 1., 2.])?;
+    let [r, q, d, t] = [5f64, 2., 1., 2.];
     use mechacad_kernel::ops::blend::{Blend, Element::Sphere};
     let h = ((r - q) * (r + q)).sqrt();
 

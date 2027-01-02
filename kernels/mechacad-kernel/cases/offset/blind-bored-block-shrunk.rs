@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [x, y, h, fillet, shrink, diameter, depth] = parameters("bored-shrunk", [
+    let [x, y, h, fillet, shrink, diameter, depth] = drawn([
         ("length", 20.), ("width", 20.), ("height", 10.), ("fillet", 0.),
         ("shrink", 1.), ("diameter", 6.), ("depth", 7.),
     ])?;

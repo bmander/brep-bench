@@ -1,5 +1,5 @@
 {
-    let [a, r, b, h, f] = dimensions("scalloped-rims", [40., 8., 30., 12., 1.])?;
+    let [a, r, b, h, f] = [40., 8., 30., 12., 1.];
     use mechacad_kernel::ops::blend::{Carrier::*, Region, Run};
     let mut edges = vec![];
     for k in 0..6 {

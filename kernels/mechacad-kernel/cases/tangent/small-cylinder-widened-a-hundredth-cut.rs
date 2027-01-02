@@ -1,5 +1,5 @@
 {
-    let [q, h, d] = dimensions("widen-cylinder", [0.00075, 0.0015, 0.01])?;
+    let [q, h, d] = [0.00075, 0.0015, 0.01];
     let r = q * (1. + d);
     use mechacad_kernel::Boolean;
     let a = _input.cylinder_between(r, 0., h)?;

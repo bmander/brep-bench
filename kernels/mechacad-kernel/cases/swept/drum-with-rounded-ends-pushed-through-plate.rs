@@ -1,7 +1,7 @@
 {
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::{Axis, Motion, Profile, Segment, revolve}};
     let [rounded, flat, tilt] = drawn([("rounded", 0.), ("flat", 0.), ("tilt", 0.)])?;
-    let [x, y, h, r, span] = parameters("square-end-slot", [
+    let [x, y, h, r, span] = drawn([
         ("length", 20.), ("width", 10.), ("thickness", 4.), ("radius", 2.), ("span", 8.),
     ])?;
     let plate = _input.block_between([0., -y / 2., 0.], [x, y / 2., h])?;

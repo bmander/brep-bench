@@ -1,5 +1,5 @@
 {
-    let [x, y, z, h] = dimensions("curved-boundary", [10., 10., 10., 4.])?;
+    let [x, y, z, h] = [10., 10., 10., 4.];
     let [a, b, c, d] = [[0., 0., z], [x, 0., z], [x, y, z], [0., y, z]];
     _input.fill_coons(
         0.,

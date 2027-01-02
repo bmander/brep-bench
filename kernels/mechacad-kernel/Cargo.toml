@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 # a commit, exactly: moving to another is a change made here
-mechacad-kernel = { git = "https://github.com/realitymatrix/mechacad-kernel", rev = "2208316" }
+mechacad-kernel = { git = "https://github.com/realitymatrix/mechacad-kernel", rev = "2208316d79b4d3a7b7dad9aa6eff6e0800839975" }
 libc = "0.2"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 

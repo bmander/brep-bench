@@ -1,5 +1,5 @@
 {
-    let [tilt, angle, sweep, z, height] = dimensions("swung-cone", [30., 25., 150., 2., 7.])?;
+    let [tilt, angle, sweep, z, height] = [30f64, 25., 150., 2., 7.];
     use mechacad_kernel::ops::Motion;
     let (s, c) = tilt.to_radians().sin_cos();
     let pose = _input.oriented([c, 0., s], [s, 0., -c])?.at([0., 0., -z])?;

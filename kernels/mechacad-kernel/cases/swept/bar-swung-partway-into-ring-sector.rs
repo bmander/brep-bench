@@ -1,6 +1,6 @@
 {
     let [c0, w0, z0, sector, start, sweep, length, side, height] =
-        dimensions("sector-bar", [10., 2., 1., 60., 140., 30., 1., 0.5, 0.6])?;
+        [10., 2., 1., 60., 140., 30., 1., 0.5, 0.6];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

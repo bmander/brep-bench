@@ -1,5 +1,5 @@
 {
-    let [r, h] = dimensions("viviani-union", [10., 12.])?;
+    let [r, h] = [10., 12.];
     use mechacad_kernel::Boolean;
     let ball = _input.sphere(r)?;
     let cylinder = _input.cylinder_between(r / 2., -h, h)?;

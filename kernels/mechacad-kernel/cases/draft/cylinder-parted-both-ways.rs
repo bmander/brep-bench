@@ -1,5 +1,5 @@
 {
-    let [r, h, a] = dimensions("draft-parted", [10., 10., 3.])?;
+    let [r, h, a] = [10., 10., 3.];
     use mechacad_kernel::ops::Draft;
     use mechacad_kernel::ops::blend::{Region, Run};
     let profile = Run::circle([0.; 2], r)?;

@@ -1,5 +1,5 @@
 {
-    let [r, z, a, h, k, d, angle] = dimensions("seat-rim", [5., 3., 8., 6., 5., 3., 15.])?;
+    let [r, z, a, h, k, d, angle] = [5., 3., 8., 6., 5., 3., 15.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Element::{Point, Sphere},

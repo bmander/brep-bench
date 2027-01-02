@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r, t] = dimensions("pierced-top", [10., 10., 10., 3., 1.])?;
+    let [x, y, h, r, t] = [10., 10., 10., 3., 1.];
     use mechacad_kernel::ops::Opening;
     let source = mechacad_kernel::ops::Prismatic {
         frame: _input,

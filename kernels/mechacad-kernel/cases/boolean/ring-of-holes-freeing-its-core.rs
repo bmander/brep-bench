@@ -1,5 +1,5 @@
 {
-    let [r, h, q, c] = dimensions("freed-core", [30., 5., 10., 16.])?;
+    let [r, h, q, c] = [30., 5., 10., 16.];
     let mut disk = _input.cylinder(r, h)?;
     let drill = mechacad_kernel::ops::cylinder_between(q, -1., h + 1.)?;
     for i in 0..6 {

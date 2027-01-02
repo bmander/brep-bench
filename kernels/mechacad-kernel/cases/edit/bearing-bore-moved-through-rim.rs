@@ -1,7 +1,7 @@
 {
     use mechacad_kernel::{Boolean, FaceSet, ops::FaceMove, ssi::Surface};
     let [out] = drawn([("breakout", 1.)])?;
-    let [step] = parameters("bore-moved", [("step", 1.)])?;
+    let [step] = drawn([("step", 1.)])?;
     let disk = _input.cylinder(10., 6.)?;
     let bore = mechacad_kernel::ops::cylinder_between(4., -1., 7.)?;
     let bore = _input.locate([4., 0., 0.], &bore)?;

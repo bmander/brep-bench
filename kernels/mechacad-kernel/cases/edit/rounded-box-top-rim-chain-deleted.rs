@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r, t] = dimensions("unround-top", [20., 12., 8., 3., 1.])?;
+    let [x, y, h, r, t] = [20., 12., 8., 3., 1.];
     use mechacad_kernel::ops::Opening;
     use mechacad_kernel::ops::blend::{Region, Run};
     let rim = Run::rounded(&[([0., 0.], r), ([x, 0.], r), ([x, y], r), ([0., y], r)])?;

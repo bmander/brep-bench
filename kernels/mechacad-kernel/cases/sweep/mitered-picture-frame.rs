@@ -1,5 +1,5 @@
 {
-    let [a, b, x, y, u, v] = dimensions("miter-frame", [30., 20., 8., 6., 3., 2.])?;
+    let [a, b, x, y, u, v] = [30., 20., 8., 6., 3., 2.];
     use mechacad_kernel::ops::{Profile, miter};
     let p = Profile::polygon(
         _input,

@@ -12,10 +12,7 @@
         blank,
         height,
         rougher,
-    ] = dimensions(
-        "radial-cuts",
-        [40., 4., 40., 40., 5., 1.5, 2.5, 30., 2.5, 50., 45., 8.],
-    )?;
+    ] = [40., 4., 40., 40., 5., 1.5, 2.5, 30., 2.5, 50., 45., 8.];
     use mechacad_kernel::ops::{RadialSeats, SphericalFinish};
     let rings = (75..90).map(f64::from).collect::<Vec<_>>();
     let seats = RadialSeats {

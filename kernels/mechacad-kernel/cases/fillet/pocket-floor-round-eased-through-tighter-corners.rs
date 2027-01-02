@@ -1,5 +1,5 @@
 {
-    let [x, y, h, d, a, r, b] = dimensions("pocket-floor", [40., 40., 16., 10., 25., 4., 6.])?;
+    let [x, y, h, d, a, r, b] = [40., 40., 16., 10., 25., 4., 6.];
     use mechacad_kernel::ops::blend::{Region, Run};
     let plan = Run::rounded(&[([-a, -a], r), ([a, -a], r), ([a, a], r), ([-a, a], r)])?;
     let mut runs = vec![];

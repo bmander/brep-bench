@@ -1,7 +1,7 @@
 {
     use mechacad_kernel::{Boolean, ops::{Axis, Profile, revolve}};
     let [open] = drawn([("open_port", 1.)])?;
-    let [s] = parameters("valve-ports", [("shift", 0.001)])?;
+    let [s] = drawn([("shift", 0.001)])?;
     let w = std::f64::consts::FRAC_PI_3;
     // A window is a rectangle turned about z through 60°.
     let sleeve = |inner: f64, outer: f64, from: f64| {

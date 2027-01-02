@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r] = dimensions("box-drilled", [10., 10., 10., 3.])?;
+    let [x, y, h, r] = [10., 10., 10., 3.];
     use mechacad_kernel::{Boolean, ops};
     let stock = _input.block(x, y, h)?;
     let cutter = ops::cylinder_between(r, -1., h + 1.)?;

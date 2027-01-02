@@ -1,8 +1,5 @@
 {
-    let [a, w, h, span, start, end, x, tilt, b, r] = dimensions(
-        "oblique-ring",
-        [8., 4., 1., 60., 140., 140., 5., 25., 2.5, 2.],
-    )?;
+    let [a, w, h, span, start, end, x, tilt, b, r] = [8., 4., 1., 60., 140., 140., 5., 25., 2.5, 2.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

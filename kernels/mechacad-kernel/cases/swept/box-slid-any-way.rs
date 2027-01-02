@@ -1,5 +1,5 @@
 {
-    let [x, y, z, d, lean, turn] = parameters("box-slid", [
+    let [x, y, z, d, lean, turn] = drawn([
         ("length", 10.), ("width", 6.), ("height", 4.), ("distance", 9.899494936611665),
         ("lean", 72.35936908636698), ("turn", 32.005383208083494),
     ])?;

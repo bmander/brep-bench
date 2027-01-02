@@ -1,5 +1,5 @@
 {
-    let [a, b, h, t] = dimensions("outside-outline-round", [10., 6., 8., 2.])?;
+    let [a, b, h, t] = [10., 6., 8., 2.];
     use mechacad_kernel::ops::blend::{Blend, Guide, Region};
     crate::solid_in::guide(
         _input,

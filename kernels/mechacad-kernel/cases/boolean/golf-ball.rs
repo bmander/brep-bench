@@ -1,5 +1,5 @@
 {
-    let [r, q, d] = dimensions("dimple-pattern", [10., 1.2, 0.6])?;
+    let [r, q, d] = [10., 1.2, 0.6];
     use mechacad_kernel::{Boolean, ops};
     let phi = (1. + 5f64.sqrt()) / 2.;
     let mut vertices = Vec::new();

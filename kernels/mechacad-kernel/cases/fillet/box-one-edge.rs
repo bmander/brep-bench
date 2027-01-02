@@ -1,5 +1,5 @@
 {
-    let [x, y, h, t] = dimensions("edge-round", [10., 10., 10., 2.])?;
+    let [x, y, h, t] = [10., 10., 10., 2.];
     use mechacad_kernel::ops::blend::Blend;
 
     let p = _input;

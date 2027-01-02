@@ -1,5 +1,5 @@
 {
-    let [r, h, d] = dimensions("slid-union", [0.00075, 0.0015, 0.000015])?;
+    let [r, h, d] = [0.00075, 0.0015, 0.000015];
     use mechacad_kernel::{Boolean, ops};
     let part = ops::cylinder(r, h)?;
     let a = _input.instance(&part);

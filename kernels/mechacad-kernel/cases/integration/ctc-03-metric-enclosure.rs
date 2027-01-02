@@ -1,6 +1,6 @@
 {
     // Dimensions from the Aetheris metric CTC-03 reference STEP in the public suite.
-    use crate::stock::{Enclosure, enclosure};
+    use crate::enclosure::{Enclosure, enclosure};
     let [
         bore1,
         bore2,
@@ -12,10 +12,7 @@
         port_radius,
         inset,
         bolt,
-    ] = dimensions(
-        "enclosure-holes",
-        [25.5, 19., 8., 8., 8., 8., 10., 13.5, 17., 2.5],
-    )?;
+    ] = [25.5, 19., 8., 8., 8., 8., 10., 13.5, 17., 2.5];
     enclosure(
         Enclosure {
             plan: [-241.3, -1.3, 58., 428., 486.],

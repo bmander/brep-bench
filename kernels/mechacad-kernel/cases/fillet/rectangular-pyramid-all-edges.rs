@@ -1,5 +1,5 @@
 {
-    let [a, b, h, r] = dimensions("pyramid-round", [10., 6., 12., 1.5])?;
+    let [a, b, h, r] = [10., 6., 12., 1.5];
     use mechacad_kernel::ops::blend::{Blend, Corner, Edges};
     let solid = _input.convex_polyhedron(
         &[

@@ -1,5 +1,5 @@
 {
-    let [s] = dimensions("crossing-dies", [1.])?;
+    let [s] = [1.];
     use mechacad_kernel::ops::{Axis, Profile, Segment, revolve};
     let half = _input.oriented([0., -1., 0.], [1., 0., 0.])?;
     let die = |sign: f64| {

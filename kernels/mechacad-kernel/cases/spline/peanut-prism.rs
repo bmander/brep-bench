@@ -1,5 +1,5 @@
 {
-    let [a, b, c, d, e, g, h] = dimensions("pinched-outline", [14., 12., 8., 4., 6., 2.625, 10.])?;
+    let [a, b, c, d, e, g, h] = [14., 12., 8., 4., 6., 2.625, 10.];
     use mechacad_kernel::ops::{Profile, Segment, extrude};
     let curve = Segment::periodic_cubic(&[
         [a, 0.],

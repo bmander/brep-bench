@@ -1,5 +1,5 @@
 {
-    let [r, h, d] = dimensions("overlap-crossing", [5., 15., 0.01])?;
+    let [r, h, d] = [5., 15., 0.01];
     use mechacad_kernel::{Boolean, Placement};
     let p = Placement::IDENTITY;
     let x = p.in_axes([0., 1., 0.], [0., 0., 1.])?;

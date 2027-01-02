@@ -1,5 +1,5 @@
 {
-    let [x, a, t, r, z, h] = dimensions("angle-floor", [20., 12., 1., 3., 3., 5.])?;
+    let [x, a, t, r, z, h] = [20., 12., 1., 3., 3., 5.];
     use mechacad_kernel::ops::blend::{Region, Run};
     let outline = Run::rounded(&[
         ([-a, -a], t),

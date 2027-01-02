@@ -1,6 +1,6 @@
 {
     use mechacad_kernel::ops::{Axis, Profile, Segment, revolve};
-    let [a, b, c] = dimensions("cubic-cap", [4., 1., 9.])?;
+    let [a, b, c] = [4f64, 1., 9.];
     let r = c + (b * c).sqrt() - a + b;
     let y = 2. * (a * b).sqrt();
     let h = y + (a * c).sqrt();

@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [r, h, m, d] = dimensions("oblique-drum", [3., 10., 1., 2.0])?;
+    let [r, h, m, d] = [3., 10., 1., 2.0];
     let q = mechacad_kernel::ops::CircularStock {
         frame: _input,
         radius: r,

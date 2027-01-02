@@ -1,6 +1,6 @@
 {
     let [n] = drawn([("count", 6.)])?;
-    let [r, h, c, q] = parameters("index-count", [
+    let [r, h, c, q] = drawn([
         ("radius", 20.), ("thickness", 5.), ("circle", 12.), ("hole", 2.),
     ])?;
     let mut disk = _input.cylinder_between(r, -h, 0.)?;

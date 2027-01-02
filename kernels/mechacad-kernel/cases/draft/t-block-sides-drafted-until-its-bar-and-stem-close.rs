@@ -1,5 +1,5 @@
 {
-    let [x, y, w, t, h, a] = dimensions("draft-tee", [20., 16., 4., 6., 8., 45.])?;
+    let [x, y, w, t, h, a] = [20f64, 16., 4., 6., 8., 45.];
     use mechacad_kernel::ops::Draft;
     let profile = [
         [0., 0.],

@@ -1,5 +1,5 @@
 {
-    let [r, height, x, a, b, p, z] = dimensions("screw-vee", [5., 20., 14., 10., 7.5, 30., 4.5])?;
+    let [r, height, x, a, b, p, z] = [5., 20., 14., 10., 7.5, 30., 4.5];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

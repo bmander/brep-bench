@@ -1,6 +1,6 @@
 {
     use mechacad_kernel::ops::{Path, Profile, sweep};
-    let [radius, pitch, turns, section] = parameters("helix-pipe", [
+    let [radius, pitch, turns, section] = drawn([
         ("radius", 10.), ("pitch", 5.), ("turns", 3.), ("section", 1.),
     ])?;
     let disk = Profile::disk(_input, section)?;

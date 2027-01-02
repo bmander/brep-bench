@@ -1,5 +1,5 @@
 {
-    let [h] = dimensions("saddle-parts", [2.])?;
+    let [h] = [2.];
     use mechacad_kernel::{Solid, nurbs::Net, ops::trim_below};
     // z = xy over a wider square.
     let w = 2.;

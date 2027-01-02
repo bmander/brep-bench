@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r] = dimensions("bore-row", [100., 20., 10., 2.])?;
+    let [x, y, h, r] = [100., 20., 10., 2.];
     use mechacad_kernel::{Boolean, ops};
     let mut stock = _input.block(x, y, h)?;
     let cutter = ops::cylinder_between(r, -1., h + 1.)?;

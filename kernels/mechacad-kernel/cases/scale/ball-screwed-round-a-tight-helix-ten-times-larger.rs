@@ -1,5 +1,5 @@
 {
-    let [c, r, p, n] = dimensions("screw-sphere", [15., 20., 30., 2.])?;
+    let [c, r, p, n] = [15., 20., 30., 2.];
     use mechacad_kernel::ops::Motion;
     let frame = _input;
     let ball = frame.at([c, 0., 0.])?.sphere(r)?;

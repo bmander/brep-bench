@@ -1,5 +1,5 @@
 {
-    let [x, y, h, t] = dimensions("block-restore", [20., 10., 10., 2.])?;
+    let [x, y, h, t] = [20., 10., 10., 2.];
     use mechacad_kernel::ops::blend::Blend;
     use mechacad_kernel::ops::{Profile, extrude};
     let profile = Profile::blended(

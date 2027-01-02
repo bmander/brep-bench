@@ -1,5 +1,5 @@
 {
-    let [r, h, a, b] = dimensions("vary-bevel", [5., 6., 1., 2.])?;
+    let [r, h, a, b] = [5., 6., 1., 2.];
     use mechacad_kernel::ops::{Profile, Segment, extrude};
     let path = Profile::new(
         _input.in_axes([0., -1., 0.], [1., 0., 0.])?,

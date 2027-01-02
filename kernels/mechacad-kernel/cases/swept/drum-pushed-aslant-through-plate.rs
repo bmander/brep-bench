@@ -1,6 +1,6 @@
 {
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
-    let [x, y, h, tilt, r, lean, span] = parameters("aslant-slot", [
+    let [x, y, h, tilt, r, lean, span] = drawn([
         ("length", 20.), ("width", 10.), ("thickness", 4.), ("tilt", 0.),
         ("radius", 2.), ("lean", 90.), ("span", 8.),
     ])?;

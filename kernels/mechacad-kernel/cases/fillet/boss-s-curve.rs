@@ -1,5 +1,5 @@
 {
-    let [x, y, t, a, f] = dimensions("raised-circle", [20., 20., 4., 5., 2.])?;
+    let [x, y, t, a, f] = [20., 20., 4., 5., 2.];
     use mechacad_kernel::ops::blend::{Region, Run};
     let outline = Run::circle([0., 0.], a)?;
     crate::solid_in::rim(

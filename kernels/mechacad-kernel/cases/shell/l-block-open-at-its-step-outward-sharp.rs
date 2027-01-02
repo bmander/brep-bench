@@ -1,5 +1,5 @@
 {
-    let [x, y, a, b, h, d] = dimensions("angle-side-wall", [20., 20., 5., 5., 20., 1.])?;
+    let [x, y, a, b, h, d] = [20., 20., 5., 5., 20., 1.];
     let source = mechacad_kernel::ops::Prismatic {
         frame: _input,
         height: h,

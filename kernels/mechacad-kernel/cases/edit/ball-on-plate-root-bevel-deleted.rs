@@ -1,5 +1,5 @@
 {
-    let [r, x, y, f] = dimensions("restore-crown", [3., 8., 2., 1.])?;
+    let [r, x, y, f] = [3., 8., 2., 1.];
     use mechacad_kernel::ops::blend::Flank::{Circular, Line};
     let stock = _input.blend_revolution(
         &[

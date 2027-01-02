@@ -1,8 +1,5 @@
 {
-    let [c0, w0, z0, sector, start, sweep, r, upper, depth, pitch] = dimensions(
-        "sector-hemisphere",
-        [10., 2., 2., 60., 30., 90., 1., 3., 0.25, 3.],
-    )?;
+    let [c0, w0, z0, sector, start, sweep, r, upper, depth, pitch] = [10f64, 2., 2., 60., 30., 90., 1., 3., 0.25, 3.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, Segment, revolve},

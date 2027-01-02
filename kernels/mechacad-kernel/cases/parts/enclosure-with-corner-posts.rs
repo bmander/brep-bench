@@ -1,5 +1,5 @@
 {
-    let [h, r, t, top, q] = dimensions("posted-tray", [25., 6., 2., 20., 1.5])?;
+    let [h, r, t, top, q] = [25., 6., 2., 20., 1.5];
     use mechacad_kernel::{Boolean::{Cut, Union}, ops::{Join, Opening, blend::Blend}};
     let (x, y) = (40., 25.);
     let block = _input.block_between([-x, -y, 0.], [x, y, h])?;

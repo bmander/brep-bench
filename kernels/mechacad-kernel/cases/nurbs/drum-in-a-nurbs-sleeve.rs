@@ -1,5 +1,5 @@
 {
-    let [r, h, q, z, t] = dimensions("drum-sleeve", [5., 10., 7., 2., 6.])?;
+    let [r, h, q, z, t] = [5., 10., 7., 2., 6.];
     use mechacad_kernel::{Boolean, boolean};
     let drum = _input.cylinder(r, h)?;
     let outer = _input.cylinder_between(q, z, z + t)?;

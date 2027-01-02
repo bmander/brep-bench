@@ -1,8 +1,5 @@
 {
-    let [c0, w0, z0, sector, start, sweep, r, q, h, depth, pitch] = dimensions(
-        "sector-taper",
-        [10., 2., 1., 60., 140., 140., 0.4, 1., 2., 0.6, 2.],
-    )?;
+    let [c0, w0, z0, sector, start, sweep, r, q, h, depth, pitch] = [10., 2., 1., 60., 140., 140., 0.4, 1., 2., 0.6, 2.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

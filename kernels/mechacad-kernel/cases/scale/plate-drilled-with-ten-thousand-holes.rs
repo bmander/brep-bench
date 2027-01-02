@@ -1,5 +1,5 @@
 {
-    let [t, r] = dimensions("ten-thousand", [2., 1.5])?;
+    let [t, r] = [2., 1.5];
     let mut drills = vec![];
     for i in 0..100 {
         for j in 0..100 {

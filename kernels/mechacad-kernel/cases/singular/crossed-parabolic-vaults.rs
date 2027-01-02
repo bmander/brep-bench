@@ -1,5 +1,5 @@
 {
-    let [w, top, low] = dimensions("parabolic-vaults", [3., 5., 2.])?;
+    let [w, top, low] = [3., 5., 2.];
     use mechacad_kernel::ops::{Profile, Segment, extrude};
     // Under a parabola from the top down to the low sides, drawn upright and extruded sideways.
     let vault = |normal: [f64; 3], across: [f64; 3]| {

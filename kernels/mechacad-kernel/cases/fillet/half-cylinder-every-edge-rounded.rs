@@ -1,5 +1,5 @@
 {
-    let [r, h, t] = dimensions("round-semicircle", [5., 10., 1.])?;
+    let [r, h, t] = [5., 10., 1.];
     crate::solid_in::half_round_bar(
         _input,
         r,

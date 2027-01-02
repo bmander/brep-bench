@@ -1,5 +1,5 @@
 {
-    let [head, neck, a, depth] = dimensions("t-slot-corner", [8., 4., 5., 12.])?;
+    let [head, neck, a, depth] = [8., 4., 5., 12.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::{Axis, Motion, Profile, revolve}};
     let plate = _input.block_between([0., 0., -20.], [100., 80., 0.])?;
     // The mill's half section, in distance from its axis and height.

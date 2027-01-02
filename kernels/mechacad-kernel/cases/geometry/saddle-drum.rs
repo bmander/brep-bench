@@ -1,5 +1,5 @@
 {
-    let [r, h, k] = dimensions("saddle", [8., 10., 0.125])?;
+    let [r, h, k] = [8., 10., 0.125];
     use mechacad_kernel::{nurbs::Net, ops::trim_below};
     let span = r * 1.25;
     let rise = k * span * span;

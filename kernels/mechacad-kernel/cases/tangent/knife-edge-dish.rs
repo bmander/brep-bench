@@ -1,5 +1,5 @@
 {
-    let [r, h] = dimensions("scooped-drum", [5., 10.])?;
+    let [r, h] = [5., 10.];
     use mechacad_kernel::{Boolean, ops};
     let stock = _input.cylinder(r, h)?;
     let tool = ops::sphere(r)?;

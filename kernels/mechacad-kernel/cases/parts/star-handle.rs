@@ -1,5 +1,5 @@
 {
-    let [t, q, r, b, h, angle] = dimensions("lobed-draft", [33.1, 15.9, 4., 3., 12., 2.])?;
+    let [t, q, r, b, h, angle] = [33.1, 15.9, 4., 3., 12., 2.];
     use mechacad_kernel::ops::Draft;
     use mechacad_kernel::ops::blend::{Carrier::*, Region, Run};
 

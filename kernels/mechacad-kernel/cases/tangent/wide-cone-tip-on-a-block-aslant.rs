@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r, z] = dimensions("tip-block", [10., 10., 4., 3., 3.])?;
+    let [x, y, h, r, z] = [10., 10., 4., 3., 3.];
     use mechacad_kernel::{Boolean, Placement};
     let tilt = Placement::from_plane([0.; 3], [1., 0.3, 3.], [1., 0., 0.])?;
     let tool = tilt.frustum(0., r, z)?;

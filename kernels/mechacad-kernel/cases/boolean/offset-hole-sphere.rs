@@ -1,5 +1,5 @@
 {
-    let [r, q, d, h] = dimensions("eccentric-hole", [20., 6., 5., 25.])?;
+    let [r, q, d, h] = [20., 6., 5., 25.];
     use mechacad_kernel::Boolean;
     let local = _input.in_axes([1., 0., 0.], [0., 0., -1.])?;
     let sphere = local.sphere(r)?;

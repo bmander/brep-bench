@@ -1,5 +1,5 @@
 {
-    let [x, y, h, slew, lean, c] = dimensions("bevel-to-slant", [40., 20., 12., 20., 15., 3.])?;
+    let [x, y, h, slew, lean, c] = [40f64, 20., 12., 20., 15., 3.];
     use mechacad_kernel::{Boolean, ops::blend::Blend};
     let [ty, tz] = [slew, lean].map(|a| a.to_radians().tan());
     let beyond = _input.half_space([x, 0., 0.], [-1., -ty, -tz])?;

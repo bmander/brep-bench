@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r, t] = dimensions("lift-rounded", [30., 10., 40., 3., 6.])?;
+    let [x, y, h, r, t] = [30., 10., 40., 3., 6.];
     use mechacad_kernel::ops::blend::Blend;
     use mechacad_kernel::ops::{Profile, extrude};
     let profile = Profile::blended(

@@ -1,5 +1,5 @@
 {
-    let [r, q] = dimensions("bored-ball", [5., 3.])?;
+    let [r, q] = [5., 3.];
     use mechacad_kernel::Boolean;
     let ball = _input
         .oriented([q, 0., ((r - q) * (r + q)).sqrt()], [0., 1., 0.])?

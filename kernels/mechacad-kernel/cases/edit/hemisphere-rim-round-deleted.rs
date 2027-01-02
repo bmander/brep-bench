@@ -1,5 +1,5 @@
 {
-    let [r, t] = dimensions("restore-hemisphere", [5., 1.])?;
+    let [r, t] = [5., 1.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Flank::{Circular, Line},

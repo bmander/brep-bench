@@ -1,5 +1,5 @@
 {
-    let [r, d, t] = dimensions("cap-bevel", [5., 1., 2.])?;
+    let [r, d, t] = [5., 1., 2.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Element::{Point, Sphere},

@@ -1,5 +1,5 @@
 {
-    let [span, rise, eaves] = dimensions("cross-vault", [12., 6., 10.])?;
+    let [span, rise, eaves] = [12., 6., 10.];
     use mechacad_kernel::{Boolean, boolean};
     let vault = include!("../../src/barrel.rs");
     boolean(

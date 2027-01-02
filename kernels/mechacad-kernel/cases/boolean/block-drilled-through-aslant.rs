@@ -1,5 +1,5 @@
 {
-    let [x, y, h, tilt, turn, r, u, v] = parameters("aslant-bore", [
+    let [x, y, h, tilt, turn, r, u, v] = drawn([
         ("length", 10.), ("width", 10.), ("height", 10.), ("tilt", 0.),
         ("turn", 0.), ("radius", 3.), ("x", 5.), ("y", 5.),
     ])?;

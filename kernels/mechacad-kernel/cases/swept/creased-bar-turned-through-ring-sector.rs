@@ -11,10 +11,7 @@
         side,
         tilt,
         draft,
-    ] = dimensions(
-        "sector-crease",
-        [10., 2., 1., 60., 140., 140., 3., 4., 2., 20., 2.],
-    )?;
+    ] = [10., 2., 1., 60., 140., 140., 3., 4., 2., 20., 2.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

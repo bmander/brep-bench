@@ -1,5 +1,5 @@
 {
-    let [c, r, d] = dimensions("intersect-rings", [5., 2., 1.])?;
+    let [c, r, d] = [5., 2., 1.];
     use mechacad_kernel::Boolean;
     let a = _input.torus(c, r)?;
     let b = _input.torus(c, r)?;

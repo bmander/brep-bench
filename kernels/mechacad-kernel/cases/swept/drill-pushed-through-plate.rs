@@ -1,5 +1,5 @@
 {
-    let [x, y, z, r, a] = dimensions("drill-point", [20., 10., 4., 2., 59.])?;
+    let [x, y, z, r, a] = [20., 10., 4., 2., 59.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let plate = _input.block_between([0., -y / 2., 0.], [x, y / 2., z])?;
     use mechacad_kernel::ops::{Axis, Profile, revolve};

@@ -1,5 +1,5 @@
 {
-    let [a, b, t, h, r] = dimensions("turned-round", [20., 12., 60., 100., 4.])?;
+    let [a, b, t, h, r] = [20., 12., 60., 100., 4.];
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let f = _input.in_axes([1., 0., 0.], [0., 0., 1.])?;
 

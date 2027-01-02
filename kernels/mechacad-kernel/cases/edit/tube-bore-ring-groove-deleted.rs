@@ -1,5 +1,5 @@
 {
-    let [r, q, h, a, b, c] = dimensions("strip-inner-groove", [10., 4., 20., 8., 4., 6.])?;
+    let [r, q, h, a, b, c] = [10., 4., 20., 8., 4., 6.];
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let profile = Profile::polygon(
         _input.in_axes([1., 0., 0.], [0., 0., 1.])?,

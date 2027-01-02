@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [a, b, c, d] = parameters("disphenoid", [
+    let [a, b, c, d] = drawn([
         ("half_length", 3.), ("half_width", 3.), ("half_height", 3.), ("growth", 1.),
     ])?;
     _input

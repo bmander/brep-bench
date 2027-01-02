@@ -1,5 +1,5 @@
 {
-    let [x, w, h, d] = dimensions("ring-square-out", [10., 3., 2., 1.])?;
+    let [x, w, h, d] = [10., 3., 2., 1.];
     let prism = mechacad_kernel::ops::Prismatic {
         frame: _input,
         height: h,

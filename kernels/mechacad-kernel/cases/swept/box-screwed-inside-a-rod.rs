@@ -1,6 +1,6 @@
 {
     let [r, h, x, w, y, z, t, p, n] =
-        dimensions("screw-box", [5., 20., 2.5, 1., 0.5, 2., 1., 4., 2.])?;
+        [5., 20., 2.5, 1., 0.5, 2., 1., 4., 2.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let frame = _input;
     let rod = frame.cylinder(r, h)?;

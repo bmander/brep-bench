@@ -1,5 +1,5 @@
 {
-    let [r, h, w, d] = dimensions("groove-chord", [5., 30., 10., 3.])?;
+    let [r, h, w, d] = [5., 30., 10., 3.];
     use mechacad_kernel::ops::{Profile, blend::Blend, extrude};
     let plane = _input
         .at([0., w, 0.])?

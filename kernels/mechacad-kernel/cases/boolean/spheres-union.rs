@@ -1,5 +1,5 @@
 {
-    let [r, q, d] = dimensions("balls-union", [5., 5., 6.])?;
+    let [r, q, d] = [5., 5., 6.];
     use mechacad_kernel::Boolean;
     let first = _input.sphere(r)?;
     let local = mechacad_kernel::ops::sphere(q)?;

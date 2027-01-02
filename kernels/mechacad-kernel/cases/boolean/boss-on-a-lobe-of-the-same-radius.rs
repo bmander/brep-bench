@@ -1,5 +1,5 @@
 {
-    let [m, r, w, f, t, h] = dimensions("lobe-boss", [30., 10., 4., 6., 10., 30.])?;
+    let [m, r, w, f, t, h] = [30., 10., 4., 6., 10., 30.];
     use mechacad_kernel::{
         Boolean,
         ops::{Disk, Profile, Strip, extrude},

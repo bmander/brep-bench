@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r, t] = dimensions("raise-drilled", [40., 30., 10., 5., 6.])?;
+    let [x, y, h, r, t] = [40., 30., 10., 5., 6.];
     use mechacad_kernel::ops::{Path, Profile, sweep};
     let outline = Profile::polygon(_input, &[[0., 0.], [x, 0.], [x, y], [0., y]])?;
     let holes = [Profile::disk_at(_input, [x / 2., y / 2.], r)?];

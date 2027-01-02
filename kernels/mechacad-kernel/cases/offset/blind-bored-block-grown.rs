@@ -1,8 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [x, y, h, fillet, diameter, depth, d] = parameters(
-        "bored",
-        [
+    let [x, y, h, fillet, diameter, depth, d] = drawn([
             ("length", 20.),
             ("width", 20.),
             ("height", 10.),
@@ -10,8 +8,7 @@
             ("diameter", 6.),
             ("depth", 8.),
             ("growth", 4.),
-        ],
-    )?;
+        ])?;
     mechacad_kernel::ops::BoredStock {
         frame: _input,
         size: [x, y, h],

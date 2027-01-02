@@ -1,5 +1,5 @@
 {
-    let [x, y, w, t] = dimensions("elbow-out", [10., 10., 8., 1.])?;
+    let [x, y, w, t] = [10., 10., 8., 1.];
     use mechacad_kernel::ops::{Join, Sheet};
     crate::solid_in::thicken(
         Sheet::Folded {

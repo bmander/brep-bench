@@ -1,8 +1,5 @@
 {
-    let [a, w, h, span, start, end, x, tilt, r, b, t] = dimensions(
-        "oblique-stem",
-        [8., 4., 1., 60., 140., 30., 10., 20., 0.8, 0.4, 3.],
-    )?;
+    let [a, w, h, span, start, end, x, tilt, r, b, t] = [8., 4., 1., 60., 140., 30., 10., 20., 0.8, 0.4, 3.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

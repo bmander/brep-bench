@@ -1,6 +1,6 @@
 {
     let [x, y, t, a, e, h, r, d] =
-        dimensions("breakout-post", [100., 100., 20., 15., 5., 40., 6., 1.5])?;
+        [100., 100., 20., 15., 5., 40., 6., 1.5];
     use mechacad_kernel::{Boolean, boolean};
     let base = _input.at([x / 2. - e, 0., 0.])?;
     let plate = base.block_between([e - x, -y / 2., 0.], [e, y / 2., t])?;

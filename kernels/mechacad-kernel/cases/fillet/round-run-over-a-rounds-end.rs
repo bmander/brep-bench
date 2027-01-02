@@ -1,5 +1,5 @@
 {
-    let [x, y, h, radius, r] = dimensions("round-over-round", [30., 20., 12., 4., 1.5])?;
+    let [x, y, h, radius, r] = [30., 20., 12., 4., 1.5];
     use mechacad_kernel::ops::blend::Blend;
     let part = crate::solid_in::model(_input.block(x, y, h)?)?;
     let edge = crate::pick::corner(&part, ([0., 1., 0.], 0.), ([0., 0., 1.], h));

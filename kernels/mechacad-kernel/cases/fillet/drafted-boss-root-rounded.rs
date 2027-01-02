@@ -1,5 +1,5 @@
 {
-    let [a, b, r, h, lean, c] = dimensions("boss-root-round", [10., 5., 5., 12., 5., 2.])?;
+    let [a, b, r, h, lean, c] = [10., 5., 5., 12., 5., 2.];
     use mechacad_kernel::ops::blend::{Blend, EdgeSet};
     let part = crate::solid_in::model(crate::stock::drafted_boss(_input, [a, b, r, h, lean])?)?;
     let root = part.edges().filter(|e| {

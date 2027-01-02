@@ -1,6 +1,6 @@
 {
     // Straight rails, each a quarter turn on, as cubics.
-    let [r] = dimensions("corner-on", [10.])?;
+    let [r] = [10.];
     let corners = [[r, -r], [r, r], [-r, r], [-r, -r]];
     let rails: Vec<[[f64; 3]; 4]> = (0..4)
         .map(|i| {

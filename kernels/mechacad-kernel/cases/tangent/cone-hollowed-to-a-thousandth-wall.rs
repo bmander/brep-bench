@@ -1,5 +1,5 @@
 {
-    let [r, h, d] = dimensions("thin-taper", [5., 10., 0.001])?;
+    let [r, h, d] = [5., 10., 0.001];
     use mechacad_kernel::Boolean;
     let outer = _input.frustum(r, 0., h)?;
     let inner = _input.frustum(r - d, 0., h)?;

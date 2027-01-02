@@ -1,6 +1,6 @@
 {
     let [major, pitch, start, slope, shank_len, before, after] =
-        dimensions("ridge-runout", [4., 1.25, 7.5, 3.125, 7.5, 1.25, 2.5])?;
+        [4., 1.25, 7.5, 3.125, 7.5, 1.25, 2.5];
     let end = start + slope + shank_len;
     use mechacad_kernel::{
         Boolean, Screw,

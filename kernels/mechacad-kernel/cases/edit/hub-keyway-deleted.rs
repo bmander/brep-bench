@@ -1,5 +1,5 @@
 {
-    let [r, q, h, w, d] = dimensions("strip-bore-channel", [10., 4., 20., 1., 5.])?;
+    let [r, q, h, w, d] = [10., 4., 20., 1., 5.];
     use mechacad_kernel::{Boolean, boolean_general};
     let body = _input.cylinder(r, h)?;
     let bore = _input.cylinder(q, h)?;

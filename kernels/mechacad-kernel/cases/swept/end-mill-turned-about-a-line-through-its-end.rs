@@ -1,6 +1,6 @@
 {
     let [x, y, h, d, r, depth, l, span] =
-        dimensions("swing-pocket", [10., 10., 5., 1.5, 3., 2., 4., 120.])?;
+        [10., 10., 5., 1.5, 3., 2., 4., 120.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let plate = _input.block_between([-x, -y, -h], [x, y, 0.])?;
 

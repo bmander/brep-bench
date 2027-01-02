@@ -1,5 +1,5 @@
 {
-    let [r, h, c, b, gap] = dimensions("rod-flute", [5., 20., 6., 2., 5.5])?;
+    let [r, h, c, b, gap] = [5., 20., 6., 2., 5.5];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let rod = _input.cylinder(r, h)?;
     let wheel =

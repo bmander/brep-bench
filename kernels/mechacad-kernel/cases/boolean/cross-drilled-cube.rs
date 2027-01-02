@@ -1,5 +1,5 @@
 {
-    let [side, r] = dimensions("drill-grid", [30., 2.5])?;
+    let [side, r] = [30., 2.5];
     use mechacad_kernel::Boolean;
     let mut stock = _input.block_between([0.; 3], [side; 3])?;
     let stations = [side / 4., side / 2., 3. * side / 4.];

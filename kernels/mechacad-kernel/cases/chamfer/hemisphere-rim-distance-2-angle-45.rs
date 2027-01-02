@@ -1,5 +1,5 @@
 {
-    let [r, d, angle] = dimensions("hemisphere-rim", [5., 2., 45.])?;
+    let [r, d, angle] = [5., 2., 45.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Element::{Point, Sphere},

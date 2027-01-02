@@ -1,6 +1,6 @@
 {
     let [r, h, a, b, d, e, x, z, length] =
-        dimensions("slid-beads", [5., 20., 6., 2., 1.5, 1.5, 11.5, 9., 40.])?;
+        [5., 20., 6., 2., 1.5, 1.5, 11.5, 9., 40.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let stock = _input.cylinder(r, h)?;
     let first = Placement::IDENTITY.torus(a, b)?;

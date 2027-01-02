@@ -1,5 +1,5 @@
 {
-    let [r, h, t] = dimensions("restore-drum-two", [6., 10., 2.])?;
+    let [r, h, t] = [6., 10., 2.];
     use mechacad_kernel::ops::blend::Blend;
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let profile = Profile::blended(

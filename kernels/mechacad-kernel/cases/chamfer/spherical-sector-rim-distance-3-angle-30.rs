@@ -1,5 +1,5 @@
 {
-    let [r, z, d, angle] = dimensions("sector-rim", [5., 3., 3., 30.])?;
+    let [r, z, d, angle] = [5., 3., 3., 30.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Element::{Point, Sphere},

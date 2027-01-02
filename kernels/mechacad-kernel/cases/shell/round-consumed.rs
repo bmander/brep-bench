@@ -1,6 +1,6 @@
 {
 use crate::solid_in::Wall;
-    let [x, y, h, r, d] = dimensions("tray", [20., 14., 10., 2., 3.])?;
+    let [x, y, h, r, d] = [20., 14., 10., 2., 3.];
     use mechacad_kernel::ops::{Join, Opening};
     let source = mechacad_kernel::ops::Prismatic {
         frame: _input,

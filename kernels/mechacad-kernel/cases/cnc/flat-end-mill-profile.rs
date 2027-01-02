@@ -1,8 +1,5 @@
 {
-    let [x, y, h, w, z, a, b, f, r, l, d] = dimensions(
-        "cross-track",
-        [120., 90., 15., 80., 70., 30., 30., 6., 3., 20., 9.],
-    )?;
+    let [x, y, h, w, z, a, b, f, r, l, d] = [120., 90., 15., 80., 70., 30., 30., 6., 3., 20., 9.];
     use mechacad_kernel::ops::blend::{EndMill, Run};
     let [u, v, p, q] = [(x - w) / 2., (x + w) / 2., (x - a) / 2., (x + a) / 2.];
     let [j, k, m, n] = [(y - z) / 2., (y + z) / 2., (y - b) / 2., (y + b) / 2.];

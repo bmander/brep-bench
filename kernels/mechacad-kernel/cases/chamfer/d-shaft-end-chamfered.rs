@@ -1,5 +1,5 @@
 {
-    let [r, l, flat, c] = dimensions("d-shaft-bevel", [10., 30., 7., 2.])?;
+    let [r, l, flat, c] = [10., 30., 7., 2.];
     use mechacad_kernel::{Boolean, ops::blend::Blend};
     let shaft = _input.cylinder(r, l)?;
     let side = _input.block_between([-r - 1., flat, -1.], [r + 1., r + 1., l + 1.])?;

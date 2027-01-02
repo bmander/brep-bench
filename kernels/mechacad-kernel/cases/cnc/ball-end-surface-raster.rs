@@ -1,5 +1,5 @@
 {
-    let [x, y, h, z, wave, r, l] = dimensions("surface-raster", [100., 80., 15., 5., 4., 3., 30.])?;
+    let [x, y, h, z, wave, r, l] = [100., 80., 15., 5., 4., 3., 30.];
     let shape = |i: i32, n: i32| {
         let k = i.rem_euclid(2 * n);
         let a = k % n;

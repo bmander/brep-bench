@@ -1,6 +1,6 @@
 {
     let [a, w, h, x, y, r, t, tilt, span] =
-        dimensions("oblique-turn", [3., 5., 2.5, 5., 1.2, 1., 1.5, 25., 100.])?;
+        [3., 5., 2.5, 5., 1.2, 1., 1.5, 25., 100.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

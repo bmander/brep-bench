@@ -1,5 +1,5 @@
 {
-    let [major, pitch, flat, h, lip] = dimensions("ridge-nut", [3., 1., 5., 5.2, 0.24])?;
+    let [major, pitch, flat, h, lip] = [3., 1., 5., 5.2, 0.24];
     use mechacad_kernel::Screw;
     let s = 3f64.sqrt();
     let r = major - pitch * 5. * s / 16.;

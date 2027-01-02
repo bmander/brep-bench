@@ -1,5 +1,5 @@
 {
-    let [r, q, h, d] = dimensions("joined-crossing", [2., 5.5, 13., 0.000005])?;
+    let [r, q, h, d] = [2., 5.5, 13., 0.000005];
     use mechacad_kernel::{Boolean, Placement};
     let p = Placement::IDENTITY;
     let x = p.in_axes([0., 1., 0.], [0., 0., 1.])?;

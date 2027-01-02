@@ -1,8 +1,5 @@
 {
-    let [c0, w0, z0, sector, start, sweep, r, depth, length, angle] = dimensions(
-        "sector-drill",
-        [10., 2., 1., 60., 140., 30., 1., 0.8, 3., 59.],
-    )?;
+    let [c0, w0, z0, sector, start, sweep, r, depth, length, angle] = [10., 2., 1., 60., 140., 30., 1., 0.8, 3., 59.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

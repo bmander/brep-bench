@@ -1,5 +1,5 @@
 {
-    let [x, y, r, h, f] = dimensions("strip-stem", [8., 4., 3., 8., 1.])?;
+    let [x, y, r, h, f] = [8., 4., 3., 8., 1.];
     use mechacad_kernel::ops::blend::Blend;
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let profile = Profile::blended(

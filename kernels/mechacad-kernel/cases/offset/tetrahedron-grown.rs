@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [a, d] = dimensions("tetra-out", [3., 1.])?;
+    let [a, d] = [3., 1.];
     _input
         .convex_polyhedron(
             &[[a, a, a], [a, -a, -a], [-a, a, -a], [-a, -a, a]],

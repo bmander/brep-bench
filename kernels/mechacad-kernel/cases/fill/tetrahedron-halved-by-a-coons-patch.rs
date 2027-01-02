@@ -1,5 +1,5 @@
 {
-    let [s] = dimensions("coons-halves", [10.])?;
+    let [s] = [10.];
     use mechacad_kernel::{Facing, Solid, nurbs::Net};
     let at = |p: [f64; 3]| _input.point(p).map(|[x, y, z]| [x, y, z, 1.]);
     let [a, b] = [at([s, s, s])?, at([s, -s, -s])?];

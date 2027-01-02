@@ -1,5 +1,5 @@
 {
-    let [r] = dimensions("half-ball", [5.])?;
+    let [r] = [5.];
     use mechacad_kernel::ops::{Join, Sheet};
     crate::solid_in::thicken(
         Sheet::Cap {

@@ -1,5 +1,5 @@
 {
-    let [r, u, v] = dimensions("steinmetz-common", [3. * 1., 10. * 1., 10. * 1.])?;
+    let [r, u, v] = [3. * 1., 10. * 1., 10. * 1.];
     use mechacad_kernel::{Boolean, Placement, boolean};
 
     let p = Placement::IDENTITY;

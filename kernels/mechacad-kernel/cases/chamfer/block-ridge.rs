@@ -1,5 +1,5 @@
 {
-    let [r, y, h] = dimensions("ridge", [2., 6., 10.])?;
+    let [r, y, h] = [2., 6., 10.];
     use mechacad_kernel::ops::blend::Blend;
 
     let p = _input.in_axes([0., 1., 0.], [0., 0., 1.])?;

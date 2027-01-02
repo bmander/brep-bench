@@ -1,5 +1,5 @@
 {
-    let [c, r] = dimensions("villarceau", [50000., 30000.])?;
+    let [c, r] = [50000., 30000.];
     use mechacad_kernel::{Boolean, boolean};
 
     let ring = _input.torus(c, r)?;

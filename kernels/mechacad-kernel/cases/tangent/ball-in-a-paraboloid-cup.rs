@@ -1,5 +1,5 @@
 {
-    let [r] = dimensions("rim-ball-bowl", [5.])?;
+    let [r] = [5f64];
     use mechacad_kernel::Boolean;
     let cup = _input.paraboloid((2. * r * r).sqrt(), r)?;
     let ball = _input.sphere(r)?;

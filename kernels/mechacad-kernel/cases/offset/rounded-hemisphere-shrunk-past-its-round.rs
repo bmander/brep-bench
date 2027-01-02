@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [r, f, d] = dimensions("round-cap-in", [5., 1., 1.5])?;
+    let [r, f, d] = [5., 1., 1.5];
     let q = mechacad_kernel::ops::BallSection {
         frame: _input,
         center: 0.,

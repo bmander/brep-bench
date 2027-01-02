@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [r, q, h, a, d] = dimensions("flange-roll", [8., 11., 6., 0.8, 1.])?;
+    let [r, q, h, a, d] = [8., 11., 6., 0.8, 1.];
     let q = mechacad_kernel::ops::Turned {
         frame: _input,
         stations: &[

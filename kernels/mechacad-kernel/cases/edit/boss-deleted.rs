@@ -1,5 +1,5 @@
 {
-    let [x, y, r, h] = dimensions("drop-stem", [8., 4., 3., 8.])?;
+    let [x, y, r, h] = [8., 4., 3., 8.];
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let profile = Profile::polygon(
         _input.in_axes([1., 0., 0.], [0., 0., 1.])?,

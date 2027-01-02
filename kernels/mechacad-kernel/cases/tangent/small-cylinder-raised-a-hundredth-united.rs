@@ -1,5 +1,5 @@
 {
-    let [r, h, d] = dimensions("shift-drum-union", [0.00075, 0.0015, 0.000015])?;
+    let [r, h, d] = [0.00075, 0.0015, 0.000015];
     use mechacad_kernel::Boolean;
     let first = _input.cylinder_between(r, 0., h)?;
     let b = _input.cylinder_between(r, d, h + d)?;

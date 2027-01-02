@@ -1,5 +1,5 @@
 {
-    let [a, b, c, r, k] = dimensions("box-and-spheroid", [6., 4., 2.5, 3., 1.5])?;
+    let [a, b, c, r, k] = [6., 4., 2.5, 3., 1.5];
     // Stretched along z the spheroid is a ball.
     let axis = _input.vector([0., 0., 1.]);
     let far = {

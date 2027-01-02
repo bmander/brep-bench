@@ -1,5 +1,5 @@
 {
-    let [r, h, a, b] = dimensions("vary-rim", [5., 6., 1., 2.])?;
+    let [r, h, a, b] = [5., 6., 1., 2.];
     crate::solid_in::half_round_bar(
         _input.in_axes([0., -1., 0.], [1., 0., 0.])?,
         r,

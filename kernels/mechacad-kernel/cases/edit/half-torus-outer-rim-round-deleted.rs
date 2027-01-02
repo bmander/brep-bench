@@ -1,5 +1,5 @@
 {
-    let [c, r, t] = dimensions("restore-ring", [6., 2., 0.5])?;
+    let [c, r, t] = [6., 2., 0.5];
     use mechacad_kernel::ops::blend::{
         Blend,
         Flank::{Circular, Line},

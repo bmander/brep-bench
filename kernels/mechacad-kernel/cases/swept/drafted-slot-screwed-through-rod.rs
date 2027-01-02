@@ -1,6 +1,6 @@
 {
     let [r, h, x, l, p, b, t, angle] =
-        dimensions("screw-slot", [5., 20., 4., 8., 6., 1., 1.5, 3.])?;
+        [5., 20., 4., 8., 6., 1., 1.5, 3.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let rod = _input.cylinder(r, h)?;
     let frame = Placement::new([x, 0., 0.], [0., 1., 0.], [0., 0., 1.])?;

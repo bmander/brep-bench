@@ -1,5 +1,5 @@
 {
-    let [r, h, d] = dimensions("equal-crossing", [3.5, 7., 0.0002])?;
+    let [r, h, d] = [3.5, 7., 0.0002];
     use mechacad_kernel::{Boolean, Placement};
     let p = Placement::IDENTITY;
     let x = p.in_axes([0., 1., 0.], [0., 0., 1.])?;

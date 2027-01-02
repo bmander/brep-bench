@@ -1,6 +1,6 @@
 {
     let [x, y, t, h, d, p, q, r, b, z] =
-        dimensions("post-array", [36., 24., 3., 16., 13., 7., 7., 5., 2., 8.])?;
+        [36., 24., 3., 16., 13., 7., 7., 5., 2., 8.];
     let (u, v) = (x - t - p, y - t - q);
     use mechacad_kernel::ops::Profile;
     use mechacad_kernel::ops::relief;

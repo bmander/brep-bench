@@ -1,6 +1,6 @@
 {
     let [x, y, a, b, f, d, h, z] =
-        dimensions("rounded-recess", [20., 15., 10., 7., 2., 3., 10., 4.])?;
+        [20., 15., 10., 7., 2., 3., 10., 4.];
     let prism = mechacad_kernel::ops::Prismatic {
         frame: _input,
         height: h,

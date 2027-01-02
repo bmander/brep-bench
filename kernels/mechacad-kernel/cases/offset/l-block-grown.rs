@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [x, y, a, b, h, d] = dimensions("angle-out", [20., 15., 5., 5., 8., 1.])?;
+    let [x, y, a, b, h, d] = [20., 15., 5., 5., 8., 1.];
     use mechacad_kernel::ops::Join;
     let prism = mechacad_kernel::ops::Prismatic {
         frame: _input,

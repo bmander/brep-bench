@@ -1,6 +1,6 @@
 {
     let [x, y, h, z, length, a, b, tilt] =
-        dimensions("lean-ring", [8., 8., 8., 4., 8., 3., 1., 35.])?;
+        [8., 8., 8., 4., 8., 3., 1., 35.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let stock = _input.block_between([-x, -y, -h], [x, y, 0.])?;
     let (s, c) = tilt.to_radians().sin_cos();

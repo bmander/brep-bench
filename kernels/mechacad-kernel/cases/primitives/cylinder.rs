@@ -1,4 +1,4 @@
 {
-    let [r, h] = dimensions("cylinder", [5., 10.])?;
+    let [r, h] = [5., 10.];
     _input.cylinder(r, h)
 }

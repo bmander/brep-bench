@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [x, y, h, r, d] = dimensions("bored-through", [20., 20., 4., 3., 1.])?;
+    let [x, y, h, r, d] = [20., 20., 4., 3., 1.];
     mechacad_kernel::ops::BoredStock {
         frame: _input,
         size: [x, y, h],

@@ -1,5 +1,5 @@
 {
-    let [x, y, h, d, z] = dimensions("box-taper-cap", [20., 10., 6., 1., 2.])?;
+    let [x, y, h, d, z] = [20., 10., 6., 1., 2.];
     use mechacad_kernel::ops::blend::{Blend, Corner, Edges};
     let poly = _input.block(x, y, h)?;
     let part = crate::solid_in::model(poly)?;

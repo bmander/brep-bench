@@ -1,6 +1,6 @@
 {
     let [x, y, h, tilt, a, w, z, l, len] =
-        dimensions("lean-core", [10., 10., 4., 30., 1.5, 1., 6., 12., 24.])?;
+        [10., 10., 4., 30., 1.5, 1., 6., 12., 24.];
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let plate = _input.block_between([-x, -y, 0.], [x, y, h])?;

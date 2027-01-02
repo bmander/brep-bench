@@ -1,5 +1,5 @@
 {
-    let [r, h, q, f] = dimensions("restore-dome", [4., 6., 5., 1.])?;
+    let [r, h, q, f] = [4f64, 6., 5., 1.];
     let z = h - ((q - r) * (q + r)).sqrt();
     use mechacad_kernel::ops::blend::{
         Blend,

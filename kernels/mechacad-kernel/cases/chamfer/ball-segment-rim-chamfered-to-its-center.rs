@@ -1,5 +1,5 @@
 {
-    let [r, z, d] = dimensions("zone-center", [5., 3., 1.])?;
+    let [r, z, d] = [5., 3., 1.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Element::{Point, Sphere},

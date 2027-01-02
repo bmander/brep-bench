@@ -1,5 +1,5 @@
 {
-    let [x, y, u, v, z, h, a] = dimensions("draft-pocket", [40., 30., 8., 8., 5., 10., 5.])?;
+    let [x, y, u, v, z, h, a] = [40., 30., 8., 8., 5., 10., 5.];
     use mechacad_kernel::ops::Draft;
     let profile = [[u, v], [x - u, v], [x - u, y - v], [u, y - v]];
     let law = Draft {

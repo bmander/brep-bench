@@ -2,8 +2,16 @@
 use mechacad_kernel::{Build, Point, Refusal, sew_step_bytes};
 
 /// Sew flat faces, each given by its corners alone and sharing nothing with
-/// the others.
+/// the others. The faces turn the same way about the solid, seen from outside.
 pub fn sew(faces: &[Vec<Point>], tolerance: f64) -> Build {
+    let apart = |a: Point, b: Point| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt();
+    if faces.is_empty()
+        || (faces.iter()).any(|f| {
+            f.len() < 3 || (0..f.len()).any(|i| apart(f[i], f[(i + 1) % f.len()]) <= tolerance)
+        })
+    {
+        return Err(Refusal::InvalidInput);
+    }
     let mut rows = vec![];
     let mut add = |row: String| {
         rows.push(row);
@@ -80,8 +88,16 @@ pub fn sew(faces: &[Vec<Point>], tolerance: f64) -> Build {
         text += &format!("#{}={row};\n", i + 1)
     }
     text += "ENDSEC;\nEND-ISO-10303-21;\n";
-    sew_step_bytes(text.as_bytes(), tolerance)
+    let sewn = sew_step_bytes(text.as_bytes(), tolerance);
+    // The kernel also calls a boundary invalid that has no faces, or an edge within the tolerance.
+    // Those are turned away above, so here it means that the faces don't close.
+    if matches!(sewn, Err(Refusal::InvalidBoundary)) {
+        crate::OPEN.set(true);
+        return crate::because("the faces sewn do not close within the tolerance", sewn);
+    }
+    sewn
 }
+
 /// Two halves of a block without the faces at the gap between them, sewn.
 pub fn halves(p: mechacad_kernel::Placement, gap: f64) -> Build {
     let mut faces = vec![];

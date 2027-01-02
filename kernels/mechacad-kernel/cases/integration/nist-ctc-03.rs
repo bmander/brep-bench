@@ -1,6 +1,6 @@
 {
     // Dimensions from NIST MBE PMI CTC-03, public domain.
-    use crate::stock::{Enclosure, enclosure};
+    use crate::enclosure::{Enclosure, enclosure};
     let [
         bore1,
         bore2,
@@ -12,12 +12,9 @@
         port_radius,
         inset,
         bolt,
-    ] = dimensions(
-        "enclosure-holes",
-        [
+    ] = [
             25.4, 19.05, 7.9375, 7.9375, 7.9375, 7.9375, 9.525, 13.5255, 16.764, 2.38125,
-        ],
-    )?;
+        ];
     enclosure(
         Enclosure {
             plan: [-241.3, 0., 59.98972, 425.45508, 485.4448],

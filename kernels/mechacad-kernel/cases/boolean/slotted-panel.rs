@@ -1,5 +1,5 @@
 {
-    let [t, half, r] = dimensions("slotted-panel", [3., 4., 2.])?;
+    let [t, half, r] = [3., 4., 2.];
     use mechacad_kernel::ops::{Profile, extrude};
     let mut panel = _input.block(200., 120., t)?;
     for i in 0..12 {

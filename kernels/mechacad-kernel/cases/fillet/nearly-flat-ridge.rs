@@ -1,5 +1,5 @@
 {
-    let [x, y, h, alpha, r] = dimensions("roof-round", [4., 5., 6., 0.5, 180.])?;
+    let [x, y, h, alpha, r] = [4., 5., 6., 0.5, 180.];
     use mechacad_kernel::ops::blend::Blend;
 
     let p = _input;

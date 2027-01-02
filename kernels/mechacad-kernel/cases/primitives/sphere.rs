@@ -1,4 +1,4 @@
 {
-    let [r] = dimensions("ball", [5.])?;
+    let [r] = [5.];
     _input.sphere(r)
 }

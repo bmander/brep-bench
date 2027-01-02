@@ -1,5 +1,5 @@
 {
-    let [c, r, d] = dimensions("torus-inner", [6., 2., 1.])?;
+    let [c, r, d] = [6., 2., 1.];
     use mechacad_kernel::ops::{Join, Sheet};
     crate::solid_in::thicken(
         Sheet::TorusHalf {

@@ -1,5 +1,5 @@
 {
-    let [r] = dimensions("three-quarter-ball", [5.])?;
+    let [r] = [5.];
     use mechacad_kernel::{Boolean, boolean};
     let q = _input.in_axes([0., 1., 0.], [0., 0., 1.])?;
     let first = _input.sphere(r)?;

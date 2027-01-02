@@ -11,10 +11,7 @@
         relief,
         lead,
         band,
-    ] = dimensions(
-        "ridge-knurl",
-        [14.75, 0.3, 13850., 1050., 2.7, 1.2, 6.8, 2., 1.6, 1., 8.2],
-    )?;
+    ] = [14.75, 0.3, 13850., 1050., 2.7, 1.2, 6.8, 2., 1.6, 1., 8.2];
     // Subtract in drawing units before rounding the root to millimetres.
     let root = (inner_um - depth_um) / 1000.;
     let inner = inner_um / 1000.;

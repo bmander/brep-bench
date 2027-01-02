@@ -1,5 +1,5 @@
 {
-    let [r, q, h, z, f] = dimensions("restore-tapered-stem", [5., 2., 6., 4., 1.])?;
+    let [r, q, h, z, f] = [5., 2., 6., 4., 1.];
     use mechacad_kernel::ops::blend::Blend;
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let profile = Profile::blended(

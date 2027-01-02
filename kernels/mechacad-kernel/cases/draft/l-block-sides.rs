@@ -1,5 +1,5 @@
 {
-    let [x, y, w, h, a] = dimensions("draft-elbow", [30., 25., 10., 12., 6.])?;
+    let [x, y, w, h, a] = [30f64, 25., 10., 12., 6.];
     use mechacad_kernel::ops::Draft;
     let profile = [[0., 0.], [x, 0.], [x, w], [w, w], [w, y], [0., y]];
     let law = Draft {

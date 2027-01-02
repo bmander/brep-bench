@@ -1,8 +1,5 @@
 {
-    let [mx, my, h, dx, dy, a, b, r, l, f, z, tilt] = dimensions(
-        "trace-round",
-        [6., 6., 8., 30., 20., 10., 10., 2., 3., 0.5, 1., 30.],
-    )?;
+    let [mx, my, h, dx, dy, a, b, r, l, f, z, tilt] = [6., 6., 8., 30., 20., 10., 10., 2., 3., 0.5, 1., 30.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let stock = _input.block_between([-mx, -my, -h], [dx + mx, dy + my, 0.])?;
     let (s, c) = tilt.to_radians().sin_cos();

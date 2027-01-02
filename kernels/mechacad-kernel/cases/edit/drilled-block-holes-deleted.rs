@@ -1,7 +1,7 @@
 {
     use mechacad_kernel::{Boolean, FaceSet, ssi::Surface};
     let [count, deleted, pitch] = drawn([("count", 1.), ("deleted", 1.), ("pitch", 8.)])?;
-    let [x, y, h, r] = parameters("hole-deleted", [
+    let [x, y, h, r] = drawn([
         ("length", 20.), ("width", 10.), ("height", 10.), ("radius", 3.),
     ])?;
     let place = |k: usize| x / 2. + (k as f64 - (count - 1.) / 2.) * pitch;

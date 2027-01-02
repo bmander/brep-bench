@@ -1,5 +1,5 @@
 {
-    let [x, y, z, r, t, slope] = dimensions("vee-groove", [20., 10., 10., 6., 2., 3_f64.sqrt()])?;
+    let [x, y, z, r, t, slope] = [20., 10., 10., 6., 2., 3_f64.sqrt()];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

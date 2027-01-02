@@ -1,6 +1,6 @@
 {
     let [a, b, z, q, slope, i, x, y] =
-        dimensions("fold-notch", [1., 1., 0.8, 0.2, 0.1, 0.05, 0.5, 0.5])?;
+        [1., 1., 0.8, 0.2, 0.1, 0.05, 0.5, 0.5];
     use mechacad_kernel::{Boolean, boolean, nurbs::Net};
     let heights = [z, q, z, q, z];
     let mut poles = vec![];

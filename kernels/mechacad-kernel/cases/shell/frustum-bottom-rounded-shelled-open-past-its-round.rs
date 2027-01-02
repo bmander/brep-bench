@@ -1,6 +1,6 @@
 {
 use crate::solid_in::Wall;
-    let [r, q, h, f, d] = dimensions("filleted-taper-open", [6., 3., 6., 1.5, 2.0])?;
+    let [r, q, h, f, d] = [6., 3., 6., 1.5, 2.0];
     use mechacad_kernel::ops::Opening;
     let section = mechacad_kernel::ops::Turned {
         frame: _input,

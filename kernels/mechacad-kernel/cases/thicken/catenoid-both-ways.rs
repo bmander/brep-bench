@@ -1,5 +1,5 @@
 {
-    let [a, d] = dimensions("catenoid-wall", [4., 0.5])?;
+    let [a, d] = [4., 0.5];
     use mechacad_kernel::ops::{Join, Segment, Sheet};
     // (a cosh u, a u) by its Taylor polynomials, eight along the way. What
     // they leave out is less than 1e-15.

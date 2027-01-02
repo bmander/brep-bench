@@ -1,5 +1,5 @@
 {
-    let [r, q, h, a, b, c] = dimensions("strip-taper-groove", [6., 3., 20., 8., 4., 4.])?;
+    let [r, q, h, a, b, c] = [6., 3., 20., 8., 4., 4.];
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let profile = Profile::polygon(
         _input.in_axes([1., 0., 0.], [0., 0., 1.])?,

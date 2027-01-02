@@ -1,5 +1,5 @@
 {
-    let [r, c, h] = dimensions("joined-elbow", [20., 18., 40.])?;
+    let [r, c, h] = [20., 18., 40.];
     use mechacad_kernel::ops::{CircularPath, sweep_disk};
     let plane = _input.in_axes([0., 0., 1.], [1., 0., 0.])?;
     let spine = CircularPath {

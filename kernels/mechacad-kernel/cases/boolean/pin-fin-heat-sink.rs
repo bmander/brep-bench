@@ -1,5 +1,5 @@
 {
-    let [p, w, base, fin] = dimensions("pin-fins", [4., 2., 4., 10.])?;
+    let [p, w, base, fin] = [4., 2., 4., 10.];
     let mut sink = _input.block(15. * p, 10. * p, base + fin)?;
     let mut mill = |low: [f64; 2], high: [f64; 2]| {
         let tool = _input.block_between([low[0], low[1], base], [high[0], high[1], base + fin + 1.])?;

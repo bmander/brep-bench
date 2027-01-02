@@ -1,5 +1,5 @@
 {
-    let [x, y, h, a] = dimensions("draft-median", [20., 12., 10., 5.])?;
+    let [x, y, h, a] = [20., 12., 10., 5.];
     use mechacad_kernel::ops::Draft;
     let profile = [[0., 0.], [x, 0.], [x, y], [0., y]];
     let law = Draft {

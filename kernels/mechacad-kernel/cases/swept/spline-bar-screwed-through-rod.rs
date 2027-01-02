@@ -1,8 +1,5 @@
 {
-    let [r, h, side, a, b, c, d, y, z, p] = dimensions(
-        "screw-spline",
-        [5., 20., 8., 3.5, 4.5, 8., 12., 1.5, 1., 6.],
-    )?;
+    let [r, h, side, a, b, c, d, y, z, p] = [5., 20., 8., 3.5, 4.5, 8., 12., 1.5, 1., 6.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let rod = _input.cylinder(r, h)?;
     use mechacad_kernel::ops::{Profile, Segment, extrude};

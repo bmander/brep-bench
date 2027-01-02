@@ -1,5 +1,5 @@
 {
-    let [a, b, r, h, lean, c] = dimensions("pocket-floor-round", [10., 5., 5., 12., 5., 2.])?;
+    let [a, b, r, h, lean, c] = [10., 5., 5., 12., 5., 2.];
     use mechacad_kernel::{Boolean, ops::{Profile, blend::Blend, extrude_drafted}};
     let block = _input.block_between([-30., -25., 0.], [30., 25., 20.])?;
     // The walls lean out as they rise.

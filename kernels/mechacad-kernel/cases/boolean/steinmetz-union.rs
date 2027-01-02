@@ -1,5 +1,5 @@
 {
-    let [r, u, v] = dimensions("steinmetz-union", [5., 15., 15.])?;
+    let [r, u, v] = [5., 15., 15.];
     use mechacad_kernel::Boolean;
     let x = _input.in_axes([0., 1., 0.], [0., 0., 1.])?;
     let y = _input.in_axes([0., 0., 1.], [1., 0., 0.])?;

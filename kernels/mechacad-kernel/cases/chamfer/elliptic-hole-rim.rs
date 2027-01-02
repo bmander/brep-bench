@@ -1,5 +1,5 @@
 {
-    let [a, b, x, y, h, t] = dimensions("hole-outline-bevel", [6., 3., 15., 10., 4., 1.])?;
+    let [a, b, x, y, h, t] = [6., 3., 15., 10., 4., 1.];
     use mechacad_kernel::ops::blend::{Blend, Guide, Region};
     let path = &Guide::Ellipse([a, b]);
     let area = Region::Through {

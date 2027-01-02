@@ -1,6 +1,6 @@
 {
 use crate::solid_in::Wall;
-    let [r, z, t] = dimensions("ball-opening", [5., 4.5, 1.])?;
+    let [r, z, t] = [5., 4.5, 1.];
     use mechacad_kernel::ops::{Join, Opening};
     _input
         .spherical_slice(r, [-r, z])?

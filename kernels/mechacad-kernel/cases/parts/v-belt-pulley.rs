@@ -1,6 +1,6 @@
 {
     let [r, a, b, h, t, root, reach, width] =
-        dimensions("turned-vee", [28., 12., 6., 9., 5., 22., 1., 5.])?;
+        [28., 12., 6., 9., 5., 22., 1., 5.];
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let f = _input.in_axes([1., 0., 0.], [0., 0., 1.])?;
 

@@ -1,5 +1,5 @@
 {
-    let [r] = dimensions("half-ball", [5.])?;
+    let [r] = [5.];
     use mechacad_kernel::Boolean;
     let first = _input.sphere(r)?;
     let b = _input.half_space([0.; 3], [0., 0., -1.])?;

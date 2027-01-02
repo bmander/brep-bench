@@ -1,5 +1,5 @@
 {
-    let [r, c0] = dimensions("sphere-pattern", [3., 10.])?;
+    let [r, c0] = [3., 10.];
     use mechacad_kernel::{Boolean, ops};
     let ball = ops::sphere(r)?;
     let locate = |i| {

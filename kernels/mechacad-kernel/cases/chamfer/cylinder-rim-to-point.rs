@@ -1,5 +1,5 @@
 {
-    let [r, h, d] = dimensions("conical-end", [5., 10., 5.])?;
+    let [r, h, d] = [5., 10., 5.];
     use mechacad_kernel::ops::blend::{Blend, Element::Point};
 
     let part = crate::solid_in::model(

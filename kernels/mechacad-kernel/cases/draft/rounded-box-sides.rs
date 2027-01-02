@@ -1,5 +1,5 @@
 {
-    let [x, y, r, h, a] = dimensions("draft-rounded", [30., 20., 4., 10., 5.])?;
+    let [x, y, r, h, a] = [30., 20., 4., 10., 5.];
     use mechacad_kernel::ops::Draft;
     use mechacad_kernel::ops::blend::{Region, Run};
     let profile = Run::rounded(&[([0., 0.], r), ([x, 0.], r), ([x, y], r), ([0., y], r)])?;

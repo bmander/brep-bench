@@ -1,8 +1,5 @@
 {
-    let [x, y, h, a, b, f, r, c0, l, z] = dimensions(
-        "lobed-track",
-        [60., 60., 16., 30., 40., 12., 4., 1.5, 25., 10.],
-    )?;
+    let [x, y, h, a, b, f, r, c0, l, z] = [60., 60., 16., 30., 40., 12., 4., 1.5, 25., 10.];
     use mechacad_kernel::ops::blend::{Carrier::*, EndMill, Run};
     let mut arcs = Vec::new();
     let d = (a * a + b * b - a * b * 3_f64.sqrt()).sqrt();

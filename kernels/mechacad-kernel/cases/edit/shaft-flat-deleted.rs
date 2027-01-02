@@ -1,5 +1,5 @@
 {
-    let [r, h, t] = dimensions("restore-drum", [5., 20., 4.])?;
+    let [r, h, t] = [5., 20., 4.];
     use mechacad_kernel::{Boolean, boolean_general};
     let shaft = _input.cylinder(r, h)?;
     let bounds = _input.block_between([-r - 1., -t, 0.], [r + 1., r + 1., h])?;

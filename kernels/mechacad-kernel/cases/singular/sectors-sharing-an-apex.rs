@@ -1,5 +1,5 @@
 {
-    let [r] = dimensions("crossing-sectors", [10.])?;
+    let [r] = [10.];
     use mechacad_kernel::{Boolean, Placement};
 
     let p = Placement::IDENTITY;

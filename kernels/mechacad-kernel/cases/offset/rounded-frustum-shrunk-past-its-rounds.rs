@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [r, q, h, f, d] = dimensions("filleted-taper", [6., 3., 6., 1.5, 2.0])?;
+    let [r, q, h, f, d] = [6., 3., 6., 1.5, 2.0];
     let section = mechacad_kernel::ops::Turned {
         frame: _input,
         stations: &[[r, 0., f], [q, h, f]],

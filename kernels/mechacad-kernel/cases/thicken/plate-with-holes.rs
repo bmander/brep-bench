@@ -1,5 +1,5 @@
 {
-    let [x, y, d, r, t] = dimensions("two-bores", [10., 10., 5., 3., 1.])?;
+    let [x, y, d, r, t] = [10., 10., 5., 3., 1.];
     use mechacad_kernel::ops::{Join, Profile, Sheet};
     let p = Profile::rectangle(_input, [x, y])?;
     let holes = [

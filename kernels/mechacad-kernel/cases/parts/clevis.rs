@@ -1,5 +1,5 @@
 {
-    let [w, rise, t, q] = dimensions("clevis", [12., 22., 6., 5.])?;
+    let [w, rise, t, q] = [12., 22., 6., 5.];
     use mechacad_kernel::{Boolean::{Cut, Union}, ops::{Profile, Segment, extrude}};
     let mut part = _input.block_between([-20., -w, 0.], [20., w, 8.])?;
     for x in [-12., 6.] {

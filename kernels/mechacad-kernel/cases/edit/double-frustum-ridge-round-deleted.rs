@@ -1,5 +1,5 @@
 {
-    let [a, r, b, h, z, f] = dimensions("restore-ridge", [3., 5., 2., 4., 4., 1.])?;
+    let [a, r, b, h, z, f] = [3., 5., 2., 4., 4., 1.];
     use mechacad_kernel::ops::blend::Blend;
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let profile = Profile::blended(

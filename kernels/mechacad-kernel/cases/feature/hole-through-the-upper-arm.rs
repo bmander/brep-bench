@@ -1,5 +1,5 @@
 {
-    let [x, y, a, b, h, p, r] = dimensions("first-arm", [40., 30., 6., 6., 20., 28., 4.])?;
+    let [x, y, a, b, h, p, r] = [40., 30., 6., 6., 20., 28., 4.];
     use mechacad_kernel::ops::{Profile, extrude};
     let frame = _input
         .at([0., h / 2., 0.])?

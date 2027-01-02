@@ -1,7 +1,7 @@
 {
     use mechacad_kernel::Boolean::{Cut, Union};
     let [connected] = drawn([("connected", 1.)])?;
-    let [step] = parameters("ball-bores", [("step", 0.01)])?;
+    let [step] = drawn([("step", 0.01)])?;
     let g = 8. + (1. - 2. * connected) * step;
     let mut block = _input.block_between([-20., -15., -15.], [20., 15., 15.])?;
     for (x, up) in [(-3., 1.), (3., -1.)] {

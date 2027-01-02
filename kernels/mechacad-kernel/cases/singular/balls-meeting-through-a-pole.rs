@@ -1,5 +1,5 @@
 {
-    let [r, d] = dimensions("pole-union", [5., 6.])?;
+    let [r, d] = [5., 6.];
     let t = d * d / (2. * r);
     use mechacad_kernel::Boolean;
     let a = _input.sphere(r)?;

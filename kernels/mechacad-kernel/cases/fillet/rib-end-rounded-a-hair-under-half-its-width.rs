@@ -1,5 +1,5 @@
 {
-    let [x, y, h, gap] = dimensions("paired-rounds", [4., 8., 5., 1e-7])?;
+    let [x, y, h, gap] = [4., 8., 5., 1e-7];
     use mechacad_kernel::ops::blend::Blend;
 
     let p = _input;

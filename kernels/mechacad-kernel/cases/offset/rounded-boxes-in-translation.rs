@@ -1,5 +1,5 @@
 {
-    let [d] = dimensions("boxes-moving", [1.5])?;
+    let [d] = [1.5];
     use mechacad_kernel::ops::{Join, Motion};
     // The second box slides along its three sides over the first one, which
     // gives all the places of its center. The two growths add up.

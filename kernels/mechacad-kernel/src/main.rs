@@ -2,24 +2,47 @@
 //!
 //! The reply is one line of JSON, as brep-bench's SPEC.md asks. Nothing here
 //! knows or reads an expected answer.
+mod crossed;
+mod enclosure;
 mod loose;
+mod mesh;
 mod pick;
 mod pipes;
+mod reuleaux;
 mod solid_in;
 mod stock;
 mod wall;
-use mechacad_kernel::{Build, Placement, Refusal};
+use mechacad_kernel::{Build, Placement, Refusal, Solid, explained};
+use serde_json::{Map, Value, json};
 use std::{
+    cell::Cell,
     env,
     io::{self, Write},
     path::Path,
     time::Instant,
 };
 
-/// The commit in Cargo.toml.
-const KERNEL: &str = "2208316";
 type Entry = (&'static str, fn(Placement) -> Build);
 static ENTRIES: &[Entry] = include!(concat!(env!("OUT_DIR"), "/entries.rs"));
+
+thread_local! {
+    /// Why a case is refused, where its file knows more than the kernel says.
+    static WHY: Cell<Option<&'static str>> = const { Cell::new(None) };
+    /// Whether the kernel's sewing found that the faces it was given don't close.
+    static OPEN: Cell<bool> = const { Cell::new(false) };
+}
+/// Refuse a case that the kernel has no operation for, and say which one is missing.
+fn refuse(why: &'static str) -> Build {
+    because(why, Err(Refusal::NotBuiltYet))
+}
+/// Say what the kernel's refusal of an operation is about, where the kernel only names its kind.
+fn because(why: &'static str, build: Build) -> Build {
+    if build.is_err() {
+        WHY.set(Some(why))
+    }
+    build
+}
+
 /// The numbers of a case. brep-bench changes those of a parameterized case
 /// through BREP_BENCH_PARAMS.
 fn drawn<const N: usize>(fields: [(&str, f64); N]) -> Result<[f64; N], Refusal> {
@@ -36,28 +59,60 @@ fn drawn<const N: usize>(fields: [(&str, f64); N]) -> Result<[f64; N], Refusal> 
     }
     Ok(values)
 }
-fn parameters<const N: usize>(
-    _family: &'static str,
-    fields: [(&str, f64); N],
-) -> Result<[f64; N], Refusal> {
-    drawn(fields)
-}
-fn dimensions<const N: usize>(
-    _family: &'static str,
-    values: [f64; N],
-) -> Result<[f64; N], Refusal> {
-    Ok(values)
-}
 
 fn find(id: &str) -> Option<fn(Placement) -> Build> {
     let i = ENTRIES.binary_search_by_key(&id, |e| e.0).ok()?;
     Some(ENTRIES[i].1)
 }
 
-fn answer(build: Option<fn(Placement) -> Build>, step: Option<&Path>) -> Result<(), Refusal> {
-    let solid = build.ok_or(Refusal::UnknownCase)?(Placement::IDENTITY)?;
-    let step = step.ok_or(Refusal::StepUnavailable)?;
-    solid.write_step(step)
+/// Why the kernel refused an operation: its name for it, and what the case's file or the kernel
+/// itself says more. The kernel tells only when asked beforehand, and asking slows some cases
+/// that it builds, so it is asked in a second try of what was refused.
+fn told<T>(e: Refusal, again: impl FnOnce() -> Result<T, Refusal>) -> String {
+    let more = match WHY.get() {
+        Some(why) => Some(why.into()),
+        None => explained(again)
+            .err()
+            .and_then(|(_, why)| why.map(|w| w.to_string())),
+    };
+    match more {
+        Some(more) => format!("{}: {more}", e.reason()),
+        None => e.reason().into(),
+    }
+}
+
+/// What became of a case. It is put into words once the clock has stopped.
+enum Answer {
+    Written,
+    /// Without a STEP file, its measures and triangles; and why the writer declined, if it was asked.
+    Measured(Solid, Option<String>),
+    Refused(String),
+}
+
+fn answer(
+    build: Option<fn(Placement) -> Build>,
+    stl: Option<&Path>,
+    step: Option<&Path>,
+) -> Answer {
+    let Some(build) = build else {
+        return Answer::Refused(Refusal::UnknownCase.reason().into());
+    };
+    let solid = match build(Placement::IDENTITY) {
+        Ok(solid) => solid,
+        Err(e) => return Answer::Refused(told(e, || build(Placement::IDENTITY))),
+    };
+    let declined = match step.map(|step| solid.write_step(step)) {
+        Some(Ok(())) => return Answer::Written,
+        Some(Err(e)) => Some(told(e, || solid.step_bytes())),
+        None => None,
+    };
+    match stl.map(|stl| mesh::write(&solid, stl)) {
+        Some(Err(why)) => Answer::Refused(match declined {
+            Some(step) => format!("no STEP: {step}; no triangles: {why}"),
+            None => format!("no triangles: {why}"),
+        }),
+        _ => Answer::Measured(solid, declined),
+    }
 }
 
 /// The harness reads the clock while this process is stopped, once before the
@@ -78,37 +133,48 @@ fn main() -> io::Result<()> {
     let mut args = env::args_os().skip(1);
     let id = args.next().unwrap_or_default();
     if id == "--version" {
-        println!("mechacad-kernel 0.1.0 ({})", KERNEL);
+        println!("mechacad-kernel {}", env!("KERNEL_VERSION"));
         return Ok(());
     }
     let entry = id.to_str().and_then(find);
-    let _stl = args.next();
+    let stl = args.next();
     let step = args.next();
     let warm = env::var_os("BREP_BENCH_WARM").is_some();
     pause(warm);
     let start = Instant::now();
-    let result = answer(entry, step.as_deref().map(Path::new));
+    let found = answer(
+        entry,
+        stl.as_deref().map(Path::new),
+        step.as_deref().map(Path::new),
+    );
     let elapsed = start.elapsed().as_secs_f64();
-    let timing = if warm {
-        format!(r#","seconds":{elapsed}"#)
-    } else {
-        String::new()
-    };
-    match result {
-        Ok(()) => println!(r#"{{"status":"ok"{timing}}}"#),
-        Err(e) => {
-            // Sewing calls faces that don't close an invalid boundary.
-            let sewn = id.to_str().is_some_and(|id| id.starts_with("sew/"));
-            let open = match e {
-                Refusal::InvalidBoundary if sewn => r#","declined":"open""#,
-                _ => "",
-            };
-            println!(
-                r#"{{"status":"refused","reason":"{}"{open}{timing}}}"#,
-                e.reason()
-            )
+
+    let mut reply = Map::new();
+    let mut say = |key: &str, value: Value| reply.insert(key.into(), value);
+    match found {
+        Answer::Written => {
+            say("status", json!("ok"));
+        }
+        Answer::Measured(solid, declined) => {
+            say("status", json!("ok"));
+            say("volume", json!(solid.measures().volume));
+            say("area", json!(solid.measures().area));
+            if let Some(why) = declined {
+                say("step_error", json!(why));
+            }
+        }
+        Answer::Refused(why) => {
+            say("status", json!("refused"));
+            say("reason", json!(why));
+            if OPEN.get() {
+                say("declined", json!("open"));
+            }
         }
     }
+    if warm {
+        say("seconds", json!(elapsed));
+    }
+    println!("{}", Value::Object(reply));
     io::stdout().flush()?;
     pause(warm);
     Ok(())

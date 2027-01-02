@@ -8,7 +8,7 @@
             data[2 + 16 * i + j] = 4. + ((3 * i + 5 * j) % 7) as f64
         }
     }
-    let p = dimensions("bezier-graph", data)?;
+    let p = data;
     let mut poles = vec![];
     for i in 0..16 {
         for j in 0..16 {

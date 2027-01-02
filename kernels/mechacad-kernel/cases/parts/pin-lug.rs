@@ -1,5 +1,5 @@
 {
-    let [x, y, u, r, h] = dimensions("bored-ear", [80., 40., 20., 8., 10.])?;
+    let [x, y, u, r, h] = [80., 40., 20., 8., 10.];
     use mechacad_kernel::ops::{Path, Profile, sweep};
     let f = _input
         .at([0., h / 2., 0.])?

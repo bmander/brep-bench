@@ -1,5 +1,5 @@
 {
-    let [r, angle] = dimensions("turn-square", [5., 0.001])?;
+    let [r, angle] = [5f64, 0.001];
     use mechacad_kernel::{
         Boolean,
         ops::{Profile, extrude},

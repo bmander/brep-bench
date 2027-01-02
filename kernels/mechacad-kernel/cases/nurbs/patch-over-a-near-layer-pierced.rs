@@ -1,8 +1,5 @@
 {
-    let [a, b, z, q, d, slope, x, y, u, v] = dimensions(
-        "fold-bore",
-        [1., 1., 0.8, 0.2, 0.001, 0.1, 0.4, 0.3, 0.3, 0.3],
-    )?;
+    let [a, b, z, q, d, slope, x, y, u, v] = [1., 1., 0.8, 0.2, 0.001, 0.1, 0.4, 0.3, 0.3, 0.3];
     use mechacad_kernel::{Boolean, boolean, nurbs::Net};
     let heights = [z - d, q + d / 2., z, q - d / 2., z + d];
     let mut poles = vec![];

@@ -1,5 +1,5 @@
 {
-    let [r, z, a, d, angle] = dimensions("cone-rim", [5., 3., 2., 1., 60.])?;
+    let [r, z, a, d, angle] = [5., 3., 2., 1., 60.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Element::{Point, Sphere},

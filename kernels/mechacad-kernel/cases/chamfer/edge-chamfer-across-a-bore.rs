@@ -1,5 +1,5 @@
 {
-    let [x, y, h, v, r, c] = dimensions("bevel-over-bore", [40., 30., 20., 6., 4., 5.])?;
+    let [x, y, h, v, r, c] = [40., 30., 20., 6., 4., 5.];
     use mechacad_kernel::{Boolean, ops::blend::Blend};
     let block = _input.block(x, y, h)?;
     let bore = _input.at([x / 2., v, 0.])?.cylinder_between(r, -1., h + 1.)?;

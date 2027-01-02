@@ -1,5 +1,5 @@
 {
-    let [a, b] = dimensions("screwed-sector", [2., 5.])?;
+    let [a, b] = [2., 5.];
     use mechacad_kernel::ops::{Axis, Motion, Profile, revolve};
     let quarter = std::f64::consts::FRAC_PI_2;
     let half = _input.oriented([0., -1., 0.], [1., 0., 0.])?;

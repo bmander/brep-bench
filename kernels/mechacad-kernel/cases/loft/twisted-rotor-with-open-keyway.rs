@@ -1,5 +1,5 @@
 {
-    let [h, r] = dimensions("keyed-rotor", [12., 1.])?;
+    let [h, r] = [12., 1.];
     use mechacad_kernel::ops::{Path, Profile, sweep};
     let outline = [[-4., -3.], [4., -3.], [4., 3.], [1., 3.], [1., 2.], [-1., 2.], [-1., 3.], [-4., 3.]];
     let way = Path::Curve {

@@ -1,5 +1,5 @@
 {
-    let [r, a, b, pitch, q, t, h] = dimensions("flanged-bore", [32., 15., 8., 24., 3., 6., 10.])?;
+    let [r, a, b, pitch, q, t, h] = [32., 15., 8., 24., 3., 6., 10.];
     use mechacad_kernel::ops::Profile;
     use mechacad_kernel::ops::relief;
     let plate = Profile::disk(_input, r)?;

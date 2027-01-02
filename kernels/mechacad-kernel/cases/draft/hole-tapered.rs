@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r, a] = dimensions("draft-bore", [15., 15., 20., 6., 3.])?;
+    let [x, y, h, r, a] = [15., 15., 20., 6., 3.];
     use mechacad_kernel::ops::Draft;
     use mechacad_kernel::ops::blend::{Region, Run};
     let profile = Run::circle([0.; 2], r)?;

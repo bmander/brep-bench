@@ -1,5 +1,5 @@
 {
-    let [r, d] = dimensions("ball-skin", [5., 1.])?;
+    let [r, d] = [5., 1.];
     use mechacad_kernel::ops::{Join, Sheet};
     crate::solid_in::thicken(
         Sheet::Sphere {

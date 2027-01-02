@@ -1,6 +1,6 @@
 {
     let [d, w, h, span, tilt, a, b, c0, travel] =
-        dimensions("turned-wall", [10., 2., 1., 60., 20., 2., 3., 3., 140.])?;
+        [10., 2., 1., 60., 20., 2., 3., 3., 140.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

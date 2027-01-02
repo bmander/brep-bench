@@ -1,5 +1,5 @@
 {
-    let [x, y, w, t] = dimensions("bend-parabolic", [4., 2., 10., 1.])?;
+    let [x, y, w, t] = [4., 2., 10., 1.];
     use mechacad_kernel::ops::{Join, Sheet};
     crate::solid_in::thicken(
         Sheet::Quadratic {

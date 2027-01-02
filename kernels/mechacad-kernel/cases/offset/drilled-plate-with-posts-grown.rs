@@ -3,7 +3,7 @@
     use mechacad_kernel::Boolean::{Cut, Union};
     // With one bore and no post neither the pitch nor the rise has a say.
     let [bores, posts, pitch, rise] = drawn([("bores", 1.), ("posts", 0.), ("pitch", 12.), ("rise", 2.)])?;
-    let [x, y, h, r, d] = parameters("bored-through", [
+    let [x, y, h, r, d] = drawn([
         ("length", 20.), ("width", 20.), ("thickness", 4.), ("radius", 3.), ("growth", 1.),
     ])?;
     let mut plate = _input.block_between([-x / 2., -y / 2., 0.], [x / 2., y / 2., h])?;

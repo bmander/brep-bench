@@ -1,14 +1,11 @@
 {
     use mechacad_kernel::ops::blend::{Blend, Element};
-    let [r, alpha, d, theta] = parameters(
-        "sector-angle",
-        [
+    let [r, alpha, d, theta] = drawn([
             ("radius", 5.),
             ("half_angle", 36.86989764584402),
             ("distance", 2.),
             ("angle", 45.),
-        ],
-    )?;
+        ])?;
     if !(r > 0. && r <= 100. && alpha > 0. && alpha < 90. && d > 0. && d < r) {
         return Err(Refusal::InvalidInput);
     }

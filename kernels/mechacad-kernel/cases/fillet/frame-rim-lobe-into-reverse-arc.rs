@@ -1,5 +1,5 @@
 {
-    let [x, y, first, r, b, h, f] = dimensions("step-rim", [80., 40., 30., 5., 10., 10., 2.])?;
+    let [x, y, first, r, b, h, f] = [80., 40., 30., 5., 10., 10., 2.];
     let c = first + r + b;
     use mechacad_kernel::ops::blend::{Region, Run};
     let outline = vec![

@@ -1,6 +1,6 @@
 {
     let [a, b, c, d, e, f, g, j, h, r] =
-        dimensions("spline-bevel", [10., 5., 7., 12., 4., 4., 7., 3., 6., 1.])?;
+        [10., 5., 7., 12., 4., 4., 7., 3., 6., 1.];
     use mechacad_kernel::ops::blend::{Blend, Guide, Region};
     let path = &Guide::PeriodicCubic(vec![
         [-a, -b],

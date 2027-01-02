@@ -1,5 +1,5 @@
 {
-    let [c, r] = dimensions("three-quarter-ring", [10., 3.])?;
+    let [c, r] = [10., 3.];
     use mechacad_kernel::{Boolean, boolean};
     let q = _input.in_axes([0., 1., 0.], [-1., 0., 0.])?;
     let first = _input.torus(c, r)?;

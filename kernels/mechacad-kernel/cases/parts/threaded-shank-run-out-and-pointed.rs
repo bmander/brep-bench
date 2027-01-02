@@ -1,6 +1,6 @@
 {
     let [major, pitch, h, point, first, shoulder] =
-        dimensions("ridge-point", [3., 1., 16., 0.2, 0.5, 3.])?;
+        [3., 1., 16., 0.2, 0.5, 3.];
     use mechacad_kernel::Screw;
     let r = major - pitch * 5. * 3f64.sqrt() / 16.;
     let t = h - point;

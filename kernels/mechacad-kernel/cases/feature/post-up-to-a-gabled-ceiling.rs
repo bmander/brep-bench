@@ -1,5 +1,5 @@
 {
-    let [y, r] = dimensions("gable-post", [20., 4.])?;
+    let [y, r] = [20., 4.];
     use mechacad_kernel::{Boolean, ops::{Path, Profile, sweep}};
     // Drawn seen along y, so that the frame runs toward -z of its plane.
     let side = _input.at([0., y, 0.])?.oriented([0., -1., 0.], [1., 0., 0.])?;

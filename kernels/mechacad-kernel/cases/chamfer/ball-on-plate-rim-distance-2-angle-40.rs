@@ -1,5 +1,5 @@
 {
-    let [r, a, h, d, angle] = dimensions("post-rim", [5., 8., 6., 2., 40.])?;
+    let [r, a, h, d, angle] = [5., 8., 6., 2., 40.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Element::{Point, Sphere},

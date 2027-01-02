@@ -1,6 +1,6 @@
 {
     let [mx, my, h, dx, dy, a, b, r] =
-        dimensions("trace-ball", [6., 6., 8., 30., 20., 10., 10., 3.])?;
+        [6., 6., 8., 30., 20., 10., 10., 3.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let stock = _input.block_between([-mx, -my, -h], [dx + mx, dy + my, 0.])?;
     let tool = Placement::IDENTITY.sphere(r)?;

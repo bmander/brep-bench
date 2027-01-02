@@ -1,5 +1,5 @@
 {
-    let [a, b, c, x, y] = dimensions("guide-paired", [9., 1., 4., 12., 0.2])?;
+    let [a, b, c, x, y] = [9f64, 1., 4., 12., 0.2];
     let u = (a * b).sqrt();
     let v = (a * c).sqrt();
     let rise = 3. * u - v;

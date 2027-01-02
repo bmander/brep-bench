@@ -1,6 +1,6 @@
 {
     use crate::solid_in::Parallel as _;
-    let [r, z, x, h, f, d] = dimensions("crown-grown", [3., 1., 8., 2., 1.5, 3.])?;
+    let [r, z, x, h, f, d] = [3., 1., 8., 2., 1.5, 3.];
     let q = mechacad_kernel::ops::BallSection {
         frame: _input,
         center: z,

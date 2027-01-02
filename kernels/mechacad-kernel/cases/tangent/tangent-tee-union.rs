@@ -1,5 +1,5 @@
 {
-    let [r, q, h] = dimensions("cross-tangent-union", [5., 3., 15.])?;
+    let [r, q, h] = [5., 3., 15.];
     use mechacad_kernel::{Boolean, Placement};
     let p = Placement::IDENTITY;
     let x = p.in_axes([0., 1., 0.], [0., 0., 1.])?;

@@ -1,5 +1,5 @@
 {
-    let [r] = dimensions("tetra-spheres", [10.])?;
+    let [r] = [10.];
     use mechacad_kernel::Boolean;
 
     let ball = _input.sphere(r)?;

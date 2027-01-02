@@ -1,8 +1,5 @@
 {
-    let [a0, b0, c0, d0, e0, x, y, z, u, v] = dimensions(
-        "nested-spheres",
-        [10., 8., 6., 4., 2., 1., 1., 1., 0.5, 0.5],
-    )?;
+    let [a0, b0, c0, d0, e0, x, y, z, u, v] = [10., 8., 6., 4., 2., 1., 1., 1., 0.5, 0.5];
     use mechacad_kernel::Boolean;
     let a = _input.sphere(a0)?;
     let b = _input.sphere(b0)?;

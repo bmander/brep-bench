@@ -1,5 +1,5 @@
 {
-    let [x, y, h, a, b] = dimensions("restore-step", [20., 15., 8., 5., 5.])?;
+    let [x, y, h, a, b] = [20., 15., 8., 5., 5.];
     use mechacad_kernel::ops::{Profile, extrude};
     let profile = Profile::polygon(
         _input,

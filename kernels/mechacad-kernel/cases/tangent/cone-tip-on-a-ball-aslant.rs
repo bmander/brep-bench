@@ -1,5 +1,5 @@
 {
-    let [r, h, q] = dimensions("tip-contact", [5., 8., 2.])?;
+    let [r, h, q] = [5., 8., 2.];
     use mechacad_kernel::{Boolean, Placement};
     let tilt = Placement::from_plane([0.; 3], [1., -0.3, 6.], [1., 0., 0.])?;
     let tool = tilt.frustum(0., r, h)?;

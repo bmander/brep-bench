@@ -1,6 +1,6 @@
 {
 use crate::solid_in::Wall;
-    let [r, c, d] = dimensions("pipe-half-turn", [2., 6., 0.5])?;
+    let [r, c, d] = [2., 6., 0.5];
     use mechacad_kernel::ops::{Join, Opening, Path, Profile, sweep};
     let path = Path::Arc {
         radius: c,

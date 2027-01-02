@@ -1,5 +1,5 @@
 {
-    let [r, h] = dimensions("round-dome", [5., 10.])?;
+    let [r, h] = [5., 10.];
     use mechacad_kernel::ops::blend::Blend;
     let stock = _input.cylinder(r, h)?;
     let part = crate::solid_in::model(stock)?;

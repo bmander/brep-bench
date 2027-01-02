@@ -1,5 +1,5 @@
 {
-    let [r, h, q, c0] = dimensions("drum-pattern", [20., 5., 2., 12.])?;
+    let [r, h, q, c0] = [20., 5., 2., 12.];
     use mechacad_kernel::{Boolean, ops};
     let mut disk = _input.cylinder_between(r, -h, 0.)?;
     let cutter = ops::cylinder_between(q, -h - 1., 1.)?;

@@ -1,5 +1,5 @@
 {
-    let [r, h, angle] = dimensions("cylindrical-hoof", [5., 10., 30.])?;
+    let [r, h, angle] = [5., 10., 30.];
     use mechacad_kernel::Boolean;
     let drum = _input.cylinder_between(r, -1., h)?;
     let above = _input.half_space([0.; 3], [0., 0., -1.])?;

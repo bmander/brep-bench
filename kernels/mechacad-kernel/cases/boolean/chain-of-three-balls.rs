@@ -1,5 +1,5 @@
 {
-    let [r, q, u, x, y, z] = dimensions("sphere-chain", [5., 4., 3., 7., 3., 4.])?;
+    let [r, q, u, x, y, z] = [5., 4., 3., 7., 3., 4.];
     use mechacad_kernel::{Boolean, ops};
     let a = _input.sphere(r)?;
     let b = ops::sphere(q)?;

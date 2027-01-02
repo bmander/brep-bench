@@ -1,5 +1,5 @@
 {
-    let [r, x, y, z] = dimensions("miter-pipe", [2., 30., 30., 30.])?;
+    let [r, x, y, z] = [2., 30., 30., 30.];
     use mechacad_kernel::ops::{Profile, miter};
     let p = Profile::disk(_input, r)?;
     miter(

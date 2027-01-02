@@ -1,6 +1,6 @@
 {
 use crate::solid_in::Wall;
-    let [r, f, d] = dimensions("round-cap-wall", [5., 1., 2.])?;
+    let [r, f, d] = [5., 1., 2.];
     let q = mechacad_kernel::ops::BallSection {
         frame: _input,
         center: 0.,

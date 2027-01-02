@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r, a] = dimensions("draft-drilled", [30., 20., 20., 4., 8.])?;
+    let [x, y, h, r, a] = [30f64, 20., 20., 4., 8.];
     use mechacad_kernel::ops::Draft;
     use mechacad_kernel::{Boolean, boolean};
     let law = Draft {

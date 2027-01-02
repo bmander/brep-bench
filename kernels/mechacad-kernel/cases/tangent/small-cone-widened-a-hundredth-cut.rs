@@ -1,5 +1,5 @@
 {
-    let [q, h, d] = dimensions("widen-cone", [0.00075, 0.0015, 0.01])?;
+    let [q, h, d] = [0.00075, 0.0015, 0.01];
     let r = q * (1. + d);
     use mechacad_kernel::Boolean;
     let outer = _input.frustum(r, 0., h)?;

@@ -1,5 +1,5 @@
 {
-    let [x, y, u, v, h, a, b] = dimensions("linear-inset", [20., 12., 6., 4., 10., 3., 1.])?;
+    let [x, y, u, v, h, a, b] = [20., 12., 6., 4., 10., 3., 1.];
     crate::solid_in::rails(
         _input
             .at([0., h, 0.])?

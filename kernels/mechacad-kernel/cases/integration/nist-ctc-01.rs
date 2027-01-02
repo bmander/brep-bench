@@ -1,7 +1,7 @@
 {
     use mechacad_kernel::ops::Profile;
     // NIST MBE PMI CTC-01. Dimensions in millimetres.
-    use crate::stock::{W, outline, slot};
+    use crate::enclosure::{W, outline, slot};
     use mechacad_kernel::ops::{Border::*, Drill, Foot, PolygonPad};
     let [
         foot_hole,
@@ -13,10 +13,7 @@
         root,
         bevel,
         thickness,
-    ] = dimensions(
-        "machined-plate",
-        [17.5, 10., 45., 12.5, 50., 50., 5., 5., 50.],
-    )?;
+    ] = [17.5, 10., 45., 12.5, 50., 50., 5., 5., 50.];
     let p = Placement::IDENTITY;
     let foot = |x: f64, y: f64| -> Result<_, Refusal> {
         Ok(Drop(Foot {

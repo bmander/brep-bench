@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r, z] = dimensions("strip-slot", [20., 10., 10., 2., 5.])?;
+    let [x, y, h, r, z] = [20., 10., 10., 2., 5.];
     use mechacad_kernel::ops::{Profile, Segment, extrude};
     let profile = Profile::new(
         _input,

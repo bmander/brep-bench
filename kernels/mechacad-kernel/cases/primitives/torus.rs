@@ -1,4 +1,4 @@
 {
-    let [c, r] = dimensions("torus", [10., 2.])?;
+    let [c, r] = [10., 2.];
     _input.torus(c, r)
 }

@@ -1,5 +1,5 @@
 {
-    let [r, q, h, t] = dimensions("restore-taper", [6., 3., 6., 1.])?;
+    let [r, q, h, t] = [6., 3., 6., 1.];
     use mechacad_kernel::ops::blend::Blend;
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let profile = Profile::blended(

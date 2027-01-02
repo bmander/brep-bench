@@ -1,5 +1,5 @@
 {
-    let [w, h, a, t, d] = dimensions("square-recess", [20., 6., 8., 3., 1.])?;
+    let [w, h, a, t, d] = [20., 6., 8., 3., 1.];
     let prism = mechacad_kernel::ops::Prismatic {
         frame: _input,
         height: h,

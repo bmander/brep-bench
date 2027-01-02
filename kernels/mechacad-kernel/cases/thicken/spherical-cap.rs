@@ -1,5 +1,5 @@
 {
-    let [r, z, d] = dimensions("cap-skin", [10., 6., 2.])?;
+    let [r, z, d] = [10., 6., 2.];
     use mechacad_kernel::ops::{Join, Sheet};
     crate::solid_in::thicken(
         Sheet::Cap {

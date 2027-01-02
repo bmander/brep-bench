@@ -1,8 +1,5 @@
 {
-    let [r, h, z, t, a, w, b, d, pitch, span] = dimensions(
-        "rolling-tooth",
-        [22., 6., 2., 10., 18., 6., 0.842856, 3.026666, 20., 60.],
-    )?;
+    let [r, h, z, t, a, w, b, d, pitch, span] = [22., 6., 2., 10., 18., 6., 0.842856, 3.026666, 20., 60.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Motion, Profile, extrude},

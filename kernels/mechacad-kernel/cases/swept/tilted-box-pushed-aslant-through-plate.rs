@@ -1,8 +1,5 @@
 {
-    let [x, y, h, a, b, c, u, v, z, dx, dy, dz] = dimensions(
-        "lean-box",
-        [15., 15., 4., 2., 1.5, 1., 2., 1., 8., 46., 14., 28.],
-    )?;
+    let [x, y, h, a, b, c, u, v, z, dx, dy, dz] = [15., 15., 4., 2., 1.5, 1., 2., 1., 8., 46., 14., 28.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let plate = _input.block_between([-x, -y, 0.], [x, y, h])?;
     // The first two axes determine the third up to the irrelevant

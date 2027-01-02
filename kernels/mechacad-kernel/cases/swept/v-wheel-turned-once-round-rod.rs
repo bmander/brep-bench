@@ -1,6 +1,6 @@
 {
     let [r, height, x, a, b, angle, z] =
-        dimensions("turn-vee", [5., 20., 14., 10., 7.5, 20., 10.])?;
+        [5., 20., 14., 10., 7.5, 20., 10.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

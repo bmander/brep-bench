@@ -1,5 +1,5 @@
 {
-    let [x, y, a, b, t, z, h] = dimensions("tray-floor", [40., 30., 25., 15., 4., 6., 10.])?;
+    let [x, y, a, b, t, z, h] = [40., 30., 25., 15., 4., 6., 10.];
     use mechacad_kernel::ops::blend::{Region, Run};
     let outline = Run::rounded(&[([-a, -b], t), ([a, -b], t), ([a, b], t), ([-a, b], t)])?;
     crate::solid_in::rim(

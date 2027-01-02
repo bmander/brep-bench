@@ -1,5 +1,5 @@
 {
-    let [r, h, f, t] = dimensions("round-vessel", [6., 10., 2., 3.])?;
+    let [r, h, f, t] = [6., 10., 2., 3.];
     use mechacad_kernel::ops::{Join, Sheet};
     crate::solid_in::thicken(
         Sheet::Folded {

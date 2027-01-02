@@ -1,5 +1,5 @@
 {
-    let [a, b, c, d, e, f, r] = dimensions("spatial-disk", [16., 4., 4., 4., 9., 1., 8.])?;
+    let [a, b, c, d, e, f, r] = [16., 4., 4., 4., 9., 1., 8.];
     // Squared components set the six lengths of a cubic with a
     // quadratic speed. The sign choices set the direction of twist.
     let [i, j, k, l, m, n] = [a, b, c, d, e, f].map(f64::sqrt);

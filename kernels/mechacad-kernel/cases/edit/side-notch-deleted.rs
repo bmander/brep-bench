@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r] = dimensions("strip-notch", [20., 10., 10., 3.])?;
+    let [x, y, h, r] = [20., 10., 10., 3.];
     use mechacad_kernel::ops::{Profile, Segment, extrude};
     let profile = Profile::new(
         _input,

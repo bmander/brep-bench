@@ -1,5 +1,5 @@
 {
-    let [r, q, h, d, t] = dimensions("ball-stem-bevel", [5., 3., 10., 1., 2.])?;
+    let [r, q, h, d, t] = [5., 3., 10., 1., 2.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Element::{Point, Sphere},

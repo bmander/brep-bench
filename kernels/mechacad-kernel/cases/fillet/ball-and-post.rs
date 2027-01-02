@@ -1,5 +1,5 @@
 {
-    let [r, b, h, f] = dimensions("roll-ball", [10., 4., 15., 2.])?;
+    let [r, b, h, f] = [10., 4., 15., 2.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Flank::{Axial, Circular, Line},

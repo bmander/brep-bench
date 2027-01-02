@@ -1,5 +1,5 @@
 {
-    let [a, b, z, k, d, m] = dimensions("pinch-plane", [1., 1., 0.5, 1., 0.052, 10.])?;
+    let [a, b, z, k, d, m] = [1., 1., 0.5, 1., 0.052, 10.];
     use mechacad_kernel::{Boolean, boolean, nurbs::Net};
     let controls = [(-1., -1.), (1., -1. / 3.), (-1., 1. / 3.), (1., 1.)];
     let mut poles = vec![];

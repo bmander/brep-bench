@@ -1,5 +1,5 @@
 {
-    let [d, x, y, h, r] = dimensions("swing-channel", [12., 6., 6., 8., 3.])?;
+    let [d, x, y, h, r] = [12., 6., 6., 8., 3.];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let plate = _input.block_between([-x, -y, -h], [d + x, d + y, 0.])?;
 

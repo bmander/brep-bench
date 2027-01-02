@@ -1,5 +1,5 @@
 {
-    let [x, y, h, half, low, high, radius] = dimensions("round-over-hole", [40., 30., 20., 4., 2., 10., 6.])?;
+    let [x, y, h, half, low, high, radius] = [40., 30., 20., 4., 2., 10., 6.];
     use mechacad_kernel::{Boolean, ops::blend::Blend};
     let block = _input.block(x, y, h)?;
     let hole = _input.block_between([x / 2. - half, low, -1.], [x / 2. + half, high, h + 1.])?;

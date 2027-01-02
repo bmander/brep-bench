@@ -1,5 +1,5 @@
 {
-    let [x, y, side, t, h, a, f] = dimensions("raised-rect", [40., 30., 16., 5., 10., 3., 2.])?;
+    let [x, y, side, t, h, a, f] = [40., 30., 16., 5., 10., 3., 2.];
     let (p, q, u, v) = (
         (x - side) / 2.,
         (x + side) / 2.,

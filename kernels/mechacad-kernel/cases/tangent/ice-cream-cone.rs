@@ -1,5 +1,5 @@
 {
-    let [r, h] = dimensions("tangent-cap", [12., 16.])?;
+    let [r, h] = [12f64, 16.];
     let len = r.hypot(h);
     use mechacad_kernel::Boolean;
     let cone = _input.frustum(0., r, h)?;

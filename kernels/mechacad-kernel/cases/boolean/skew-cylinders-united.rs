@@ -1,5 +1,5 @@
 {
-    let [r, h, x, y, z, l] = dimensions("skew-drums", [7.5, 15., 10., 8., 5., 30.])?;
+    let [r, h, x, y, z, l] = [7.5, 15., 10., 8., 5., 30.];
     use mechacad_kernel::{Boolean, Placement};
     let p = Placement::IDENTITY;
     let first = p.cylinder_between(r, -h, h)?;

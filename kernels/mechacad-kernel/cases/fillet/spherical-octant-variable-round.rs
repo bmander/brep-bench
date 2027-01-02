@@ -1,5 +1,5 @@
 {
-    let [r, q] = dimensions("octant-round", [8., 2.])?;
+    let [r, q] = [8., 2.];
     use mechacad_kernel::{Boolean, ops::blend::{EdgeLaw, EdgeSet}};
     let wall = crate::solid_in::combine(&_input.sphere(r)?, &_input.sphere(q)?, Boolean::Cut)?;
     let octant = crate::solid_in::combine(&wall, &_input.block(r + 1., r + 1., r + 1.)?, Boolean::Common)?;

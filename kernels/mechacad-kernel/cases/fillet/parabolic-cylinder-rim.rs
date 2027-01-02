@@ -1,5 +1,5 @@
 {
-    let [r, h, t] = dimensions("parabolic-end", [5., 10., 2.])?;
+    let [r, h, t] = [5., 10., 2.];
     use mechacad_kernel::ops::blend::Blend;
     let part = crate::solid_in::model(_input.cylinder(r, h)?)?;
     part.fillet_edges(

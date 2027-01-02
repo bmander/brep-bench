@@ -1,5 +1,5 @@
 {
-    let [r, c, a] = dimensions("arc-square", [1., 10., 350.])?;
+    let [r, c, a] = [1., 10., 350.];
     use mechacad_kernel::ops::{Path, Profile, sweep};
     let outer = Profile::rectangle(_input, [r; 2])?;
     sweep(

@@ -1,5 +1,5 @@
 {
-    let [x, y, low, high, lean, r] = dimensions("stepped-bore", [40., 30., 10., 20., 30., 5.])?;
+    let [x, y, low, high, lean, r] = [40., 30., 10., 20., 30., 5.];
     use mechacad_kernel::{Boolean, ops::{Profile, extrude}};
     let side = _input.oriented([0., -1., 0.], [1., 0., 0.])?;
     let outline = Profile::polygon(side, &[[0., 0.], [x, 0.], [x, low], [x / 2., low], [x / 2., high], [0., high]])?;

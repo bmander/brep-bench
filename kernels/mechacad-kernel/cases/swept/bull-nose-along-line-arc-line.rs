@@ -1,6 +1,6 @@
 {
     let [x, y, h, a, b, bend, r, depth, l, f] =
-        dimensions("arc-mill", [10., 10., 10., 20., 20., 10., 2., 1.5, 5., 0.5])?;
+        [10., 10., 10., 20., 20., 10., 2., 1.5, 5., 0.5];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{

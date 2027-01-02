@@ -1,5 +1,5 @@
 {
-    let [x, y, z, h, r, a] = dimensions("draft-post", [20., 20., 5., 12., 8., 4.])?;
+    let [x, y, z, h, r, a] = [20., 20., 5., 12., 8., 4.];
     use mechacad_kernel::ops::Draft;
     use mechacad_kernel::ops::blend::{Region, Run};
     let profile = Run::circle([0., 0.], r)?;

@@ -1,5 +1,5 @@
 {
-    let [r, a, b] = dimensions("hemisphere-skin", [5., 1., 1.])?;
+    let [r, a, b] = [5., 1., 1.];
     use mechacad_kernel::ops::{Join, Sheet};
     crate::solid_in::thicken(
         Sheet::Cap {

@@ -1,5 +1,5 @@
 {
-    let [r, flat, h, wall, back, floor] = dimensions("d-cup", [20., 12., 30., 3., 4., 5.])?;
+    let [r, flat, h, wall, back, floor] = [20., 12., 30., 3., 4., 5.];
     use mechacad_kernel::Boolean::Cut;
     // A cylinder about z cut flat on the side of -x.
     let d = |r: f64, back: f64, [low, high]: [f64; 2]| {

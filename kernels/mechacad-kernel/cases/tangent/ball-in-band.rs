@@ -1,5 +1,5 @@
 {
-    let [r, h] = dimensions("banded-sphere", [5., 3.])?;
+    let [r, h] = [5., 3.];
     use mechacad_kernel::Boolean;
     let ball = _input.sphere(r)?;
     let band = _input.cylinder_between(r, -h, h)?;

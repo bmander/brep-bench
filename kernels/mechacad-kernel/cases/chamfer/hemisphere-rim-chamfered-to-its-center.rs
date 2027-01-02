@@ -1,5 +1,5 @@
 {
-    let [r, d] = dimensions("cap-center", [5., 1.])?;
+    let [r, d] = [5., 1.];
     use mechacad_kernel::ops::blend::{
         Blend,
         Element::{Point, Sphere},

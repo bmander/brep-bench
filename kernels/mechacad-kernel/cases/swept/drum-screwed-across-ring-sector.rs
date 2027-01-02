@@ -1,6 +1,6 @@
 {
     let [c0, w0, z0, sector, start, sweep, r, h, pitch] =
-        dimensions("sector-screw", [10., 2., 1., 60., 140., 140., 1., 0.5, 0.5])?;
+        [10., 2., 1., 60., 140., 140., 1., 0.5, 0.5];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

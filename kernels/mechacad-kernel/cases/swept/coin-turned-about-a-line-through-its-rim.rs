@@ -1,5 +1,5 @@
 {
-    let [r, t, angle] = dimensions("swung-coin", [2., 0.5, 90.])?;
+    let [r, t, angle] = [2., 0.5, 90.];
     use mechacad_kernel::ops::Motion;
     let pose = _input
         .at([r, 0., 0.])?

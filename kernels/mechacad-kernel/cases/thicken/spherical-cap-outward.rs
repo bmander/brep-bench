@@ -1,6 +1,6 @@
 {
     use mechacad_kernel::ops::{Join, Sheet};
-    let [r, angle, d] = parameters("cap-outward", [
+    let [r, angle, d] = drawn([
         ("radius", 10.), ("half_angle", 53.13010235415598), ("thickness", 2.),
     ])?;
     let cap = Sheet::Cap { frame: _input, radius: r, level: r * crate::pick::degrees(angle)[1] };

@@ -1,5 +1,5 @@
 {
-    let [r, z, d, t] = dimensions("lens-bevel", [5., 3., 1., 2.])?;
+    let [r, z, d, t] = [5., 3., 1., 2.];
     use mechacad_kernel::ops::blend::{Blend, Element::Sphere};
 
     let part = crate::solid_in::model(

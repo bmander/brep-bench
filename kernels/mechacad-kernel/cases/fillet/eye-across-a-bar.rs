@@ -1,5 +1,5 @@
 {
-    let [l, h, w, a, r] = dimensions("round-eye", [40., 5., 8., 14., 3.])?;
+    let [l, h, w, a, r] = [40., 5., 8., 14., 3.];
     let p = mechacad_kernel::Placement::IDENTITY;
     let stock = mechacad_kernel::boolean(
         &p.block_between([-l, -h, -w], [l, h, w])?,

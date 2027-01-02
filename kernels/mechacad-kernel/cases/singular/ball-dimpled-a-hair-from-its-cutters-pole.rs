@@ -1,5 +1,5 @@
 {
-    let [r, q, d, z] = dimensions("ball-cutter", [10., 0.8, 10.4, 5.501])?;
+    let [r, q, d, z] = [10f64, 0.8, 10.4, 5.501];
     use mechacad_kernel::Boolean;
 
     let rho = (d * d - z * z).sqrt();

@@ -1,5 +1,5 @@
 {
-    let [wide, deep, k, h] = dimensions("blend-of-seven", [10., 8., 3., 6.])?;
+    let [wide, deep, k, h] = [10., 8., 3., 6.];
     use mechacad_kernel::ops::{Profile, Segment, extrude};
     // Powers of t in X and Y, as the case gives them.
     let x = [0., 1., 0., 0., 0., -9. / 5., 2., -4. / 7.];

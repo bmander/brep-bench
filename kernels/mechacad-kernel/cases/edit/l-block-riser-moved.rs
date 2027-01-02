@@ -1,5 +1,5 @@
 {
-    let [x, y, h, a, b, d] = dimensions("shift-step", [40., 30., 20., 15., 10., 10.])?;
+    let [x, y, h, a, b, d] = [40., 30., 20., 15., 10., 10.];
     use mechacad_kernel::ops::{Profile, extrude};
     let profile = Profile::polygon(
         _input

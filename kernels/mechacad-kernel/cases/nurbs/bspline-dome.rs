@@ -13,7 +13,7 @@
     for (dst, z) in data[9..].iter_mut().zip(heights.into_iter().flatten()) {
         *dst = z
     }
-    let p = dimensions("bspline-graph", data)?;
+    let p = data;
     let mut poles = vec![];
     for i in 0..6 {
         for j in 0..5 {

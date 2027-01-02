@@ -1,5 +1,5 @@
 {
-    let [a, b, h, t] = dimensions("outside-outline-bevel", [10., 6., 8., 2.])?;
+    let [a, b, h, t] = [10., 6., 8., 2.];
     use mechacad_kernel::ops::blend::{Blend, Guide, Region};
     let path = &Guide::Ellipse([a, b]);
     let area = Region::Prism;

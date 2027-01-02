@@ -1,5 +1,5 @@
 {
-    let [r, q, h, z, d] = dimensions("strip-rim", [6., 3., 6., 1., 1.])?;
+    let [r, q, h, z, d] = [6., 3., 6., 1., 1.];
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let profile = Profile::polygon(
         _input.in_axes([1., 0., 0.], [0., 0., 1.])?,

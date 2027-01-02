@@ -1,5 +1,5 @@
 {
-    let [r, x, y] = dimensions("miter-square", [5., 40., 40.])?;
+    let [r, x, y] = [5., 40., 40.];
     use mechacad_kernel::ops::{Profile, miter};
     let p = Profile::rectangle(_input, [r; 2])?;
     miter(

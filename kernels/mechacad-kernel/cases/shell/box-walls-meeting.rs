@@ -1,6 +1,6 @@
 {
 use crate::solid_in::Wall;
-    let [x, y, h, t] = dimensions("open-block", [10., 8., 6., 4.])?;
+    let [x, y, h, t] = [10., 8., 6., 4.];
     use mechacad_kernel::ops::{Join, Opening};
     _input
         .block(x, y, h)?

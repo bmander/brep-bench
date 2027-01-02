@@ -1,5 +1,5 @@
 {
-    let [x, y, w, f, t] = dimensions("bend-in", [10., 10., 8., 2., 3.])?;
+    let [x, y, w, f, t] = [10., 10., 8., 2., 3.];
     use mechacad_kernel::ops::{Join, Sheet};
     crate::solid_in::thicken(
         Sheet::Folded {

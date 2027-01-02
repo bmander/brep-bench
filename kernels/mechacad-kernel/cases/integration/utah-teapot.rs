@@ -163,7 +163,7 @@
             receivers: vec![right + 8],
         });
     }
-    let axes = dimensions("patch-extents", [1., 1., 1.])?;
+    let axes = [1., 1., 1.];
     for patch in &mut patches {
         for p in patch.controls.iter_mut().flatten() {
             for (v, f) in p.iter_mut().zip(axes) {

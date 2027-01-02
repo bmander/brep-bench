@@ -1,5 +1,5 @@
 {
-    let [x, y, h, r, t] = dimensions("restore-hole", [20., 10., 10., 2., 1.])?;
+    let [x, y, h, r, t] = [20., 10., 10., 2., 1.];
     use mechacad_kernel::ops::Opening;
     use mechacad_kernel::ops::blend::{Region, Run};
     let rim = Run::circle([x / 2., y / 2.], r)?;

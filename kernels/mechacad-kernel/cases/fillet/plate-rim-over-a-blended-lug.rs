@@ -1,5 +1,5 @@
 {
-    let [x, y, corner, r, b, h, f] = dimensions("lug-rim", [40., 25., 10., 9., 8., 13., 2.])?;
+    let [x, y, corner, r, b, h, f] = [40., 25., 10., 9., 8., 13., 2.];
     use mechacad_kernel::ops::blend::{Carrier::*, Region, Run};
     let north = Line([0., 1.], y);
     let plan = Run::tangent(&[

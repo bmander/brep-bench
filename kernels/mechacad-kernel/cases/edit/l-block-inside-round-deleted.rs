@@ -1,5 +1,5 @@
 {
-    let [x, y, a, b, h, r] = dimensions("strip-inside", [20., 15., 5., 5., 8., 2.])?;
+    let [x, y, a, b, h, r] = [20., 15., 5., 5., 8., 2.];
     use mechacad_kernel::ops::blend::Blend;
     use mechacad_kernel::ops::{Profile, extrude};
     let profile = Profile::blended(

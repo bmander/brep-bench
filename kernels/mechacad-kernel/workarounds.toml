@@ -5,6 +5,7 @@
 "fillet/polynomial-round-with-zero-end-curvature" = "no fillet with a section of the user's own: the rounded outline is extruded"
 "offset/box-grown-by-oblate-spheroid" = "no spheroidal offset: a stretched box is grown by a ball and scaled back"
 "offset/rounded-boxes-in-translation" = "no Minkowski sum: a box is swept along three sides and grown by both radii"
+"sew/two-halves-with-a-gap" = "it sews loose faces to a tolerance only as it reads them from STEP: the flat faces are written as a file in memory"
 "shell/block-bored-three-ways-hollowed-into-eight" = "its shell declines it: each void is cut from a block by the moved bores"
 "shell/cross-bored-block-open-top" = "its shell declines it: an open box, tubes about the bores, and the bores"
 "shell/d-shaped-cup-with-a-thicker-back" = "no shell with a thickness for each wall: the cavity is cut"

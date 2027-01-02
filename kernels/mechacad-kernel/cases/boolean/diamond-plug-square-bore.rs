@@ -1,5 +1,5 @@
 {
-    let [x, r, q, h] = dimensions("square-plug", [2., 1., 1.5, 1.])?;
+    let [x, r, q, h] = [2., 1., 1.5, 1.];
     use mechacad_kernel::{
         Boolean,
         ops::{Profile, extrude},

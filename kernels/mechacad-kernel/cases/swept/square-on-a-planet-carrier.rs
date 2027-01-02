@@ -1,5 +1,5 @@
 {
-    let [r, a, h, speed] = dimensions("square-planet", [5., 1., 2., 3.])?;
+    let [r, a, h, speed] = [5., 1., 2., 3.];
     use mechacad_kernel::ops::Motion;
     let bar = _input
         .at([r, 0., 0.])?

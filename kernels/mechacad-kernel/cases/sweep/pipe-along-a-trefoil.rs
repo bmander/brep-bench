@@ -1,5 +1,5 @@
 {
-    let [q] = dimensions("trefoil-pipe", [1.])?;
+    let [q] = [1.];
     use mechacad_kernel::ops::{Path, Profile, sweep};
     // Products of polynomials by their Bernstein controls.
     fn times(a: &[f64], b: &[f64]) -> Vec<f64> {

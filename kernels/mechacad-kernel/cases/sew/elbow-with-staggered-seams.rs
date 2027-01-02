@@ -1,7 +1,7 @@
 {
     use mechacad_kernel::{Facing, Solid, nurbs::Net};
     use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, TAU};
-    let [gap] = parameters("staggered-elbow", [("gap", 0.001)])?;
+    let [gap] = drawn([("gap", 0.001)])?;
     let phi = TAU - gap;
     // Arcs of up to a quarter turn as poles of cosine, sine and weight.
     let arcs = |from: f64, to: f64, n: usize| -> Vec<[f64; 3]> {

@@ -1,5 +1,5 @@
 {
-    let [r, h, d] = dimensions("half-tube", [5., 10., 1.])?;
+    let [r, h, d] = [5., 10., 1.];
     use mechacad_kernel::ops::{Join, Sheet};
     crate::solid_in::thicken(
         Sheet::Revolved {

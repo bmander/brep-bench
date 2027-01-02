@@ -1,6 +1,6 @@
 {
     let [r, z, b, a, lip, d, e] =
-        dimensions("undercut-hole", [100., 20., 60., 3.5, 0.5, 15., 59.9])?;
+        [100., 20., 60., 3.5, 0.5, 15., 59.9];
     use mechacad_kernel::{
         Boolean,
         ops::{Axis, Profile, revolve},

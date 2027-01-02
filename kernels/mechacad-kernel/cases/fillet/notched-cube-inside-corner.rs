@@ -1,5 +1,5 @@
 {
-    let [d, r] = dimensions("corner-cut", [10., 3.])?;
+    let [d, r] = [10., 3.];
     let p = _input;
 
     crate::solid_in::corner(

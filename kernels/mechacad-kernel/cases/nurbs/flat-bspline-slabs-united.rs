@@ -1,6 +1,6 @@
 {
     let [x, y, h, a0, b0, z, u, v] =
-        dimensions("stacked-slabs", [10., 10., 4., 10., 10., 3., 5., 3.])?;
+        [10., 10., 4., 10., 10., 3., 5., 3.];
     use mechacad_kernel::{Boolean, boolean, nurbs::Net};
     let slab = |base, x: &[f64], y: &[f64]| {
         let poles = x

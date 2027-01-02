@@ -1,5 +1,5 @@
 {
-    let [a, b, z, rise, slope, cut] = dimensions("cusp-section", [1., 1., 0.5, 1., 0.1, 1.1])?;
+    let [a, b, z, rise, slope, cut] = [1., 1., 0.5, 1., 0.1, 1.1];
     use mechacad_kernel::{Boolean, boolean, nurbs::Net};
     let mut poles = vec![];
     for (x, z) in [

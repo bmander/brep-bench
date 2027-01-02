@@ -1,5 +1,5 @@
 {
-    let [c, r] = dimensions("linked-rings", [3., 0.5])?;
+    let [c, r] = [3., 0.5];
     use mechacad_kernel::Boolean;
     let a = _input.torus(c, r)?;
     let q = _input.in_axes([1., 0., 0.], [0., 0., -1.])?;

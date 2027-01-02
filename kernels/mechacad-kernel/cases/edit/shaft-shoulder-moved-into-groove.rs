@@ -1,5 +1,5 @@
 {
-    let [r, q, t, s, e] = dimensions("shoulder-to-groove", [10., 6., 2., 4., 10.])?;
+    let [r, q, t, s, e] = [10., 6., 2., 4., 10.];
     use mechacad_kernel::{Boolean, FaceSet, ops::FaceMove};
     let shaft = _input.cylinder_between(r, -e, s)?;
     let end = _input.cylinder_between(q, s, e)?;

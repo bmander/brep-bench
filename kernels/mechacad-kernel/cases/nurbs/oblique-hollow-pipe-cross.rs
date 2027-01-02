@@ -1,6 +1,6 @@
 {
     use mechacad_kernel::{Boolean::{Cut, Union}, ops::{Profile, Segment, extrude}};
-    let [angle, seam] = parameters("oblique-cross", [("angle", 37.), ("seam", 0.)])?;
+    let [angle, seam] = drawn([("angle", 37.), ("seam", 0.)])?;
     let half = std::f64::consts::FRAC_1_SQRT_2;
     let at = |k: usize, r: f64| {
         let [s, c] = crate::pick::degrees(seam + 45. * k as f64);

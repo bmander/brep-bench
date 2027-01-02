@@ -1,6 +1,6 @@
 {
     let [x, y, h, z, a, r, pitch, u, v, w] =
-        dimensions("lean-coil", [15., 15., 4., 12., 2., 0.4, 1.5, 3., 1., 18.])?;
+        [15., 15., 4., 12., 2., 0.4, 1.5, 3., 1., 18.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Motion, Path, Profile, sweep},

@@ -1,5 +1,5 @@
 {
-    let [a, b, c] = dimensions("guide-spire", [9., 1., 4.])?;
+    let [a, b, c] = [9f64, 1., 4.];
     let u = (a * b).sqrt();
     let v = (a * c).sqrt();
     let x = 3. * (v - u);

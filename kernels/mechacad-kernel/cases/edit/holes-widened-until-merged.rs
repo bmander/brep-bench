@@ -1,5 +1,5 @@
 {
-    let [x, y, h, w, r, d] = dimensions("pair-widen", [40., 30., 8., 5., 3., 3.])?;
+    let [x, y, h, w, r, d] = [40., 30., 8., 5., 3., 3.];
     use mechacad_kernel::ops::{Path, Profile, sweep};
     let outline = Profile::polygon(_input, &[[0., 0.], [x, 0.], [x, y], [0., y]])?;
     let holes = [

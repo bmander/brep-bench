@@ -1,5 +1,5 @@
 {
-    let [r, h, p, a, b, x, z] = dimensions("screw-ring", [5., 20., 30., 6., 2., 11.5, 5.5])?;
+    let [r, h, p, a, b, x, z] = [5., 20., 30., 6., 2., 11.5, 5.5];
     use mechacad_kernel::{Boolean, Operand, Placement, boolean, ops::Motion};
     let frame = _input.oriented([1., 2., 2.], [2., -2., 1.])?;
     let rod = frame.cylinder(r, h)?;

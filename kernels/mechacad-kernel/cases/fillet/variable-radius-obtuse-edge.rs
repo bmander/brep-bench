@@ -1,5 +1,5 @@
 {
-    let [u, h, a, b] = dimensions("linear-hex", [3., 10., 1., 4.])?;
+    let [u, h, a, b] = [3., 10., 1., 4.];
     let d = u * 3_f64.sqrt();
     crate::solid_in::rails(
         _input,

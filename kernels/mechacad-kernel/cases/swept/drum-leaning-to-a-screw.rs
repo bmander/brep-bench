@@ -1,8 +1,5 @@
 {
-    let [a, w, h, span, start, end, x, tilt, r, t, p] = dimensions(
-        "oblique-screw",
-        [8., 4., 1., 60., 140., 140., 10., 25., 0.8, 1.5, 1.],
-    )?;
+    let [a, w, h, span, start, end, x, tilt, r, t, p] = [8., 4., 1., 60., 140., 140., 10., 25., 0.8, 1.5, 1.];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Axis, Motion, Profile, revolve},

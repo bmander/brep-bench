@@ -1,6 +1,6 @@
 {
     let [r, z, h, orbit, t, a, b, speed] =
-        dimensions("cross-planet", [40., 2., 6., 50., 10., 30., 4., 1.5])?;
+        [40., 2., 6., 50., 10., 30., 4., 1.5];
     use mechacad_kernel::{
         Boolean, Operand, Placement, boolean,
         ops::{Motion, Profile, extrude},

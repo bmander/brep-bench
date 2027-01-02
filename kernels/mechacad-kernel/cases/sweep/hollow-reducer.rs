@@ -1,5 +1,5 @@
 {
-    let [r, a, x, b, h] = dimensions("tapered-duct", [12., 10., 6., 4., 40.])?;
+    let [r, a, x, b, h] = [12., 10., 6., 4., 40.];
     use mechacad_kernel::ops::{Path, Profile, sweep_between};
     let f = _input.in_axes([1., 0., 0.], [0., 0., -1.])?;
     let s = |h| Profile::rectangle(f, [h; 2]);

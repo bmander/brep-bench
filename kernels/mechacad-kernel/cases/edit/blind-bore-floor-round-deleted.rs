@@ -1,5 +1,5 @@
 {
-    let [x, y, h, z, r, f] = dimensions("pocket-restored", [10., 10., 10., 4., 4., 1.])?;
+    let [x, y, h, z, r, f] = [10., 10., 10., 4., 4., 1.];
     use mechacad_kernel::ops::Opening;
     use mechacad_kernel::ops::blend::{Region, Run};
     let rim = Run::circle([0., 0.], r)?;

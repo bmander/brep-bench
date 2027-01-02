@@ -1,5 +1,5 @@
 {
-    let [x, y, u, v, z, h, r, a] = dimensions("draft-pocket", [40., 30., 8., 8., 5., 10., 4., 5.])?;
+    let [x, y, u, v, z, h, r, a] = [40., 30., 8., 8., 5., 10., 4., 5.];
     use mechacad_kernel::ops::Draft;
     use mechacad_kernel::ops::blend::{Region, Run};
     let profile = Run::rounded(&[

@@ -1,5 +1,5 @@
 {
-    let [r, q, d] = dimensions("balls-union", [5. * 1., 4. * 1., 7. * 1.])?;
+    let [r, q, d] = [5. * 1., 4. * 1., 7. * 1.];
     use mechacad_kernel::{Boolean, Placement, boolean};
     let k = d / 7.;
     let p = Placement::IDENTITY;

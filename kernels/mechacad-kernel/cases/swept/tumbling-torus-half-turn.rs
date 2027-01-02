@@ -1,8 +1,5 @@
 {
-    let [x, z, a, h, tilt, lean, speed, span, r, t] = dimensions(
-        "tumble-oblique",
-        [3., 2., 2., 7071. / 10000., 30., 20., 0.375, 90., 1., 0.16],
-    )?;
+    let [x, z, a, h, tilt, lean, speed, span, r, t] = [3f64, 2., 2., 7071. / 10000., 30., 20., 0.375, 90., 1., 0.16];
     use mechacad_kernel::ops::wire::CompoundRotation;
 
     let roll = span.to_radians();

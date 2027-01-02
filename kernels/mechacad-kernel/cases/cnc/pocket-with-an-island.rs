@@ -18,12 +18,9 @@
         drill,
         point,
         bore,
-    ] = dimensions(
-        "raster-island",
-        [
+    ] = [
             160., 110., 20., 25., 25., 7., 60., 20., 5., 30., 12., 6., 3., 6., 8., 4., 4., 10.,
-        ],
-    )?;
+        ];
     let islands = [[a, y / 2., island]];
     let pocket_levels = [-z / 3., -2. * z / 3., -z];
     let orbit_levels = [-depth / 2., -depth];

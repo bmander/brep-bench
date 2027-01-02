@@ -1,5 +1,5 @@
 {
-    let [r, h, t, z] = dimensions("restore-round-groove", [5., 20., 1.5, 10.])?;
+    let [r, h, t, z] = [5., 20., 1.5, 10.];
     use mechacad_kernel::ops::{Axis, Profile, Segment, revolve};
     let profile = Profile::new(
         _input.in_axes([1., 0., 0.], [0., 0., 1.])?,

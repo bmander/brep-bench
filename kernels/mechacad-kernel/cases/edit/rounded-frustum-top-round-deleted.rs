@@ -1,5 +1,5 @@
 {
-    let [r, q, h, f] = dimensions("strip-top", [6., 3., 6., 1.5])?;
+    let [r, q, h, f] = [6., 3., 6., 1.5];
     use mechacad_kernel::ops::blend::Blend;
     use mechacad_kernel::ops::{Axis, Profile, revolve};
     let profile = Profile::blended(
