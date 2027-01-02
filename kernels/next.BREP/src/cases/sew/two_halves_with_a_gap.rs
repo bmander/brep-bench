@@ -7,7 +7,12 @@ use crate::Refusal;
 use brep_kernel::{face_from_surface_trimmed, make_plane, solid_from_sheets, BrepSolid, Vec3};
 
 pub fn build() -> Result<BrepSolid, Refusal> {
-    let half_gap = 0.5 * param("gap", 0.0000005);
+    sew_halves(param("gap", 0.0000005))
+}
+
+/// The ten faces of the halves `gap` apart, sewn at the tolerance 1e-6, or the kernel's refusal.
+pub fn sew_halves(gap: f64) -> Result<BrepSolid, Refusal> {
+    let half_gap = 0.5 * gap;
     let mut sheets = Vec::new();
     // the rectangle at `o` with the sides `u` and `v`, its normal u x v
     let mut face = |o: Vec3, u: Vec3, v: Vec3| -> Result<(), Refusal> {
