@@ -24,6 +24,7 @@ live; [SPEC.md](../SPEC.md#kernelsjson) describes the fields. The `name` there (
 | [Workpiece](https://workpiece.dev/) | `kernels/workpiece` (Rust, on Workpiece's kernel crates, `workpiece-boolean` and `workpiece-shape`, and the operations of its editor, from its repository at a release tag pinned in its `Cargo.toml`) |
 | [3DCraft](https://github.com/johancoppens/3dcraft) | `kernels/3dcraft` (3DCraft's command scripts, JSON, run by a Rust runner on its engine crate, `craft3d-engine`, from its repository at a release tag pinned in its `Cargo.toml`) |
 | [OCCT-Rust](https://github.com/Thrivima-Labs/OCCT-Rust) | `kernels/occt-rs` (Rust, pure-Rust port of Open CASCADE Technology 8.0.2, on the `occt-*` crates from its repository at a commit pinned in its `Cargo.toml`) |
+| [mechacad-kernel](https://github.com/realitymatrix/mechacad-kernel) | `kernels/mechacad-kernel` (Rust, on MechaCAD's kernel crate, `mechacad-kernel`, from its repository at a commit pinned in its `Cargo.toml`) |
 | [monstertruck](https://github.com/virtualritz/monstertruck) | listed, with no runner yet: wanted |
 
 A kernel **measured from its mesh** has no exact measures of its own: the harness takes its volume

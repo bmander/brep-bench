@@ -1,0 +1,18 @@
+[package]
+name = "brep-bench-mechacad-kernel"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "The brep-bench runner for mechacad-kernel: one program of the kernel per case."
+publish = false
+
+[workspace]
+
+[dependencies]
+# a commit, exactly: moving to another is a change made here
+mechacad-kernel = { git = "https://github.com/realitymatrix/mechacad-kernel", rev = "2208316" }
+libc = "0.2"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+debug = 0
