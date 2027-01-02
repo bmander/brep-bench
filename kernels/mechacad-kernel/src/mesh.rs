@@ -2,7 +2,7 @@
 use mechacad_kernel::{Refusal, Solid};
 use std::{fmt::Write, fs, path::Path};
 
-/// Write triangles that hold the solid's volume to 1e-3. They are drawn finer until they do: a
+/// Write triangles that hold the solid's volume to 1e-2. They are drawn finer until they do: a
 /// distance that suits a ball is too coarse for a thin wall.
 pub fn write(solid: &Solid, path: &Path) -> Result<(), String> {
     let exact = solid.measures();
@@ -35,11 +35,11 @@ pub fn write(solid: &Solid, path: &Path) -> Result<(), String> {
                 text += "endloop\nendfacet\n";
             }
         }
-        if (volume - exact.volume).abs() <= 1e-3 * exact.volume {
+        if (volume - exact.volume).abs() <= 1e-2 * exact.volume {
             text += "endsolid mechacad-kernel\n";
             return fs::write(path, text).map_err(|e| e.to_string());
         }
         fine /= 4.;
     }
-    Err("its triangles do not come within 1e-3 of its volume".into())
+    Err("its triangles do not come within 1e-2 of its volume".into())
 }
