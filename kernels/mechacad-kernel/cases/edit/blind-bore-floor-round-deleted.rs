@@ -1,0 +1,19 @@
+{
+    let [x, y, h, z, r, f] = [10., 10., 10., 4., 4., 1.];
+    use mechacad_kernel::ops::Opening;
+    use mechacad_kernel::ops::blend::{Region, Run};
+    let rim = Run::circle([0., 0.], r)?;
+    let stock = crate::solid_in::rim(_input,
+        &rim,
+        [z, h],
+        Region::Pocket {
+            low: [-x, -y],
+            high: [x, y],
+            floor: 0.,
+        },
+        [f, 0.],
+    )?;
+    crate::solid_in::delete_faces(stock, |part| {
+        mechacad_kernel::FaceSet::end_transitions(part, &[Opening::Bottom])
+    })
+}

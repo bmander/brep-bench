@@ -1,0 +1,17 @@
+# The cases mechacad-kernel builds by working around a feature it lacks, and what that is
+# (SPEC.md, "A workaround is flagged").
+
+"feature/post-up-to-a-gabled-ceiling" = "no extrusion up to two faces at once: the post runs on into the frame"
+"fillet/polynomial-round-with-zero-end-curvature" = "no fillet with a section of the user's own: the rounded outline is extruded"
+"offset/box-grown-by-oblate-spheroid" = "no spheroidal offset: a stretched box is grown by a ball and scaled back"
+"offset/rounded-boxes-in-translation" = "no Minkowski sum: a box is swept along three sides and grown by both radii"
+"sew/two-halves-with-a-gap" = "it sews loose faces to a tolerance only as it reads them from STEP: the flat faces are written as a file in memory"
+"shell/block-bored-three-ways-hollowed-into-eight" = "its shell declines it: each void is cut from a block by the moved bores"
+"shell/cross-bored-block-open-top" = "its shell declines it: an open box, tubes about the bores, and the bores"
+"shell/d-shaped-cup-with-a-thicker-back" = "no shell with a thickness for each wall: the cavity is cut"
+"shell/maze-hollowed-sharp" = "its shell declines it: the maze built again with its walls moved in is cut from it"
+"shell/pipe-cross-open-at-its-ends" = "its shell declines it: four mitred arms of pipe"
+"shell/pipe-tee-open-at-its-ends" = "its shell declines it: the smaller tee is cut from the larger"
+"shell/skew-bored-cube-hollowed-into-seven" = "no closed shell of it: its inward offset is cut from it"
+"singular/block-partitioned-by-saddle-and-plane" = "no partition by an open surface in one step: the block is trimmed from both sides and split"
+"thicken/catenoid-both-ways" = "no catenary: the meridian is given as polynomials, to 1e-15"

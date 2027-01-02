@@ -1,0 +1,9 @@
+{
+use crate::solid_in::Wall;
+    let [r, h, f, d] = [6., 10., 2., 3.0];
+    let section = mechacad_kernel::ops::Turned {
+        frame: _input,
+        stations: &[[r, 0., f], [r, h, f]],
+    };
+    section.wall(-d, &[],mechacad_kernel::ops::Join::Round)
+}

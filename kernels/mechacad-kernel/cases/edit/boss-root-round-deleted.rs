@@ -1,0 +1,14 @@
+{
+    let [x, y, r, h, f] = [8., 4., 3., 8., 1.];
+    use mechacad_kernel::ops::blend::Blend;
+    use mechacad_kernel::ops::{Axis, Profile, revolve};
+    let profile = Profile::blended(
+        _input.in_axes([1., 0., 0.], [0., 0., 1.])?,
+        &[[0., -y], [x, -y], [x, 0.], [r, 0.], [r, h], [0., h]],
+        &[(3, Blend::Round { radius: f })],
+    )?;
+    let stock = revolve(&profile, Axis::Y, std::f64::consts::TAU)?;
+    crate::solid_in::delete_faces(stock, |part| {
+        mechacad_kernel::FaceSet::on_section(part, |_, _, straight| !straight)
+    })
+}

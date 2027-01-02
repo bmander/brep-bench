@@ -437,6 +437,31 @@
       "source": "kernels/occt-rs/src/cases/{category}/{name_snake}.rs",
       "step": true,
       "binary": ["kernels/occt-rs/target/release/brep-bench-occt-rs"]
+    },
+    {
+      "name": "mechacad-kernel",
+      "kernel": "https://github.com/realitymatrix/mechacad-kernel",
+      "license": "Apache-2.0",
+      "software": [{"name": "MechaCAD", "url": "https://mechacad.app/"}],
+      "backend": "Rust",
+      "frontend": "Rust",
+      "build": [
+        "cargo",
+        "build",
+        "--release",
+        "--manifest-path",
+        "kernels/mechacad-kernel/Cargo.toml"
+      ],
+      "command": [
+        "kernels/mechacad-kernel/target/release/brep-bench-mechacad-kernel"
+      ],
+      "version": [
+        "kernels/mechacad-kernel/target/release/brep-bench-mechacad-kernel",
+        "--version"
+      ],
+      "source": "kernels/mechacad-kernel/cases/{case}.rs",
+      "step": true,
+      "binary": ["kernels/mechacad-kernel/target/release/brep-bench-mechacad-kernel"]
     }
   ]
 }
