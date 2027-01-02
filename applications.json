@@ -40,6 +40,7 @@
     {"name": "Macad|3D", "url": "https://macad3d.net", "repo": "Macad3D/Macad3D", "license": "MIT", "kernel": "OCCT", "kernel_note": "Open Cascade", "board": "occt", "solver": "SketchSolve", "solver_note": "BSD, vendored"},
     {"name": "Materializr", "url": "https://materializr.com", "repo": "materializr-cad/materializr", "license": "GPL-3.0", "kernel": "OCCT", "kernel_note": "Open Cascade", "board": "occt", "solver": "its own"},
     {"name": "MCL Web Client", "url": "https://github.com/saluzi/mcl-web-client", "repo": "saluzi/mcl-web-client", "license": "Apache-2.0", "kernel": "OCCT, in WebAssembly", "kernel_note": "and SMLib", "board": "occt", "solver": "PlaneGCS"},
+    {"name": "MechaCAD", "url": "https://mechacad.app/", "repo": "realitymatrix/mechacad", "license": "Apache-2.0", "kernel": "mechacad-kernel", "kernel_note": "its own, in Rust"},
     {"name": "MitCad", "url": "https://mitcad.org", "repo": "mitcad/Mitcad", "license": "MIT", "kernel": "OCCT", "kernel_note": "Open Cascade", "board": "occt", "solver": "its own", "solver_note": "in Rust"},
     {"name": "Narwhal 3D", "url": "https://github.com/ContributionRich/Narwhal3D", "repo": "ContributionRich/Narwhal3D", "license": "GPL-3.0", "kernel": "OCCT", "kernel_note": "Open Cascade", "board": "occt"},
     {"name": "Open CAD Studio", "url": "https://github.com/HakanSeven12/OpenCADStudio", "repo": "HakanSeven12/OpenCADStudio", "license": "GPL-3.0", "kernel": "solidcore", "kernel_note": "SolidCraft's kernel", "board": "solidcraft", "solver": "its own", "solver_note": "ocs_constraints"},
