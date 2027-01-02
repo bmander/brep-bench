@@ -15,7 +15,7 @@
 //! describes.
 use brep_kernel::{
     export_step, solid_mass_properties, tessellate_brep_watertight, write_binary_stl, AnalyticSurface,
-    BrepSolid, KernelRefusal,
+    BrepSolid, KernelRefusal, RefusalClass,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -48,29 +48,35 @@ impl Bodies for Vec<BrepSolid> {
 /// Why a case was not built: the kernel's refusal, in its own words, or a case that refuses in its
 /// own because the kernel has no operation for what it describes.
 #[derive(Debug)]
-pub struct Refusal(String);
+pub struct Refusal {
+    why: String,
+    /// What the kernel's operation found, in the word SPEC.md has for it ("A runner"), or none.
+    declined: Option<&'static str>,
+}
 
 impl From<KernelRefusal> for Refusal {
     fn from(e: KernelRefusal) -> Self {
-        Refusal(e.to_string())
+        // the kernel's own name for sheets whose edges are not all joined after sewing
+        let open = matches!(&e.class, RefusalClass::UnsupportedGeometry { what } if what == "sheets_open");
+        Refusal { why: e.to_string(), declined: open.then_some("open") }
     }
 }
 
 impl From<&str> for Refusal {
     fn from(why: &str) -> Self {
-        Refusal(why.to_owned())
+        Refusal { why: why.to_owned(), declined: None }
     }
 }
 
 impl From<String> for Refusal {
     fn from(why: String) -> Self {
-        Refusal(why)
+        Refusal { why, declined: None }
     }
 }
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.why)
     }
 }
 
@@ -243,8 +249,12 @@ fn report(bodies: &[BrepSolid], out: &str, out_step: Option<&str>, case: &str) -
     Ok(reply)
 }
 
-fn refused(why: impl std::fmt::Display) -> Value {
-    json!({"status": "refused", "reason": why.to_string()})
+fn refused(refusal: &Refusal) -> Value {
+    let mut reply = json!({"status": "refused", "reason": refusal.why});
+    if let Some(found) = refusal.declined {
+        reply["declined"] = json!(found);
+    }
+    reply
 }
 
 /// Under the harness (`BREP_BENCH_WARM` set; SPEC.md, "A runner"), stops the runner until the
@@ -366,7 +376,7 @@ fn main() -> ExitCode {
         Ok(reply) => reply,
         Err(e) => {
             clock.stop();
-            refused(e)
+            refused(&e)
         }
     };
     if std::env::var("GEAR_CARRY_CHECK").is_ok() {
